@@ -51,6 +51,16 @@ class Estudiante extends Model
         );
     }
 
+    public function guiasEstudio(): BelongsToMany
+    {
+        return $this->belongsToMany(
+            GuiaEstudio::class,
+            'guia_estudio_estudiante',
+            'estudiante_id',
+            'guia_estudio_id'
+        )->withTimestamps();
+    }
+
     /**
      * Calcula la nota final del estudiante.
      */

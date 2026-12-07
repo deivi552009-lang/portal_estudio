@@ -23,4 +23,8 @@ class Docente extends Model
         return $this->hasMany(Grupo::class);
     }
 
+    public function guiasEstudio(): HasMany
+    {
+        return $this->hasMany(GuiaEstudio::class);
+    }
 }

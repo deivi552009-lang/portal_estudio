@@ -1,12 +1,14 @@
 <?php
 
 use App\Http\Controllers\ActividadArchivoController;
+use App\Http\Controllers\GuiaEstudioArchivoController;
 use App\Http\Controllers\ProfileController;
 use App\Livewire\Docente\Dashboard;
 use App\Livewire\Docente\GrupoActividades;
 use App\Livewire\Docente\GrupoAsistencia;
 use App\Livewire\Docente\GrupoEstudiantes;
 use App\Livewire\Docente\GrupoNotas;
+use App\Livewire\Docente\GuiasEstudio;
 use App\Livewire\Docente\HistorialAsistencia;
 use App\Livewire\Docente\MonitoreoQuizParciales;
 use App\Livewire\Docente\QuizParciales;
@@ -103,6 +105,16 @@ Route::middleware(['auth', 'role:docente'])->group(function () {
 
     Route::get('/docente/quizzes/monitoreo', MonitoreoQuizParciales::class)
         ->name('docente.quizzes.monitoreo');
+
+    // Guías de Estudio
+    Route::get('/docente/guias-estudio', GuiasEstudio::class)
+        ->name('docente.guias-estudio');
+
+    Route::get('/docente/guias-estudio/{guia}/ver', [GuiaEstudioArchivoController::class, 'ver'])
+        ->name('docente.guias-estudio.ver');
+
+    Route::get('/docente/guias-estudio/{guia}/descargar', [GuiaEstudioArchivoController::class, 'descargar'])
+        ->name('docente.guias-estudio.descargar');
 
 });
 

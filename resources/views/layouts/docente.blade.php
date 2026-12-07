@@ -236,9 +236,12 @@
 
 
                 {{-- Guías --}}
-                <a href="#"
+                <a href="{{ route('docente.guias-estudio') }}"
                    class="flex items-center gap-3 px-3 py-2.5 mb-1 rounded-xl
-                          text-slate-300 hover:bg-slate-800 hover:text-white transition">
+                          {{ request()->routeIs('docente.guias-estudio*')
+                              ? 'bg-blue-600 text-white'
+                              : 'text-slate-300 hover:bg-slate-800 hover:text-white' }}
+                          transition">
 
                     <span class="w-5 text-center">▧</span>
 

@@ -64,4 +64,9 @@ class Grupo extends Model
     {
         return $this->hasMany(EvaluacionDigital::class);
     }
+
+    public function guiasEstudio(): HasMany
+    {
+        return $this->hasMany(GuiaEstudio::class);
+    }
 }
