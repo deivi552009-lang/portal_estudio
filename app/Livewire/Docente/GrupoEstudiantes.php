@@ -2,11 +2,11 @@
 
 namespace App\Livewire\Docente;
 
+use App\Models\Calificacion;
+use App\Models\EvaluacionDigital;
 use App\Models\Grupo;
 use App\Models\Materia;
 use App\Models\PeriodoAcademico;
-use App\Models\Evaluacion;
-use App\Models\EvaluacionDigital;
 use App\Services\GrupoEstudiantesService;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
@@ -81,7 +81,6 @@ class GrupoEstudiantes extends Component
 
     public string $nombreGrupoEliminar = '';
 
-
     public function mount(?int $grupoId = null): void
     {
         $this->fechaCreacion = now()->toDateString();
@@ -90,7 +89,6 @@ class GrupoEstudiantes extends Component
             $this->seleccionarGrupo($grupoId);
         }
     }
-
 
     /*
     |--------------------------------------------------------------------------
@@ -117,7 +115,6 @@ class GrupoEstudiantes extends Component
 
         $this->busqueda = '';
     }
-
 
     /*
     |--------------------------------------------------------------------------
@@ -157,7 +154,6 @@ class GrupoEstudiantes extends Component
         $this->resetValidation();
     }
 
-
     /*
     |--------------------------------------------------------------------------
     | Cancelar edición
@@ -172,7 +168,6 @@ class GrupoEstudiantes extends Component
 
         $this->resetValidation();
     }
-
 
     /*
     |--------------------------------------------------------------------------
@@ -235,7 +230,6 @@ class GrupoEstudiantes extends Component
         $this->crearNuevoGrupo();
     }
 
-
     /*
     |--------------------------------------------------------------------------
     | Crear grupo
@@ -246,7 +240,7 @@ class GrupoEstudiantes extends Component
     {
         $docente = Auth::user()->docente;
 
-        if (!$docente) {
+        if (! $docente) {
             abort(
                 403,
                 'El usuario autenticado no tiene un registro de docente.'
@@ -257,7 +251,7 @@ class GrupoEstudiantes extends Component
             ->where('activo', true)
             ->first();
 
-        if (!$periodo) {
+        if (! $periodo) {
             $this->addError(
                 'nombreMateria',
                 'No existe un período académico activo. Contacta al administrador.'
@@ -277,14 +271,14 @@ class GrupoEstudiantes extends Component
             )
             ->first();
 
-        if (!$materia) {
+        if (! $materia) {
             $materia = Materia::create([
                 'nombre' => $nombreMateria,
             ]);
         }
 
         $grupo = DB::transaction(function () use ($docente, $periodo, $materia): Grupo {
-            $grupo = Grupo::create([
+            return Grupo::create([
                 'materia_id' => $materia->id,
                 'docente_id' => $docente->id,
                 'semestre' => $periodo->semestre,
@@ -295,55 +289,6 @@ class GrupoEstudiantes extends Component
                 'jornada' => $this->jornada,
                 'dia_clase' => $this->diaClase,
             ]);
-
-            /*
-             * El grupo y sus evaluaciones se guardan juntos:
-             * si falla la inserción, no queda un grupo sin P1–P4/A.
-             */
-            Evaluacion::insert([
-                [
-                    'grupo_id' => $grupo->id,
-                    'nombre' => 'P1',
-                    'tipo' => 'parcial',
-                    'porcentaje' => 20,
-                    'created_at' => now(),
-                    'updated_at' => now(),
-                ],
-                [
-                    'grupo_id' => $grupo->id,
-                    'nombre' => 'P2',
-                    'tipo' => 'parcial',
-                    'porcentaje' => 20,
-                    'created_at' => now(),
-                    'updated_at' => now(),
-                ],
-                [
-                    'grupo_id' => $grupo->id,
-                    'nombre' => 'P3',
-                    'tipo' => 'parcial',
-                    'porcentaje' => 20,
-                    'created_at' => now(),
-                    'updated_at' => now(),
-                ],
-                [
-                    'grupo_id' => $grupo->id,
-                    'nombre' => 'P4',
-                    'tipo' => 'parcial',
-                    'porcentaje' => 30,
-                    'created_at' => now(),
-                    'updated_at' => now(),
-                ],
-                [
-                    'grupo_id' => $grupo->id,
-                    'nombre' => 'A',
-                    'tipo' => 'parcial',
-                    'porcentaje' => 10,
-                    'created_at' => now(),
-                    'updated_at' => now(),
-                ],
-            ]);
-
-            return $grupo;
         });
 
         $this->resetFormulario();
@@ -356,57 +301,55 @@ class GrupoEstudiantes extends Component
         );
     }
 
-
     /*
     |--------------------------------------------------------------------------
     | Actualizar grupo
     |--------------------------------------------------------------------------
     */
 
-private function actualizarGrupo(): void
-{
-    $grupo = Grupo::query()
-        ->whereHas('docente', function ($query) {
-            $query->where('user_id', Auth::id());
-        })
-        ->findOrFail($this->grupoEditandoId);
+    private function actualizarGrupo(): void
+    {
+        $grupo = Grupo::query()
+            ->whereHas('docente', function ($query) {
+                $query->where('user_id', Auth::id());
+            })
+            ->findOrFail($this->grupoEditandoId);
 
-    $nombreMateria = Materia::normalizarNombre($this->nombreMateria);
+        $nombreMateria = Materia::normalizarNombre($this->nombreMateria);
 
-    $materia = Materia::query()
-        ->whereRaw(
-            'LOWER(nombre) = ?',
-            [mb_strtolower($nombreMateria, 'UTF-8')]
-        )
-        ->first();
+        $materia = Materia::query()
+            ->whereRaw(
+                'LOWER(nombre) = ?',
+                [mb_strtolower($nombreMateria, 'UTF-8')]
+            )
+            ->first();
 
-    if (!$materia) {
-        $materia = Materia::create([
-            'nombre' => $nombreMateria,
+        if (! $materia) {
+            $materia = Materia::create([
+                'nombre' => $nombreMateria,
+            ]);
+        }
+
+        $grupo->update([
+            'materia_id' => $materia->id,
+            'fecha_creacion' => $this->fechaCreacion,
+            'hora_inicio' => $this->horaInicio,
+            'hora_fin' => $this->horaFin,
+            'jornada' => $this->jornada,
+            'dia_clase' => $this->diaClase,
         ]);
+
+        // Cerrar inmediatamente la ventana de confirmación
+        $this->mostrarConfirmacionGuardar = false;
+
+        $this->grupoEditandoId = null;
+
+        $this->resetFormulario();
+
+        $this->seleccionarGrupo($grupo->id);
+
+        session()->flash('mensaje', 'Grupo actualizado correctamente.');
     }
-
-    $grupo->update([
-        'materia_id' => $materia->id,
-        'fecha_creacion' => $this->fechaCreacion,
-        'hora_inicio' => $this->horaInicio,
-        'hora_fin' => $this->horaFin,
-        'jornada' => $this->jornada,
-        'dia_clase' => $this->diaClase,
-    ]);
-
-    // Cerrar inmediatamente la ventana de confirmación
-    $this->mostrarConfirmacionGuardar = false;
-
-    $this->grupoEditandoId = null;
-
-    $this->resetFormulario();
-
-    $this->seleccionarGrupo($grupo->id);
-
-    session()->flash('mensaje', 'Grupo actualizado correctamente.');
-}
-
 
     /*
     |--------------------------------------------------------------------------
@@ -432,7 +375,6 @@ private function actualizarGrupo(): void
         $this->mostrarConfirmacionEliminar = true;
     }
 
-
     /*
     |--------------------------------------------------------------------------
     | Cancelar eliminación
@@ -450,7 +392,6 @@ private function actualizarGrupo(): void
         $this->resetValidation('eliminarGrupo');
     }
 
-
     /*
     |--------------------------------------------------------------------------
     | Confirmar eliminación
@@ -459,7 +400,7 @@ private function actualizarGrupo(): void
 
     public function confirmarEliminacion(): void
     {
-        if (!$this->grupoEliminarId) {
+        if (! $this->grupoEliminarId) {
             return;
         }
 
@@ -521,7 +462,7 @@ private function actualizarGrupo(): void
                 ->pluck('id');
 
             if ($evaluacionesIds->isNotEmpty()) {
-                \App\Models\Calificacion::query()
+                Calificacion::query()
                     ->whereIn('evaluacion_id', $evaluacionesIds)
                     ->delete();
             }
@@ -564,7 +505,6 @@ private function actualizarGrupo(): void
         );
     }
 
-
     /*
     |--------------------------------------------------------------------------
     | Estudiantes
@@ -573,7 +513,7 @@ private function actualizarGrupo(): void
 
     public function agregar(int $estudianteId): void
     {
-        if (!$this->grupo) {
+        if (! $this->grupo) {
             return;
         }
 
@@ -591,10 +531,9 @@ private function actualizarGrupo(): void
         );
     }
 
-
     public function quitar(int $estudianteId): void
     {
-        if (!$this->grupo) {
+        if (! $this->grupo) {
             return;
         }
 
@@ -611,7 +550,6 @@ private function actualizarGrupo(): void
             'Estudiante retirado del grupo correctamente.'
         );
     }
-
 
     /*
     |--------------------------------------------------------------------------
@@ -633,7 +571,6 @@ private function actualizarGrupo(): void
 
         $this->diaClase = '';
     }
-
 
     /*
     |--------------------------------------------------------------------------
@@ -681,7 +618,6 @@ private function actualizarGrupo(): void
             }
         }
     }
-
 
     /*
     |--------------------------------------------------------------------------

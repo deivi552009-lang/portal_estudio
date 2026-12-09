@@ -65,7 +65,7 @@ class EvaluacionDigitalPublicacionTest extends TestCase
 
         $this->assertSame($this->grupo->id, $evaluacion->grupo_id);
         $this->assertSame('Quiz de álgebra', $evaluacion->nombre);
-        $this->assertSame('personalizada', $evaluacion->tipo);
+        $this->assertSame('quiz', $evaluacion->tipo);
         $this->assertNull($evaluacion->porcentaje);
         $this->assertSame(1, Evaluacion::count());
     }

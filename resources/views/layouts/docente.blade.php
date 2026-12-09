@@ -10,37 +10,70 @@
     @vite(['resources/css/app.css', 'resources/js/app.js'])
 </head>
 
-<body class="bg-slate-50 text-slate-800">
+<body class="bg-slate-50 text-slate-800 antialiased">
 
-    <div class="min-h-screen flex">
+    <div id="docente-shell" class="sidebar-shell flex min-h-screen">
+        <script>
+            (function () {
+                var shell = document.getElementById('docente-shell');
+                if (shell && localStorage.getItem('portal_estudio_sidebar_docente') === '1') {
+                    shell.dataset.minimizado = 'true';
+                }
+            })();
+        </script>
 
         {{-- =========================================================
-             SIDEBAR
+             SIDEBAR MINIMALISTA COLAPSABLE
         ========================================================== --}}
-        <aside class="w-64 bg-slate-900 text-white flex flex-col min-h-screen">
+        <aside class="sidebar-aside sticky top-0 z-20 flex h-screen shrink-0 flex-col border-r border-slate-200/80 bg-white text-slate-700 select-none">
 
-            {{-- Logo --}}
-            <div class="h-20 flex items-center px-6 border-b border-slate-800">
+            {{-- Logo + botón minimizar/expandir --}}
+            <div class="sidebar-header flex h-20 shrink-0 items-center justify-between gap-2 px-4">
+                <div class="flex min-w-0 items-center gap-3">
+                    <a
+                        href="{{ route('docente.dashboard') }}"
+                        title="Aula Digital"
+                        class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-600 text-white shadow-sm transition hover:bg-blue-700"
+                    >
+                        <svg class="h-5 w-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M12 3L2 8l10 5 10-5-10-5z" />
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M6 10.5V16c0 1.66 2.69 3 6 3s6-1.34 6-3v-5.5" />
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M22 10v5" />
+                        </svg>
+                    </a>
 
-                <div class="w-10 h-10 rounded-xl bg-blue-600 flex items-center justify-center mr-3">
-                    🎓
+                    <div class="sidebar-brand-text min-w-0 overflow-hidden">
+                        <div class="truncate text-base font-bold tracking-tight text-slate-900">
+                            Aula Digital
+                        </div>
+
+                        <div class="truncate text-xs text-slate-400">
+                            Panel Docente
+                        </div>
+                    </div>
                 </div>
 
-                <div>
-                    <div class="font-bold text-lg">
-                        Aula Digital
-                    </div>
-
-                    <div class="text-xs text-slate-400">
-                        Panel Docente
-                    </div>
-                </div>
-
+                <button
+                    type="button"
+                    id="btn-toggle-sidebar-docente"
+                    onclick="window.toggleSidebarDocente && window.toggleSidebarDocente()"
+                    title="Minimizar menú"
+                    aria-label="Minimizar o expandir menú"
+                    class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
+                >
+                    <svg class="sidebar-toggle-icon-collapse h-5 w-5" fill="none" stroke="currentColor" stroke-width="1.75" viewBox="0 0 24 24">
+                        <rect x="3" y="4" width="18" height="16" rx="2" />
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M9 4v16M15 10l-2 2 2 2" />
+                    </svg>
+                    <svg class="sidebar-toggle-icon-expand h-5 w-5" fill="none" stroke="currentColor" stroke-width="1.75" viewBox="0 0 24 24">
+                        <rect x="3" y="4" width="18" height="16" rx="2" />
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M9 4v16M13 10l2 2-2 2" />
+                    </svg>
+                </button>
             </div>
 
-
             {{-- Navegación --}}
-            <nav class="flex-1 px-4 py-6">
+            <nav class="sidebar-nav flex-1 space-y-1 overflow-x-hidden overflow-y-auto px-3 py-2">
 
                 @php
                     $docente = auth()->user()?->docente;
@@ -83,257 +116,221 @@
                     }
                 @endphp
 
-                <p class="px-3 mb-3 text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                <p class="sidebar-section-title px-3 pb-1 pt-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
                     Principal
                 </p>
 
                 {{-- Dashboard --}}
                 <a href="{{ route('docente.dashboard') }}"
-                   class="flex items-center gap-3 px-3 py-2.5 mb-1 rounded-xl
+                   title="Dashboard"
+                   class="sidebar-item flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition
                           {{ request()->routeIs('docente.dashboard')
-                              ? 'bg-blue-600 text-white'
-                              : 'text-slate-300 hover:bg-slate-800 hover:text-white' }}
-                          transition">
-
-                    <span class="w-5 text-center">⌂</span>
-
-                    <span class="text-sm font-medium">
-                        Dashboard
-                    </span>
+                              ? 'bg-blue-50 text-blue-600'
+                              : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900' }}">
+                    <svg class="h-5 w-5 shrink-0" fill="none" stroke="currentColor" stroke-width="1.75" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M3 10.5L12 3l9 7.5V20a1 1 0 01-1 1h-5.5v-6.5h-5V21H4a1 1 0 01-1-1v-9.5z" />
+                    </svg>
+                    <span class="sidebar-label truncate">Dashboard</span>
                 </a>
-
 
                 {{-- Grupos --}}
                 <a href="{{ route('docente.grupos') }}"
-                   class="flex items-center gap-3 px-3 py-2.5 mb-1 rounded-xl
+                   title="Grupos"
+                   class="sidebar-item flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition
                           {{ request()->routeIs('docente.grupos')
-                              ? 'bg-blue-600 text-white'
-                              : 'text-slate-300 hover:bg-slate-800 hover:text-white' }}
-                          transition">
-
-                    <span class="w-5 text-center">▣</span>
-
-                    <span class="text-sm font-medium">
-                        Grupos
-                    </span>
-                </a>
-
-
-                {{-- Estudiantes --}}
-                <a href="#"
-                   class="flex items-center gap-3 px-3 py-2.5 mb-1 rounded-xl
-                          text-slate-300 hover:bg-slate-800 hover:text-white transition">
-
-                    <span class="w-5 text-center">♙</span>
-
-                    <span class="text-sm font-medium">
-                        Estudiantes
-                    </span>
-                </a>
-
-
-                {{-- Asignaturas --}}
-                <a href="#"
-                   class="flex items-center gap-3 px-3 py-2.5 mb-1 rounded-xl
-                          text-slate-300 hover:bg-slate-800 hover:text-white transition">
-
-                    <span class="w-5 text-center">▣</span>
-
-                    <span class="text-sm font-medium">
-                        Asignaturas
-                    </span>
-                </a>
-                {{-- Actividades --}}
-                <a
-    href="{{ route('docente.actividades') }}"
-    class="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-slate-300 transition hover:bg-slate-800 hover:text-white"
->
-    <svg
-        class="h-5 w-5"
-        fill="none"
-        stroke="currentColor"
-        viewBox="0 0 24 24"
-    >
-        <path
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            stroke-width="1.8"
-            d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a3 3 0 006 0M9 5h6m-6 7h6m-6 4h4"
-        />
-    </svg>
-
-    Actividades
-</a>
-
-
-                {{-- Quiz / Parciales --}}
-                <a href="{{ route('docente.quizzes') }}"
-                   class="mb-1 flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition
-                   {{ request()->routeIs('docente.quizzes') || request()->routeIs('docente.quizzes.revision')
-                        ? 'bg-blue-600 text-white'
-                        : 'text-slate-300 hover:bg-slate-800 hover:text-white' }}">
-
-                    <svg
-                        class="h-5 w-5"
-                        fill="none"
-                        stroke="currentColor"
-                        viewBox="0 0 24 24"
-                    >
-                        <path
-                            stroke-linecap="round"
-                            stroke-linejoin="round"
-                            stroke-width="1.8"
-                            d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a3 3 0 006 0M9 5h6m-6 5h6m-6 4h4"
-                        />
+                              ? 'bg-blue-50 text-blue-600'
+                              : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900' }}">
+                    <svg class="h-5 w-5 shrink-0" fill="none" stroke="currentColor" stroke-width="1.75" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z" />
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 12l8-4.5M12 12v9M12 12L4 7.5" />
                     </svg>
-
-                    Quiz / Parciales
+                    <span class="sidebar-label truncate">Grupos</span>
                 </a>
 
-                {{-- Sub-enlace Monitoreo --}}
-                <div class="mb-1 ml-5 border-l border-slate-700 pl-3">
-                    <a href="{{ route('docente.quizzes.monitoreo') }}"
-                       class="flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium transition
-                       {{ request()->routeIs('docente.quizzes.monitoreo*')
-                            ? 'bg-blue-600 text-white'
-                            : 'text-slate-400 hover:bg-slate-800 hover:text-white' }}">
-                        <span class="h-1.5 w-1.5 rounded-full {{ request()->routeIs('docente.quizzes.monitoreo*') ? 'bg-white' : 'bg-emerald-400' }}"></span>
-                        <span>Monitoreo</span>
-                    </a>
-                </div>
-
-
-                {{-- Historial --}}
-                <a href="{{ $grupoNavId ? route('docente.grupo.asistencia.historial', $grupoNavId) : route('docente.grupos') }}"
-                   class="flex items-center gap-3 px-3 py-2.5 mb-1 rounded-xl
-                          {{ request()->routeIs('docente.grupo.asistencia.historial')
-                              ? 'bg-blue-600 text-white'
-                              : 'text-slate-300 hover:bg-slate-800 hover:text-white' }}
-                          transition">
-
-                    <span class="w-5 text-center">▤</span>
-
-                    <span class="text-sm font-medium">
-                        Historial
-                    </span>
+                {{-- Notas --}}
+                <a href="{{ $grupoNavId ? route('docente.grupo.notas', $grupoNavId) : route('docente.grupos') }}"
+                   title="Notas"
+                   class="sidebar-item flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition
+                          {{ request()->routeIs('docente.grupo.notas')
+                              ? 'bg-blue-50 text-blue-600'
+                              : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900' }}">
+                    <svg class="h-5 w-5 shrink-0" fill="none" stroke="currentColor" stroke-width="1.75" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M16.5 4.5l3 3L8 19l-4 1 1-4L16.5 4.5z" />
+                    </svg>
+                    <span class="sidebar-label truncate">Notas</span>
                 </a>
-
 
                 {{-- Tomar asistencia --}}
                 <a href="{{ $grupoNavId ? route('docente.grupo.asistencia', $grupoNavId) : route('docente.grupos') }}"
-                   class="flex items-center gap-3 px-3 py-2.5 mb-1 rounded-xl
+                   title="Tomar asistencia"
+                   class="sidebar-item flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition
                           {{ request()->routeIs('docente.grupo.asistencia')
-                              ? 'bg-blue-600 text-white'
-                              : 'text-slate-300 hover:bg-slate-800 hover:text-white' }}
-                          transition">
-
-                    <span class="w-5 text-center">✓</span>
-
-                    <span class="text-sm font-medium">
-                        Tomar asistencia
-                    </span>
+                              ? 'bg-blue-50 text-blue-600'
+                              : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900' }}">
+                    <svg class="h-5 w-5 shrink-0" fill="none" stroke="currentColor" stroke-width="1.75" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M4.5 7.5l2 2 3.5-3.5M13 8h7M4.5 15.5l2 2 3.5-3.5M13 16h7" />
+                    </svg>
+                    <span class="sidebar-label truncate">Tomar asistencia</span>
                 </a>
 
+                {{-- Estudiantes --}}
+                <a href="#"
+                   title="Estudiantes"
+                   class="sidebar-item flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-slate-600 transition hover:bg-slate-100 hover:text-slate-900">
+                    <svg class="h-5 w-5 shrink-0" fill="none" stroke="currentColor" stroke-width="1.75" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M16 19v-1a4 4 0 00-4-4H7a4 4 0 00-4 4v1" />
+                        <circle cx="9.5" cy="7.5" r="3.25" />
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M21 19v-1a3.5 3.5 0 00-2.6-3.38M15.5 4.4a3.25 3.25 0 010 6.2" />
+                    </svg>
+                    <span class="sidebar-label truncate">Estudiantes</span>
+                </a>
 
-                {{-- Guías --}}
+                {{-- Asignaturas --}}
+                <a href="#"
+                   title="Asignaturas"
+                   class="sidebar-item flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-slate-600 transition hover:bg-slate-100 hover:text-slate-900">
+                    <svg class="h-5 w-5 shrink-0" fill="none" stroke="currentColor" stroke-width="1.75" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 6.5C10.4 5.3 8.2 4.8 5.5 5c-.8.06-1.5.72-1.5 1.52v10.96c0 .84.72 1.5 1.56 1.44 2.4-.17 4.46.34 6.44 1.58m0-14c1.6-1.2 3.8-1.7 6.5-1.5.8.06 1.5.72 1.5 1.52v10.96c0 .84-.72 1.5-1.56 1.44-2.4-.17-4.46.34-6.44 1.58m0-14v14" />
+                    </svg>
+                    <span class="sidebar-label truncate">Asignaturas</span>
+                </a>
+
+                {{-- Actividades --}}
+                <a href="{{ route('docente.actividades') }}"
+                   title="Actividades"
+                   class="sidebar-item flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition
+                          {{ request()->routeIs('docente.actividades') || request()->routeIs('docente.grupo.actividades')
+                              ? 'bg-blue-50 text-blue-600'
+                              : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900' }}">
+                    <svg class="h-5 w-5 shrink-0" fill="none" stroke="currentColor" stroke-width="1.75" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2" />
+                        <rect x="9" y="3" width="6" height="4" rx="1" />
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M9.5 14l1.8 1.8 3.7-3.8" />
+                    </svg>
+                    <span class="sidebar-label truncate">Actividades</span>
+                </a>
+
+                {{-- Quiz / Parciales --}}
+                <a href="{{ route('docente.quizzes') }}"
+                   title="Quiz / Parciales"
+                   class="sidebar-item flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition
+                          {{ request()->routeIs('docente.quizzes') || request()->routeIs('docente.quizzes.revision')
+                              ? 'bg-blue-50 text-blue-600'
+                              : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900' }}">
+                    <svg class="h-5 w-5 shrink-0" fill="none" stroke="currentColor" stroke-width="1.75" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M7 3h7l5 5v11a2 2 0 01-2 2H7a2 2 0 01-2-2V5a2 2 0 012-2z" />
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M14 3v5h5M9 13h6M9 17h4" />
+                    </svg>
+                    <span class="sidebar-label truncate">Quiz / Parciales</span>
+                </a>
+
+                {{-- Sub-enlace Monitoreo --}}
+                <div class="sidebar-subwrap ml-5 border-l border-slate-200 pl-3">
+                    <a href="{{ route('docente.quizzes.monitoreo') }}"
+                       title="Monitoreo"
+                       class="sidebar-item relative flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium transition
+                              {{ request()->routeIs('docente.quizzes.monitoreo*')
+                                  ? 'bg-blue-50 text-blue-600'
+                                  : 'text-slate-500 hover:bg-slate-100 hover:text-slate-900' }}">
+                        <span class="relative flex h-5 w-5 shrink-0 items-center justify-center">
+                            <svg class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="1.75" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M3 12h4l2.5-6 5 12 2.5-6H21" />
+                            </svg>
+                            <span class="absolute -right-0.5 -top-0.5 h-1.5 w-1.5 rounded-full {{ request()->routeIs('docente.quizzes.monitoreo*') ? 'bg-blue-600' : 'bg-emerald-500' }}"></span>
+                        </span>
+                        <span class="sidebar-label truncate">Monitoreo</span>
+                    </a>
+                </div>
+
+                {{-- Historial --}}
+                <a href="{{ $grupoNavId ? route('docente.grupo.asistencia.historial', $grupoNavId) : route('docente.grupos') }}"
+                   title="Historial"
+                   class="sidebar-item flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition
+                          {{ request()->routeIs('docente.grupo.asistencia.historial')
+                              ? 'bg-blue-50 text-blue-600'
+                              : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900' }}">
+                    <svg class="h-5 w-5 shrink-0" fill="none" stroke="currentColor" stroke-width="1.75" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l2.5 2.5" />
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M3.5 12a8.5 8.5 0 102.2-5.7L3.5 8.5M3.5 4.5v4h4" />
+                    </svg>
+                    <span class="sidebar-label truncate">Historial</span>
+                </a>
+
+                {{-- Guías de Estudio --}}
                 <a href="{{ route('docente.guias-estudio') }}"
-                   class="flex items-center gap-3 px-3 py-2.5 mb-1 rounded-xl
+                   title="Guías de Estudio"
+                   class="sidebar-item flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition
                           {{ request()->routeIs('docente.guias-estudio*')
-                              ? 'bg-blue-600 text-white'
-                              : 'text-slate-300 hover:bg-slate-800 hover:text-white' }}
-                          transition">
-
-                    <span class="w-5 text-center">▧</span>
-
-                    <span class="text-sm font-medium">
-                        Guías de Estudio
-                    </span>
+                              ? 'bg-blue-50 text-blue-600'
+                              : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900' }}">
+                    <svg class="h-5 w-5 shrink-0" fill="none" stroke="currentColor" stroke-width="1.75" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M6 4h11a2 2 0 012 2v13a1 1 0 01-1 1H7a2 2 0 01-2-2V5a1 1 0 011-1z" />
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M5 17h14" />
+                    </svg>
+                    <span class="sidebar-label truncate">Guías de Estudio</span>
                 </a>
-
 
                 {{-- Calendario --}}
                 <a href="#"
-                   class="flex items-center gap-3 px-3 py-2.5 mb-1 rounded-xl
-                          text-slate-300 hover:bg-slate-800 hover:text-white transition">
-
-                    <span class="w-5 text-center">□</span>
-
-                    <span class="text-sm font-medium">
-                        Calendario
-                    </span>
+                   title="Calendario"
+                   class="sidebar-item flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-slate-600 transition hover:bg-slate-100 hover:text-slate-900">
+                    <svg class="h-5 w-5 shrink-0" fill="none" stroke="currentColor" stroke-width="1.75" viewBox="0 0 24 24">
+                        <rect x="3.5" y="5" width="17" height="15.5" rx="2" />
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M8 3v4M16 3v4M3.5 10h17" />
+                    </svg>
+                    <span class="sidebar-label truncate">Calendario</span>
                 </a>
 
-
-                <p class="px-3 mb-3 text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                <p class="sidebar-section-title px-3 pb-1 pt-4 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
                     Gestión académica
                 </p>
 
-
-                {{-- Notas --}}
-                <a href="#"
-                   class="flex items-center gap-3 px-3 py-2.5 mb-1 rounded-xl
-                          text-slate-300 hover:bg-slate-800 hover:text-white transition">
-
-                    <span class="w-5 text-center">✎</span>
-
-                    <span class="text-sm font-medium">
-                        Notas
-                    </span>
-                </a>
-
-
                 {{-- Reportes --}}
                 <a href="#"
-                   class="flex items-center gap-3 px-3 py-2.5 mb-1 rounded-xl
-                          text-slate-300 hover:bg-slate-800 hover:text-white transition">
-
-                    <span class="w-5 text-center">▥</span>
-
-                    <span class="text-sm font-medium">
-                        Reportes
-                    </span>
-                </a>
-
-
-                <p class="px-3 mt-6 mb-3 text-xs font-semibold text-slate-500 uppercase tracking-wider">
-                    Sistema
-                </p>
-
-
-                {{-- Configuración --}}
-                <a href="#"
-                   class="flex items-center gap-3 px-3 py-2.5 mb-1 rounded-xl
-                          text-slate-300 hover:bg-slate-800 hover:text-white transition">
-
-                    <span class="w-5 text-center">⚙</span>
-
-                    <span class="text-sm font-medium">
-                        Configuración
-                    </span>
+                   title="Reportes"
+                   class="sidebar-item flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-slate-600 transition hover:bg-slate-100 hover:text-slate-900">
+                    <svg class="h-5 w-5 shrink-0" fill="none" stroke="currentColor" stroke-width="1.75" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M4 19h16M7 16v-5M12 16V8M17 16v-3" />
+                    </svg>
+                    <span class="sidebar-label truncate">Reportes</span>
                 </a>
 
             </nav>
 
+            {{-- Pie fijo: Configuración y Cerrar sesión --}}
+            <div class="sidebar-footer mt-auto shrink-0 space-y-1 border-t border-slate-100 px-3 py-3">
 
-            {{-- Cerrar sesión --}}
-            <div class="p-4 border-t border-slate-800">
+                <p class="sidebar-section-title px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                    Sistema
+                </p>
 
+                {{-- Configuración --}}
+                <a href="{{ route('docente.configuracion') }}"
+                   title="Configuración"
+                   class="sidebar-item flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition
+                          {{ request()->routeIs('docente.configuracion*')
+                              ? 'bg-blue-50 text-blue-600'
+                              : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900' }}">
+                    <svg class="h-5 w-5 shrink-0" fill="none" stroke="currentColor" stroke-width="1.75" viewBox="0 0 24 24">
+                        <circle cx="12" cy="12" r="3" />
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 01-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09a1.65 1.65 0 00-1-1.51 1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83-2.83l.06-.06a1.65 1.65 0 00.33-1.82 1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09a1.65 1.65 0 001.51-1 1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 012.83-2.83l.06.06a1.65 1.65 0 001.82.33h.01a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51h.01a1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 2.83l-.06.06a1.65 1.65 0 00-.33 1.82v.01a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z" />
+                    </svg>
+                    <span class="sidebar-label truncate">Configuración</span>
+                </a>
+
+                {{-- Cerrar sesión --}}
                 <form method="POST" action="{{ route('logout') }}">
                     @csrf
 
                     <button
                         type="submit"
-                        class="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl
-                               text-slate-300 hover:bg-slate-800 hover:text-white transition">
-
-                        <span class="w-5 text-center">
-                            ⇥
-                        </span>
-
-                        <span class="text-sm font-medium">
-                            Cerrar sesión
-                        </span>
-
+                        title="Cerrar sesión"
+                        class="sidebar-item flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
+                    >
+                        <svg class="h-5 w-5 shrink-0" fill="none" stroke="currentColor" stroke-width="1.75" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M15 3h4a2 2 0 012 2v14a2 2 0 01-2 2h-4M10 17l5-5-5-5M15 12H3" />
+                        </svg>
+                        <span class="sidebar-label truncate">Cerrar sesión</span>
                     </button>
                 </form>
 
@@ -343,12 +340,12 @@
 
 
         {{-- =========================================================
-             CONTENIDO PRINCIPAL
+             CONTENIDO PRINCIPAL (se ajusta automáticamente)
         ========================================================== --}}
-        <div class="flex-1 min-w-0">
+        <div class="flex min-w-0 flex-1 flex-col">
 
             {{-- Barra superior --}}
-            <header class="h-20 bg-white border-b border-slate-200 flex items-center justify-between px-8">
+            <header class="sticky top-0 z-10 flex h-20 items-center justify-between border-b border-slate-200/80 bg-white/95 px-6 backdrop-blur sm:px-8">
 
                 <div>
                     <h2 class="text-lg font-semibold text-slate-800">
@@ -359,7 +356,6 @@
                         Gestión académica
                     </p>
                 </div>
-
 
                 {{-- Usuario --}}
                 <div class="flex items-center gap-3">
@@ -374,20 +370,16 @@
                         </p>
                     </div>
 
-                    <div class="w-10 h-10 rounded-full bg-blue-100 text-blue-700
-                                flex items-center justify-center font-bold">
-
+                    <div class="flex h-10 w-10 items-center justify-center rounded-full bg-blue-50 font-bold text-blue-600 ring-1 ring-blue-100">
                         {{ strtoupper(substr(auth()->user()->name ?? 'D', 0, 1)) }}
-
                     </div>
 
                 </div>
 
             </header>
 
-
             {{-- Página --}}
-            <main class="p-6">
+            <main class="flex-1 p-6">
 
                 {{ $slot ?? '' }}
 
@@ -398,6 +390,33 @@
         </div>
 
     </div>
+
+    <script>
+        (function () {
+            var KEY = 'portal_estudio_sidebar_docente';
+
+            function aplicarEstadoSidebarDocente() {
+                var shell = document.getElementById('docente-shell');
+                if (!shell) return;
+                var minimizado = localStorage.getItem(KEY) === '1';
+                shell.dataset.minimizado = minimizado ? 'true' : 'false';
+                var btn = document.getElementById('btn-toggle-sidebar-docente');
+                if (btn) {
+                    btn.setAttribute('aria-expanded', minimizado ? 'false' : 'true');
+                    btn.setAttribute('title', minimizado ? 'Expandir menú' : 'Minimizar menú');
+                }
+            }
+
+            window.toggleSidebarDocente = function () {
+                var actual = localStorage.getItem(KEY) === '1';
+                localStorage.setItem(KEY, actual ? '0' : '1');
+                aplicarEstadoSidebarDocente();
+            };
+
+            aplicarEstadoSidebarDocente();
+            document.addEventListener('livewire:navigated', aplicarEstadoSidebarDocente);
+        })();
+    </script>
 
     @if (auth()->user()?->docente)
         <livewire:docente.notificaciones-monitoreo />

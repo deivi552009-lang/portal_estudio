@@ -135,14 +135,13 @@ class QuizParcialesTest extends TestCase
 
     public function test_genera_la_configuracion_de_un_parcial_valido(): void
     {
-        $this->crearOficial('P1');
         $this->actingAs($this->usuarioDocente);
 
         $componente = Livewire::test(QuizParciales::class)
             ->set('grupoSeleccionadoId', $this->grupo->id)
             ->set('tipo', 'parcial')
-            ->set('parcial', 'P1')
             ->set('titulo', 'Parcial de álgebra')
+            ->set('porcentaje', '25')
             ->set('fecha', '2026-12-01')
             ->set('horaInicio', '08:00')
             ->set('horaFin', '09:00')
@@ -152,13 +151,14 @@ class QuizParcialesTest extends TestCase
             ->assertSet('pasoDos', true);
 
         $this->assertNotNull($componente->get('borradorId'));
-        $this->assertDatabaseCount('evaluaciones', 1);
+        $this->assertDatabaseCount('evaluaciones', 0);
         $this->assertDatabaseCount('evaluaciones_digitales', 1);
         $this->assertDatabaseHas('evaluaciones_digitales', [
             'id' => $componente->get('borradorId'),
             'grupo_id' => $this->grupo->id,
             'tipo' => EvaluacionDigital::TIPO_PARCIAL,
-            'parcial' => 'P1',
+            'parcial' => null,
+            'porcentaje' => 25,
             'titulo' => 'Parcial de álgebra',
             'estado' => EvaluacionDigital::ESTADO_BORRADOR,
         ]);
@@ -166,8 +166,21 @@ class QuizParcialesTest extends TestCase
 
     public function test_muestra_un_borrador_de_parcial_existente_y_permite_seleccionarlo(): void
     {
-        $this->crearOficial('P1');
-        $borrador = $this->crearBorradorParcial('P1');
+        $oficial = $this->crearOficial('Parcial 1');
+        $borrador = EvaluacionDigital::create([
+            'grupo_id' => $this->grupo->id,
+            'evaluacion_id' => $oficial->id,
+            'tipo' => EvaluacionDigital::TIPO_PARCIAL,
+            'parcial' => null,
+            'porcentaje' => 20,
+            'titulo' => 'Parcial 1',
+            'modalidad' => EvaluacionDigital::MODALIDAD_PREGUNTAS,
+            'fecha' => '2026-12-01',
+            'hora_inicio' => '08:00:00',
+            'hora_fin' => '09:00:00',
+            'estado' => EvaluacionDigital::ESTADO_BORRADOR,
+            'publicada_at' => null,
+        ]);
 
         $this->actingAs($this->usuarioDocente);
 
@@ -175,17 +188,11 @@ class QuizParcialesTest extends TestCase
             ->set('grupoSeleccionadoId', $this->grupo->id)
             ->set('tipo', 'parcial')
             ->assertViewHas(
-                'parcialesEstado',
-                fn ($estados) => $estados['P1']['estado'] === 'borrador'
-                    && $estados['P1']['seleccionable'] === true
+                'evaluacionesConfiguradas',
+                fn ($disponibles) => $disponibles->isEmpty()
             )
-            ->set('parcial', 'P1')
-            ->set('titulo', 'Parcial con borrador')
-            ->set('fecha', '2026-12-01')
-            ->set('horaInicio', '08:00')
-            ->set('horaFin', '09:00')
-            ->call('generarConfiguracion')
-            ->assertHasErrors('borrador')
+            ->set('evaluacionSeleccionadaId', $oficial->id)
+            ->assertHasErrors('evaluacionSeleccionadaId')
             ->assertSet('pasoDos', false);
 
         Livewire::test(QuizParciales::class)
@@ -202,38 +209,9 @@ class QuizParcialesTest extends TestCase
         $this->assertDatabaseCount('evaluaciones_digitales', 1);
     }
 
-    public function test_muestra_oficial_duplicada_y_no_permite_generar(): void
+    public function test_una_digital_publicada_excluye_la_evaluacion_configurada(): void
     {
-        $this->crearOficial('P1');
-        $this->crearOficial('P1');
-
-        $this->actingAs($this->usuarioDocente);
-
-        Livewire::test(QuizParciales::class)
-            ->set('grupoSeleccionadoId', $this->grupo->id)
-            ->set('tipo', 'parcial')
-            ->assertViewHas(
-                'parcialesEstado',
-                fn ($estados) => $estados['P1']['estado'] === 'duplicada'
-                    && $estados['P1']['seleccionable'] === false
-            )
-            ->set('parcial', 'P1')
-            ->set('titulo', 'Parcial duplicado')
-            ->set('fecha', '2026-12-01')
-            ->set('horaInicio', '08:00')
-            ->set('horaFin', '09:00')
-            ->call('generarConfiguracion')
-            ->assertHasErrors('parcial')
-            ->assertSet('pasoDos', false);
-
-        $this->assertDatabaseCount('evaluaciones', 2);
-        $this->assertDatabaseCount('evaluaciones_digitales', 0);
-    }
-
-    public function test_una_digital_publicada_tiene_prioridad_sobre_un_borrador(): void
-    {
-        $oficial = $this->crearOficial('P1');
-        $borrador = $this->crearBorradorParcial('P1');
+        $oficial = $this->crearOficial('Parcial 1');
         $publicada = $this->crearDigitalPublicada($oficial);
 
         $this->actingAs($this->usuarioDocente);
@@ -242,27 +220,13 @@ class QuizParcialesTest extends TestCase
             ->set('grupoSeleccionadoId', $this->grupo->id)
             ->set('tipo', 'parcial')
             ->assertViewHas(
-                'parcialesEstado',
-                fn ($estados) => $estados['P1']['estado'] === 'publicada'
-                    && $estados['P1']['seleccionable'] === false
-                    && $estados['P1']['mensaje']
-                        === 'El parcial P1 ya tiene una evaluación digital publicada.'
+                'evaluacionesConfiguradas',
+                fn ($disponibles) => $disponibles->isEmpty()
             )
-            ->set('parcial', 'P1')
-            ->set('titulo', 'Parcial con borrador y publicada')
-            ->set('fecha', '2026-12-01')
-            ->set('horaInicio', '08:00')
-            ->set('horaFin', '09:00')
-            ->call('generarConfiguracion')
-            ->assertHasErrors('parcial')
+            ->set('evaluacionSeleccionadaId', $oficial->id)
+            ->assertHasErrors('evaluacionSeleccionadaId')
             ->assertSet('pasoDos', false);
 
-        $this->assertDatabaseCount('evaluaciones', 1);
-        $this->assertDatabaseCount('evaluaciones_digitales', 2);
-        $this->assertDatabaseHas('evaluaciones_digitales', [
-            'id' => $borrador->id,
-            'estado' => EvaluacionDigital::ESTADO_BORRADOR,
-        ]);
         $this->assertDatabaseHas('evaluaciones_digitales', [
             'id' => $publicada->id,
             'estado' => EvaluacionDigital::ESTADO_PUBLICADA,
@@ -280,26 +244,21 @@ class QuizParcialesTest extends TestCase
             ->assertSet('pasoDos', false);
     }
 
-    public function test_no_genera_un_parcial_sin_evaluacion_oficial(): void
+    public function test_seleccionar_evaluacion_requiere_una_evaluacion_valida(): void
     {
         $this->actingAs($this->usuarioDocente);
 
         Livewire::test(QuizParciales::class)
             ->set('grupoSeleccionadoId', $this->grupo->id)
             ->set('tipo', 'parcial')
-            ->set('parcial', 'P1')
-            ->set('titulo', 'Parcial sin oficial')
-            ->set('fecha', '2026-12-01')
-            ->set('horaInicio', '08:00')
-            ->set('horaFin', '09:00')
-            ->call('generarConfiguracion')
-            ->assertHasErrors('parcial')
+            ->set('evaluacionSeleccionadaId', 999999)
+            ->assertHasErrors('evaluacionSeleccionadaId')
             ->assertSet('pasoDos', false);
     }
 
-    public function test_muestra_un_parcial_publicado_y_no_permite_generarlo(): void
+    public function test_muestra_un_parcial_publicado_y_no_permite_seleccionarlo(): void
     {
-        $oficial = $this->crearOficial('P1');
+        $oficial = $this->crearOficial('Parcial 1');
         $this->crearDigitalPublicada($oficial);
 
         $this->actingAs($this->usuarioDocente);
@@ -308,17 +267,11 @@ class QuizParcialesTest extends TestCase
             ->set('grupoSeleccionadoId', $this->grupo->id)
             ->set('tipo', 'parcial')
             ->assertViewHas(
-                'parcialesEstado',
-                fn ($estados) => $estados['P1']['estado'] === 'publicada'
-                    && $estados['P1']['seleccionable'] === false
+                'evaluacionesConfiguradas',
+                fn ($disponibles) => $disponibles->isEmpty()
             )
-            ->set('parcial', 'P1')
-            ->set('titulo', 'Parcial ya publicado')
-            ->set('fecha', '2026-12-01')
-            ->set('horaInicio', '08:00')
-            ->set('horaFin', '09:00')
-            ->call('generarConfiguracion')
-            ->assertHasErrors('parcial')
+            ->set('evaluacionSeleccionadaId', $oficial->id)
+            ->assertHasErrors('evaluacionSeleccionadaId')
             ->assertSet('pasoDos', false);
     }
 
@@ -410,41 +363,20 @@ class QuizParcialesTest extends TestCase
             ->assertSet('pasoDos', false);
     }
 
-    public function test_los_cuatro_parciales_estan_disponibles_sin_calificaciones(): void
+    public function test_evaluaciones_configuradas_disponibles_se_listan_por_grupo(): void
     {
-        foreach (EvaluacionDigital::PARCIALES as $parcial) {
-            $this->crearOficial($parcial);
-        }
-
-        $this->actingAs($this->usuarioDocente);
-
-        Livewire::test(QuizParciales::class)
-            ->set('grupoSeleccionadoId', $this->grupo->id)
-            ->set('tipo', 'parcial')
-            ->assertViewHas(
-                'parcialesEstado',
-                fn ($estados) => collect(EvaluacionDigital::PARCIALES)->every(
-                    fn ($parcial) => $estados[$parcial]['estado'] === 'disponible'
-                        && $estados[$parcial]['etiqueta'] === 'Disponible'
-                        && $estados[$parcial]['seleccionable'] === true
-                )
-            );
-    }
-
-    public function test_un_parcial_con_calificacion_cambia_a_con_notas_registradas(): void
-    {
-        $oficiales = [];
-
-        foreach (EvaluacionDigital::PARCIALES as $parcial) {
-            $oficiales[$parcial] = $this->crearOficial($parcial);
-        }
-
-        $estudiante = $this->crearEstudiante();
-
-        Calificacion::create([
-            'evaluacion_id' => $oficiales['P1']->id,
-            'estudiante_id' => $estudiante->id,
-            'nota' => 3.5,
+        $parcialConfig = $this->crearOficial('Parcial 1');
+        $quizConfig = Evaluacion::create([
+            'grupo_id' => $this->grupo->id,
+            'nombre' => 'Quiz 1',
+            'tipo' => 'quiz',
+            'porcentaje' => 15,
+        ]);
+        Evaluacion::create([
+            'grupo_id' => $this->grupo->id,
+            'nombre' => 'Taller 1',
+            'tipo' => 'taller',
+            'porcentaje' => 10,
         ]);
 
         $this->actingAs($this->usuarioDocente);
@@ -453,189 +385,21 @@ class QuizParcialesTest extends TestCase
             ->set('grupoSeleccionadoId', $this->grupo->id)
             ->set('tipo', 'parcial')
             ->assertViewHas(
-                'parcialesEstado',
-                fn ($estados) => $estados['P1']['estado'] === 'con_notas'
-                    && $estados['P1']['etiqueta'] === 'Con notas registradas'
-                    && $estados['P1']['seleccionable'] === true
-                    && $estados['P2']['estado'] === 'disponible'
-                    && $estados['P3']['estado'] === 'disponible'
-                    && $estados['P4']['estado'] === 'disponible'
-            );
-    }
-
-    public function test_una_nota_de_cero_cuenta_como_calificacion_registrada(): void
-    {
-        $oficial = $this->crearOficial('P1');
-        $estudiante = $this->crearEstudiante();
-
-        Calificacion::create([
-            'evaluacion_id' => $oficial->id,
-            'estudiante_id' => $estudiante->id,
-            'nota' => 0.00,
-        ]);
-
-        $this->actingAs($this->usuarioDocente);
-
-        Livewire::test(QuizParciales::class)
-            ->set('grupoSeleccionadoId', $this->grupo->id)
-            ->set('tipo', 'parcial')
-            ->assertViewHas(
-                'parcialesEstado',
-                fn ($estados) => $estados['P1']['estado'] === 'con_notas'
-                    && $estados['P1']['etiqueta'] === 'Con notas registradas'
-            );
-
-        $this->assertDatabaseHas('calificaciones', [
-            'evaluacion_id' => $oficial->id,
-            'estudiante_id' => $estudiante->id,
-            'nota' => 0.00,
-        ]);
-    }
-
-    public function test_las_notas_de_otros_grupos_o_materias_no_afectan_el_estado(): void
-    {
-        $oficialPropio = $this->crearOficial('P1');
-
-        $grupoMismaMateria = Grupo::create([
-            'materia_id' => $this->grupo->materia_id,
-            'docente_id' => $this->docente->id,
-            'semestre' => 1,
-            'anio' => 2026,
-            'fecha_creacion' => now()->toDateString(),
-        ]);
-
-        $grupoOtraMateria = $this->crearGrupo($this->docente, 'Biología');
-
-        $oficialMismaMateria = $this->crearOficialEn(
-            $grupoMismaMateria,
-            'P1'
-        );
-
-        $oficialOtraMateria = $this->crearOficialEn(
-            $grupoOtraMateria,
-            'P1'
-        );
-
-        $estudiante = $this->crearEstudiante();
-
-        Calificacion::create([
-            'evaluacion_id' => $oficialMismaMateria->id,
-            'estudiante_id' => $estudiante->id,
-            'nota' => 4.0,
-        ]);
-
-        Calificacion::create([
-            'evaluacion_id' => $oficialOtraMateria->id,
-            'estudiante_id' => $estudiante->id,
-            'nota' => 4.5,
-        ]);
-
-        $this->actingAs($this->usuarioDocente);
-
-        Livewire::test(QuizParciales::class)
-            ->set('grupoSeleccionadoId', $this->grupo->id)
-            ->set('tipo', 'parcial')
-            ->assertViewHas(
-                'parcialesEstado',
-                fn ($estados) => $estados['P1']['estado'] === 'disponible'
-                    && $estados['P1']['etiqueta'] === 'Disponible'
-            );
-
-        $this->assertDatabaseMissing('calificaciones', [
-            'evaluacion_id' => $oficialPropio->id,
-        ]);
-    }
-
-    public function test_el_estado_del_parcial_se_actualiza_al_cambiar_de_grupo(): void
-    {
-        $oficialConNotas = $this->crearOficial('P1');
-        $estudiante = $this->crearEstudiante();
-
-        Calificacion::create([
-            'evaluacion_id' => $oficialConNotas->id,
-            'estudiante_id' => $estudiante->id,
-            'nota' => 2.5,
-        ]);
-
-        $grupoSinNotas = $this->crearGrupo($this->docente, 'Historia');
-        $this->crearOficialEn($grupoSinNotas, 'P1');
-
-        $this->actingAs($this->usuarioDocente);
-
-        Livewire::test(QuizParciales::class)
-            ->set('tipo', 'parcial')
-            ->set('grupoSeleccionadoId', $this->grupo->id)
-            ->assertViewHas(
-                'parcialesEstado',
-                fn ($estados) => $estados['P1']['estado'] === 'con_notas'
+                'evaluacionesConfiguradas',
+                fn ($disponibles) => $disponibles->count() === 1
+                    && $disponibles->pluck('id')->all() === [$parcialConfig->id]
             )
-            ->set('grupoSeleccionadoId', $grupoSinNotas->id)
+            ->set('tipo', 'quiz')
             ->assertViewHas(
-                'parcialesEstado',
-                fn ($estados) => $estados['P1']['estado'] === 'disponible'
-            );
-    }
-
-    public function test_consultar_los_estados_no_crea_ni_modifica_registros(): void
-    {
-        $oficial = $this->crearOficial('P1');
-        $estudiante = $this->crearEstudiante();
-
-        Calificacion::create([
-            'evaluacion_id' => $oficial->id,
-            'estudiante_id' => $estudiante->id,
-            'nota' => 4.25,
-        ]);
-
-        $this->assertDatabaseCount('calificaciones', 1);
-        $this->assertDatabaseCount('evaluaciones', 1);
-        $this->assertDatabaseCount('evaluaciones_digitales', 0);
-
-        $this->actingAs($this->usuarioDocente);
-
-        Livewire::test(QuizParciales::class)
-            ->set('grupoSeleccionadoId', $this->grupo->id)
-            ->set('tipo', 'parcial')
-            ->assertViewHas(
-                'parcialesEstado',
-                fn ($estados) => $estados['P1']['estado'] === 'con_notas'
-            );
-
-        $this->assertDatabaseCount('calificaciones', 1);
-        $this->assertDatabaseCount('evaluaciones', 1);
-        $this->assertDatabaseCount('evaluaciones_digitales', 0);
-        $this->assertDatabaseHas('calificaciones', [
-            'id' => Calificacion::firstOrFail()->id,
-            'nota' => 4.25,
-        ]);
-    }
-
-    public function test_una_calificacion_sin_nota_no_cuenta_como_registrada(): void
-    {
-        $oficial = $this->crearOficial('P1');
-        $estudiante = $this->crearEstudiante();
-
-        Calificacion::create([
-            'evaluacion_id' => $oficial->id,
-            'estudiante_id' => $estudiante->id,
-            'nota' => null,
-        ]);
-
-        $this->actingAs($this->usuarioDocente);
-
-        Livewire::test(QuizParciales::class)
-            ->set('grupoSeleccionadoId', $this->grupo->id)
-            ->set('tipo', 'parcial')
-            ->assertViewHas(
-                'parcialesEstado',
-                fn ($estados) => $estados['P1']['estado'] === 'disponible'
-                    && $estados['P1']['etiqueta'] === 'Disponible'
+                'evaluacionesConfiguradas',
+                fn ($disponibles) => $disponibles->count() === 1
+                    && $disponibles->pluck('id')->all() === [$quizConfig->id]
             );
     }
 
     public function test_pide_confirmacion_si_el_parcial_tiene_notas_al_generar(): void
     {
-        $oficial = $this->crearOficial('P1');
+        $oficial = $this->crearOficial('Parcial 1');
         $estudiante = $this->crearEstudiante();
 
         Calificacion::create([
@@ -649,8 +413,7 @@ class QuizParcialesTest extends TestCase
         $componente = Livewire::test(QuizParciales::class)
             ->set('grupoSeleccionadoId', $this->grupo->id)
             ->set('tipo', 'parcial')
-            ->set('parcial', 'P1')
-            ->set('titulo', 'Parcial con notas')
+            ->set('evaluacionSeleccionadaId', $oficial->id)
             ->set('fecha', '2026-12-01')
             ->set('horaInicio', '08:00')
             ->set('horaFin', '09:00')
@@ -671,52 +434,6 @@ class QuizParcialesTest extends TestCase
             ->call('confirmarParcialConNotas')
             ->assertSet('mostrarConfirmacionParcialConNotas', false)
             ->assertSet('pasoDos', true);
-    }
-
-    public function test_pide_confirmacion_aunque_exista_borrador_del_parcial_con_notas(): void
-    {
-        $oficial = $this->crearOficial('P1');
-        $estudiante = $this->crearEstudiante();
-
-        Calificacion::create([
-            'evaluacion_id' => $oficial->id,
-            'estudiante_id' => $estudiante->id,
-            'nota' => 3.00,
-        ]);
-
-        EvaluacionDigital::create([
-            'grupo_id' => $this->grupo->id,
-            'evaluacion_id' => $oficial->id,
-            'tipo' => EvaluacionDigital::TIPO_PARCIAL,
-            'parcial' => 'P1',
-            'titulo' => 'Borrador P1 con notas',
-            'modalidad' => EvaluacionDigital::MODALIDAD_PREGUNTAS,
-            'fecha' => '2026-12-01',
-            'hora_inicio' => '08:00:00',
-            'hora_fin' => '09:00:00',
-            'estado' => EvaluacionDigital::ESTADO_BORRADOR,
-            'publicada_at' => null,
-        ]);
-
-        $this->actingAs($this->usuarioDocente);
-
-        Livewire::test(QuizParciales::class)
-            ->set('grupoSeleccionadoId', $this->grupo->id)
-            ->set('tipo', 'parcial')
-            ->set('parcial', 'P1')
-            ->assertViewHas(
-                'parcialesEstado',
-                fn ($estados) => $estados['P1']['estado'] === 'borrador'
-                    && $estados['P1']['tiene_notas'] === true
-            )
-            ->set('titulo', 'Parcial con borrador y notas')
-            ->set('fecha', '2026-12-01')
-            ->set('horaInicio', '08:00')
-            ->set('horaFin', '09:00')
-            ->set('modalidad', 'preguntas')
-            ->call('generarConfiguracion')
-            ->assertSet('mostrarConfirmacionParcialConNotas', true)
-            ->assertSet('pasoDos', false);
     }
 
     public function test_generar_de_nuevo_guarda_los_cambios_en_el_borrador(): void
@@ -1026,7 +743,7 @@ class QuizParcialesTest extends TestCase
 
     public function test_paso_uno_usa_wire_model_diferido_y_mantiene_live_en_selectores_dependientes(): void
     {
-        $this->crearOficial('P1');
+        $this->crearOficial('Parcial 1');
         $this->actingAs($this->usuarioDocente);
 
         Livewire::test(QuizParciales::class)
@@ -1044,7 +761,7 @@ class QuizParcialesTest extends TestCase
             ->assertDontSee('wire:model.live="modalidad"', false)
             ->assertSee('wire:model.live="grupoSeleccionadoId"', false)
             ->assertSee('wire:model.live="tipo"', false)
-            ->assertSee('wire:model.live="parcial"', false)
+            ->assertSee('wire:model.live="evaluacionSeleccionadaId"', false)
             ->assertSee('x-data', false)
             ->assertSee('$wire.titulo', false)
             ->assertSee('$wire.fecha', false)
@@ -1055,13 +772,14 @@ class QuizParcialesTest extends TestCase
 
     public function test_primer_generar_guarda_borrador_y_carga_configuracion_persistida_en_quiz_y_parcial(): void
     {
-        $this->crearOficial('P2');
+        $oficialP2 = $this->crearOficial('Parcial P2');
         $this->actingAs($this->usuarioDocente);
 
         $quiz = Livewire::test(QuizParciales::class)
             ->set('grupoSeleccionadoId', $this->grupo->id)
             ->set('tipo', 'quiz')
             ->set('titulo', 'Quiz guardado al generar')
+            ->set('porcentaje', '15')
             ->set('fecha', '2026-12-10')
             ->set('horaInicio', '09:30')
             ->set('horaFin', '10:45')
@@ -1082,6 +800,7 @@ class QuizParcialesTest extends TestCase
             'anio' => 2026,
             'tipo' => 'Quiz',
             'parcial' => null,
+            'porcentaje' => '15 %',
             'fecha' => '2026-12-10',
             'horario' => '09:30 – 10:45',
             'modalidad' => 'Preguntas',
@@ -1091,13 +810,14 @@ class QuizParcialesTest extends TestCase
             'id' => $quizId,
             'estado' => EvaluacionDigital::ESTADO_BORRADOR,
             'tipo' => EvaluacionDigital::TIPO_QUIZ,
+            'porcentaje' => 15,
             'titulo' => 'Quiz guardado al generar',
         ]);
 
         $parcial = Livewire::test(QuizParciales::class)
             ->set('grupoSeleccionadoId', $this->grupo->id)
             ->set('tipo', 'parcial')
-            ->set('parcial', 'P2')
+            ->set('evaluacionSeleccionadaId', $oficialP2->id)
             ->set('titulo', 'Parcial P2 guardado al generar')
             ->set('fecha', '2026-12-15')
             ->set('horaInicio', '14:00')
@@ -1107,7 +827,7 @@ class QuizParcialesTest extends TestCase
             ->assertHasNoErrors()
             ->assertSet('pasoDos', true)
             ->assertSee('Parcial P2 guardado al generar')
-            ->assertSee('Parcial P2');
+            ->assertSee('20 %');
 
         $parcialId = $parcial->get('borradorId');
         $this->assertNotNull($parcialId);
@@ -1117,7 +837,8 @@ class QuizParcialesTest extends TestCase
             'semestre' => 1,
             'anio' => 2026,
             'tipo' => 'Parcial',
-            'parcial' => 'P2',
+            'parcial' => null,
+            'porcentaje' => '20 %',
             'fecha' => '2026-12-15',
             'horario' => '14:00 – 16:00',
             'modalidad' => 'Preguntas',
@@ -1127,7 +848,7 @@ class QuizParcialesTest extends TestCase
             'id' => $parcialId,
             'estado' => EvaluacionDigital::ESTADO_BORRADOR,
             'tipo' => EvaluacionDigital::TIPO_PARCIAL,
-            'parcial' => 'P2',
+            'evaluacion_id' => $oficialP2->id,
             'titulo' => 'Parcial P2 guardado al generar',
         ]);
     }
@@ -1169,7 +890,7 @@ class QuizParcialesTest extends TestCase
 
     public function test_parcial_con_notas_no_crea_borrador_antes_de_confirmar_y_si_tras_confirmar(): void
     {
-        $oficial = $this->crearOficial('P1');
+        $oficial = $this->crearOficial('Parcial P1');
         $estudiante = $this->crearEstudiante();
 
         Calificacion::create([
@@ -1183,7 +904,7 @@ class QuizParcialesTest extends TestCase
         $componente = Livewire::test(QuizParciales::class)
             ->set('grupoSeleccionadoId', $this->grupo->id)
             ->set('tipo', 'parcial')
-            ->set('parcial', 'P1')
+            ->set('evaluacionSeleccionadaId', $oficial->id)
             ->set('titulo', 'Parcial P1 con notas')
             ->set('fecha', '2026-12-01')
             ->set('horaInicio', '08:00')
@@ -1210,7 +931,7 @@ class QuizParcialesTest extends TestCase
         $this->assertDatabaseHas('evaluaciones_digitales', [
             'id' => $componente->get('borradorId'),
             'tipo' => EvaluacionDigital::TIPO_PARCIAL,
-            'parcial' => 'P1',
+            'evaluacion_id' => $oficial->id,
             'titulo' => 'Parcial P1 con notas',
             'estado' => EvaluacionDigital::ESTADO_BORRADOR,
         ]);

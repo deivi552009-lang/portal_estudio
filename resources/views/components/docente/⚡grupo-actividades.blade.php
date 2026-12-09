@@ -72,7 +72,7 @@
                             </label>
 
                             <select
-                                wire:model="grupoSeleccionadoId"
+                                wire:model.live="grupoSeleccionadoId"
                                 class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-700 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-100"
                             >
 
@@ -103,16 +103,21 @@
                         {{-- TIPO --}}
                         <div>
 
-                            <label class="mb-2 block text-sm font-medium text-slate-700">
+                            <label for="tipo-actividad" class="mb-2 block text-sm font-medium text-slate-700">
                                 Tipo de actividad
                             </label>
 
-                            <input
-                                type="text"
-                                wire:model="tipo"
-                                placeholder="Ej. Taller, Quiz, Proyecto..."
-                                class="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm text-slate-700 placeholder-slate-400 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-100"
+                            <select
+                                id="tipo-actividad"
+                                wire:model.live="tipo"
+                                class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-700 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-100"
                             >
+                                <option value="">Seleccionar tipo...</option>
+                                <option value="taller">Taller</option>
+                                <option value="proyecto">Proyecto</option>
+                                <option value="actividad">Actividad</option>
+                                <option value="otro">Otro</option>
+                            </select>
 
                             @error('tipo')
                                 <p class="mt-1 text-xs text-red-500">
@@ -121,6 +126,110 @@
                             @enderror
 
                         </div>
+
+
+                        @if ($tipo === 'otro')
+                            <div>
+
+                                <label for="tipo-personalizado" class="mb-2 block text-sm font-medium text-slate-700">
+                                    Especificar tipo de actividad
+                                </label>
+
+                                <input
+                                    id="tipo-personalizado"
+                                    type="text"
+                                    wire:model="tipoPersonalizado"
+                                    maxlength="30"
+                                    placeholder="Ej. Laboratorio, Exposición, Ensayo..."
+                                    class="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm text-slate-700 placeholder-slate-400 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-100"
+                                >
+
+                                @error('tipoPersonalizado')
+                                    <p class="mt-1 text-xs text-red-500">
+                                        {{ $message }}
+                                    </p>
+                                @enderror
+
+                            </div>
+                        @endif
+
+
+                        @if ($grupoSeleccionadoId && $tipo !== '' && ! $actividadEditandoId && $talleresConfigurados->isNotEmpty())
+                            @php
+                                $etiquetaCategoriaPlanificada = match ($tipo) {
+                                    'taller' => 'Taller planificado (Configuración)',
+                                    'proyecto' => 'Proyecto planificado (Configuración)',
+                                    'actividad' => 'Actividad planificada (Configuración)',
+                                    default => 'Nota «Otro» planificada (Configuración)',
+                                };
+                                $opcionCrearNueva = match ($tipo) {
+                                    'taller' => 'Crear nuevo taller',
+                                    'proyecto' => 'Crear nuevo proyecto',
+                                    'actividad' => 'Crear nueva actividad',
+                                    default => 'Crear nueva actividad personalizada',
+                                };
+                            @endphp
+                            {{-- ACTIVIDADES PLANIFICADAS DESDE CONFIGURACIÓN --}}
+                            <div>
+                                <label for="taller-configurado" class="mb-2 block text-sm font-medium text-slate-700">
+                                    {{ $etiquetaCategoriaPlanificada }}
+                                </label>
+
+                                <select
+                                    id="taller-configurado"
+                                    wire:key="actividad-configurada-{{ $grupoSeleccionadoId }}-{{ $tipo }}"
+                                    wire:model.live="evaluacionConfiguradaId"
+                                    class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-700 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-100"
+                                >
+                                    <option value="">{{ $opcionCrearNueva }}</option>
+                                    @foreach ($talleresConfigurados as $tallerCfg)
+                                        <option value="{{ $tallerCfg->id }}">
+                                            {{ $tallerCfg->nombre }} — {{ number_format((float) ($tallerCfg->porcentaje ?? 0), 0) }} %
+                                        </option>
+                                    @endforeach
+                                </select>
+
+                                @error('evaluacionConfiguradaId')
+                                    <p class="mt-1 text-xs text-red-500">
+                                        {{ $message }}
+                                    </p>
+                                @enderror
+                            </div>
+                        @endif
+
+                        @if ($grupoSeleccionadoId && $tipo !== '')
+                            {{-- PORCENTAJE DE LA ACTIVIDAD --}}
+                            <div>
+                                <div class="mb-2 flex items-center justify-between gap-2">
+                                    <label for="porcentaje-taller" class="block text-sm font-medium text-slate-700">
+                                        Porcentaje de la actividad
+                                    </label>
+                                    <span class="rounded-md bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-700">
+                                        Disponible: {{ number_format((float) $disponibleTaller, 0) }} %
+                                    </span>
+                                </div>
+
+                                @php
+                                    $maxTallerPct = max(0, (int) floor($disponibleTaller));
+                                @endphp
+                                <select
+                                    id="porcentaje-taller"
+                                    wire:key="porcentaje-taller-{{ $grupoSeleccionadoId }}-{{ $tipo }}-{{ $evaluacionConfiguradaId ?? 'new' }}-{{ $maxTallerPct }}"
+                                    wire:model="porcentajeTaller"
+                                    class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-700 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-100"
+                                >
+                                    @for ($p = 0; $p <= $maxTallerPct; $p++)
+                                        <option value="{{ $p }}">{{ $p }} %</option>
+                                    @endfor
+                                </select>
+
+                                @error('porcentaje')
+                                    <p class="mt-1 text-xs text-red-500">
+                                        {{ $message }}
+                                    </p>
+                                @enderror
+                            </div>
+                        @endif
 
 
                         {{-- TÍTULO --}}

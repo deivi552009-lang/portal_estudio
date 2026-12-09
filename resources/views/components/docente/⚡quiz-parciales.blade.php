@@ -151,49 +151,67 @@
                                 @enderror
                             </div>
 
-                            {{-- PARCIAL --}}
-                            @if ($tipo === \App\Models\EvaluacionDigital::TIPO_PARCIAL)
+                            {{-- EVALUACIONES PLANIFICADAS EN NOTAS PARA EL TIPO SELECCIONADO --}}
+                            @if ($grupoSeleccionadoId && $evaluacionesConfiguradas->isNotEmpty())
                                 <div>
-                                    <label for="parcial-quiz" class="mb-2 block text-sm font-medium text-slate-700">
-                                        Número de parcial
+                                    <label for="evaluacion-configurada-quiz" class="mb-2 block text-sm font-medium text-slate-700">
+                                        {{ $tipo === \App\Models\EvaluacionDigital::TIPO_PARCIAL ? 'Parciales planificados (en Notas)' : 'Quizzes planificados (en Notas)' }}
                                     </label>
 
                                     <select
-                                        id="parcial-quiz"
-                                        wire:model.live="parcial"
+                                        id="evaluacion-configurada-quiz"
+                                        wire:key="eval-cfg-{{ $grupoSeleccionadoId }}-{{ $tipo }}"
+                                        wire:model.live="evaluacionSeleccionadaId"
                                         class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-700 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
                                     >
-                                        <option value="">Seleccionar parcial...</option>
+                                        <option value="">
+                                            {{ $tipo === \App\Models\EvaluacionDigital::TIPO_PARCIAL ? 'Crear nuevo parcial' : 'Crear nuevo quiz' }}
+                                        </option>
 
-                                        @foreach ($parcialesEstado as $periodo => $estado)
-                                            <option
-                                                value="{{ $periodo }}"
-                                                @selected($this->parcial === $periodo)
-                                                @disabled(!$estado['seleccionable'])
-                                            >
-                                                {{ $periodo }} — {{ $estado['etiqueta'] }}
+                                        @foreach ($evaluacionesConfiguradas as $evalCfg)
+                                            <option value="{{ $evalCfg->id }}">
+                                                {{ $evalCfg->nombre }} — {{ number_format((float) ($evalCfg->porcentaje ?? 0), 0) }} %
                                             </option>
                                         @endforeach
                                     </select>
 
-                                    @error('parcial')
+                                    @error('evaluacionSeleccionadaId')
                                         <p class="mt-1 text-xs text-red-500">{{ $message }}</p>
                                     @enderror
-
-                                    @if ($parcialesEstado)
-                                        <div class="mt-3 space-y-1.5">
-                                            @foreach ($parcialesEstado as $periodo => $estado)
-                                                <div class="flex items-center justify-between gap-2 text-xs">
-                                                    <span class="font-medium text-slate-600">{{ $periodo }}</span>
-                                                    <span class="rounded-md px-2 py-0.5 font-semibold {{ $estado['clase'] }}">
-                                                        {{ $estado['etiqueta'] }}
-                                                    </span>
-                                                </div>
-                                            @endforeach
-                                        </div>
-                                    @endif
                                 </div>
                             @endif
+
+                            {{-- PORCENTAJE --}}
+                            <div>
+                                <div class="mb-2 flex items-center justify-between gap-2">
+                                    <label for="porcentaje-quiz" class="block text-sm font-medium text-slate-700">
+                                        Porcentaje
+                                    </label>
+                                    @if ($grupoSeleccionadoId)
+                                        <span class="rounded-md bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-700">
+                                            Disponible: {{ number_format((float) $disponiblePorcentaje, 0) }} %
+                                        </span>
+                                    @endif
+                                </div>
+
+                                @php
+                                    $maxQuizPct = $grupoSeleccionadoId ? max(0, (int) floor($disponiblePorcentaje)) : 100;
+                                @endphp
+                                <select
+                                    id="porcentaje-quiz"
+                                    wire:key="porcentaje-quiz-{{ $grupoSeleccionadoId }}-{{ $tipo }}-{{ $evaluacionSeleccionadaId ?? 'new' }}-{{ $maxQuizPct }}"
+                                    wire:model="porcentaje"
+                                    class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-700 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
+                                >
+                                    @for ($p = 0; $p <= $maxQuizPct; $p++)
+                                        <option value="{{ $p }}">{{ $p }} %</option>
+                                    @endfor
+                                </select>
+
+                                @error('porcentaje')
+                                    <p class="mt-1 text-xs text-red-500">{{ $message }}</p>
+                                @enderror
+                            </div>
 
                             {{-- TÍTULO --}}
                             <div>
@@ -393,7 +411,13 @@
                             <div class="flex justify-between gap-3">
                                 <span class="text-slate-500">Tipo</span>
                                 <span class="text-right font-semibold text-slate-700">
-                                    {{ $tipo === 'parcial' ? 'Parcial ' . $parcial : 'Quiz' }}
+                                    {{ $tipo === 'parcial' ? ($parcial ? 'Parcial ' . $parcial : 'Parcial') : 'Quiz' }}
+                                </span>
+                            </div>
+                            <div class="flex justify-between gap-3">
+                                <span class="text-slate-500">Porcentaje</span>
+                                <span class="text-right font-semibold text-slate-700">
+                                    {{ $porcentaje !== '' ? $porcentaje . ' %' : 'Sin %' }}
                                 </span>
                             </div>
                             <div class="flex justify-between gap-3">
@@ -855,8 +879,9 @@
                                         </p>
                                         <p class="mt-1 text-sm font-medium text-slate-700">
                                             {{ ($configuracionPersistida['tipo'] ?? '') === 'Parcial'
-                                                ? 'Parcial ' . ($configuracionPersistida['parcial'] ?? '—')
+                                                ? (! empty($configuracionPersistida['parcial']) ? 'Parcial ' . $configuracionPersistida['parcial'] : 'Parcial')
                                                 : 'Quiz' }}
+                                            · {{ $configuracionPersistida['porcentaje'] ?? 'Sin %' }}
                                         </p>
                                     </div>
 
@@ -926,7 +951,8 @@
                                             Tipo
                                         </p>
                                         <p class="mt-1 text-sm font-medium text-slate-700">
-                                            {{ $tipo === 'parcial' ? 'Parcial ' . ($parcial ?: '—') : 'Quiz' }}
+                                            {{ $tipo === 'parcial' ? ($parcial ? 'Parcial ' . $parcial : 'Parcial') : 'Quiz' }}
+                                            · <span x-text="`${$wire.porcentaje ?? '0'} %`">{{ $porcentaje !== '' ? $porcentaje : '0' }} %</span>
                                         </p>
                                     </div>
 
@@ -1180,7 +1206,10 @@
                                     {{ $borrador->grupo?->materia?->nombre ?? 'Sin materia' }}
                                     · {{ $borrador->grupo?->semestre ?? '—' }}
                                     · {{ $borrador->grupo?->anio ?? '—' }}
-                                    · {{ $borrador->tipo === 'parcial' ? 'Parcial ' . $borrador->parcial : 'Quiz' }}
+                                    · {{ $borrador->tipo === 'parcial' ? ($borrador->parcial ? 'Parcial ' . $borrador->parcial : 'Parcial') : 'Quiz' }}
+                                    @if ($borrador->porcentaje !== null)
+                                        · {{ number_format((float) $borrador->porcentaje, 0) }} %
+                                    @endif
                                 </p>
 
                                 <p class="mt-1 text-xs text-slate-500">
@@ -1251,8 +1280,11 @@
                                     · Semestre {{ $publicacion->grupo?->semestre ?? '—' }}
                                     · {{ $publicacion->grupo?->anio ?? '—' }}
                                     · {{ $publicacion->tipo === \App\Models\EvaluacionDigital::TIPO_PARCIAL
-                                        ? 'Parcial ' . ($publicacion->parcial ?? '—')
+                                        ? ($publicacion->parcial ? 'Parcial ' . $publicacion->parcial : 'Parcial')
                                         : 'Quiz' }}
+                                    @if ($publicacion->porcentaje !== null)
+                                        · {{ number_format((float) $publicacion->porcentaje, 0) }} %
+                                    @endif
                                 </p>
 
                                 <p class="mt-1 text-xs text-slate-500">
@@ -1439,8 +1471,14 @@
                         <span class="text-slate-500">Tipo</span>
                         <span class="text-right font-semibold text-slate-700">
                             {{ $resumenPublicacion['tipo'] === 'Parcial'
-                                ? 'Parcial ' . ($resumenPublicacion['parcial'] ?? '—')
+                                ? (! empty($resumenPublicacion['parcial']) ? 'Parcial ' . $resumenPublicacion['parcial'] : 'Parcial')
                                 : 'Quiz' }}
+                        </span>
+                    </div>
+                    <div class="flex justify-between gap-3">
+                        <span class="text-slate-500">Porcentaje</span>
+                        <span class="text-right font-semibold text-slate-700">
+                            {{ $resumenPublicacion['porcentaje'] ?? 'Sin %' }}
                         </span>
                     </div>
                     <div class="flex justify-between gap-3">
@@ -1644,8 +1682,11 @@
                         </p>
                         <p class="mt-1 font-medium text-slate-700">
                             {{ $publicacionSeleccionada->tipo === \App\Models\EvaluacionDigital::TIPO_PARCIAL
-                                ? 'Parcial ' . ($publicacionSeleccionada->parcial ?? '—')
+                                ? ($publicacionSeleccionada->parcial ? 'Parcial ' . $publicacionSeleccionada->parcial : 'Parcial')
                                 : 'Quiz' }}
+                            @if ($publicacionSeleccionada->porcentaje !== null)
+                                · {{ number_format((float) $publicacionSeleccionada->porcentaje, 0) }} %
+                            @endif
                         </p>
                     </div>
 

@@ -666,7 +666,7 @@ class MonitoreoDigitalServiceTest extends TestCase
         $this->assertDatabaseHas('evaluaciones', [
             'id' => $quiz->evaluacion_id,
             'grupo_id' => $this->grupo->id,
-            'tipo' => 'personalizada',
+            'tipo' => 'quiz',
         ]);
         $this->assertDatabaseHas('calificaciones', [
             'evaluacion_id' => $quiz->evaluacion_id,

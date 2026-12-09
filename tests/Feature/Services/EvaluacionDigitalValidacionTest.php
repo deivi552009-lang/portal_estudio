@@ -56,11 +56,20 @@ class EvaluacionDigitalValidacionTest extends TestCase
 
     public function test_un_parcial_requiere_un_parcial_valido(): void
     {
+        $borrador = $this->servicio->crearBorrador($this->grupo, $this->datos([
+            'tipo' => 'parcial',
+            'parcial' => null,
+            'porcentaje' => 25,
+        ]));
+
+        $this->assertSame('parcial', $borrador->tipo);
+        $this->assertNull($borrador->parcial);
+
         $this->expectException(ValidationException::class);
 
         $this->servicio->crearBorrador($this->grupo, $this->datos([
             'tipo' => 'parcial',
-            'parcial' => null,
+            'parcial' => 'P9',
         ]));
     }
 

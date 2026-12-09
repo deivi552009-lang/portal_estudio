@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Asistencia;
 use App\Models\Grupo;
+use Carbon\Carbon;
 
 class AsistenciasService
 {
@@ -11,7 +12,7 @@ class AsistenciasService
     {
         $registros = Asistencia::query()
             ->where('grupo_id', $grupo->id)
-            ->where('fecha', $fecha)
+            ->whereDate('fecha', $fecha)
             ->get([
                 'estudiante_id',
                 'presente',
@@ -56,8 +57,8 @@ class AsistenciasService
             $estudianteId = (int) $estudianteId;
 
             if (
-                !isset($estudiantesPermitidos[$estudianteId]) ||
-                !is_array($datos)
+                ! isset($estudiantesPermitidos[$estudianteId]) ||
+                ! is_array($datos)
             ) {
                 continue;
             }
@@ -65,16 +66,8 @@ class AsistenciasService
             $estado = $datos['estado'] ?? null;
             $observacion = trim((string) ($datos['observacion'] ?? ''));
 
-            if (!in_array($estado, $estadosPermitidos, true)) {
+            if (! in_array($estado, $estadosPermitidos, true)) {
                 continue;
-            }
-
-            /*
-             * Las anotaciones solamente tienen sentido
-             * para Excusa y Tarde.
-             */
-            if (!in_array($estado, ['excusa', 'tarde'], true)) {
-                $observacion = '';
             }
 
             $filas[] = [
@@ -90,7 +83,7 @@ class AsistenciasService
             ];
         }
 
-        if (!$filas) {
+        if (! $filas) {
             return;
         }
 
@@ -109,68 +102,98 @@ class AsistenciasService
         );
     }
 
-    #Historial de asistencias por semestre
+    public function ultimasSesionesPorEstudiante(Grupo $grupo, int $limite = 5): array
+    {
+        $limite = max(0, $limite);
+        $estudianteIds = $grupo->estudiantes->pluck('id')->all();
+
+        if ($estudianteIds === [] || $limite === 0) {
+            return array_fill_keys($estudianteIds, []);
+        }
+
+        $registrosPorEstudiante = Asistencia::query()
+            ->where('grupo_id', $grupo->id)
+            ->whereIn('estudiante_id', $estudianteIds)
+            ->orderByDesc('fecha')
+            ->orderByDesc('id')
+            ->get(['estudiante_id', 'fecha', 'presente'])
+            ->groupBy('estudiante_id');
+
+        $resultado = [];
+
+        foreach ($estudianteIds as $estudianteId) {
+            $resultado[$estudianteId] = ($registrosPorEstudiante->get($estudianteId) ?? collect())
+                ->take($limite)
+                ->reverse()
+                ->map(fn (Asistencia $asistencia): array => [
+                    'fecha' => Carbon::parse($asistencia->fecha)->toDateString(),
+                    'estado' => $asistencia->presente,
+                ])
+                ->values()
+                ->all();
+        }
+
+        return $resultado;
+    }
+
+    // Historial de asistencias por semestre
     public function historialSemestral(Grupo $grupo): array
-{
-    $fechas = Asistencia::query()
-        ->where('grupo_id', $grupo->id)
-        ->orderBy('fecha')
-        ->pluck('fecha')
-        ->map(function ($fecha) {
-            return \Carbon\Carbon::parse($fecha)->toDateString();
-        })
-        ->unique()
-        ->values();
+    {
+        $fechas = Asistencia::query()
+            ->where('grupo_id', $grupo->id)
+            ->orderBy('fecha')
+            ->pluck('fecha')
+            ->map(function ($fecha) {
+                return Carbon::parse($fecha)->toDateString();
+            })
+            ->unique()
+            ->values();
 
-    $registros = Asistencia::query()
-        ->where('grupo_id', $grupo->id)
-        ->whereIn('fecha', $fechas)
-        ->get([
-            'estudiante_id',
-            'fecha',
-            'presente',
-            'observacion',
-        ])
-        ->keyBy(function (Asistencia $asistencia) {
-            $fecha = \Carbon\Carbon::parse($asistencia->fecha)->toDateString();
+        $registros = Asistencia::query()
+            ->where('grupo_id', $grupo->id)
+            ->whereIn('fecha', $fechas)
+            ->get([
+                'estudiante_id',
+                'fecha',
+                'presente',
+                'observacion',
+            ])
+            ->keyBy(function (Asistencia $asistencia) {
+                $fecha = Carbon::parse($asistencia->fecha)->toDateString();
 
-            return "{$asistencia->estudiante_id}:{$fecha}";
-        });
+                return "{$asistencia->estudiante_id}:{$fecha}";
+            });
 
-    $estudiantes = [];
+        $estudiantes = [];
 
-    foreach ($grupo->estudiantes as $estudiante) {
+        foreach ($grupo->estudiantes as $estudiante) {
 
-        $asistencias = [];
+            $asistencias = [];
 
-        foreach ($fechas as $fecha) {
+            foreach ($fechas as $fecha) {
 
-            $fecha = (string) $fecha;
+                $fecha = (string) $fecha;
 
-            $registro = $registros->get(
-                "{$estudiante->id}:{$fecha}"
-            );
+                $registro = $registros->get(
+                    "{$estudiante->id}:{$fecha}"
+                );
 
-            $asistencias[$fecha] = [
-                'estado' => $registro?->presente,
-                'observacion' => $registro?->observacion,
+                $asistencias[$fecha] = [
+                    'estado' => $registro?->presente,
+                    'observacion' => $registro?->observacion,
+                ];
+            }
+
+            $estudiantes[] = [
+                'id' => $estudiante->id,
+                'nombre' => $estudiante->user->name,
+                'asistencias' => $asistencias,
             ];
         }
 
-        $estudiantes[] = [
-            'id' => $estudiante->id,
-            'nombre' => $estudiante->user->name,
-            'asistencias' => $asistencias,
+        return [
+            'fechas' => $fechas->all(),
+            'estudiantes' => $estudiantes,
         ];
     }
-
-    return [
-        'fechas' => $fechas->all(),
-        'estudiantes' => $estudiantes,
-    ];
 }
-
-
-}
-
-

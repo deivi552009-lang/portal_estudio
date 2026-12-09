@@ -44,13 +44,23 @@ class EvaluacionesDigitalesService
                     ->firstOrFail();
 
                 $this->autorizarGrupo($grupoActual);
+                $this->validarOficialParaBorrador($grupoActual, $configuracion);
+
+                if ($configuracion['evaluacion_id'] !== null) {
+                    $this->sincronizarEvaluacionConfigurada(
+                        $grupoActual,
+                        (int) $configuracion['evaluacion_id'],
+                        (string) $configuracion['titulo'],
+                        $configuracion['porcentaje'],
+                        $configuracion['fecha']
+                    );
+                }
 
                 $digital = EvaluacionDigital::create(array_merge(
                     $configuracion,
                     [
                         'grupo_id' => $grupoActual->id,
                         'estado' => EvaluacionDigital::ESTADO_BORRADOR,
-                        'evaluacion_id' => null,
                         'publicada_at' => null,
                     ]
                 ));
@@ -94,8 +104,19 @@ class EvaluacionesDigitalesService
                 $this->validarConfiguracion($configuracion);
                 $this->validarOficialParaBorrador(
                     $digital->grupo,
-                    $configuracion
+                    $configuracion,
+                    $digital
                 );
+
+                if ($configuracion['evaluacion_id'] !== null) {
+                    $this->sincronizarEvaluacionConfigurada(
+                        $digital->grupo,
+                        (int) $configuracion['evaluacion_id'],
+                        (string) $configuracion['titulo'],
+                        $configuracion['porcentaje'],
+                        $configuracion['fecha']
+                    );
+                }
 
                 $preguntas = null;
 
@@ -217,7 +238,57 @@ class EvaluacionesDigitalesService
                     $preguntas->count()
                 );
 
-                if ($digital->tipo === EvaluacionDigital::TIPO_PARCIAL) {
+                if ($digital->evaluacion_id !== null) {
+                    $evaluacion = Evaluacion::query()
+                        ->where('grupo_id', $digital->grupo_id)
+                        ->whereKey($digital->evaluacion_id)
+                        ->lockForUpdate()
+                        ->first();
+
+                    if (
+                        $evaluacion === null
+                        || ! $this->esTipoEvaluacionCompatibleConDigital($evaluacion, (string) $digital->tipo)
+                    ) {
+                        throw ValidationException::withMessages([
+                            'evaluacion' => 'La evaluación seleccionada no es válida para esta publicación.',
+                        ]);
+                    }
+
+                    $existeOtra = EvaluacionDigital::query()
+                        ->where('evaluacion_id', $evaluacion->id)
+                        ->whereKeyNot($digital->id)
+                        ->lockForUpdate()
+                        ->first();
+
+                    if ($existeOtra) {
+                        throw ValidationException::withMessages([
+                            'evaluacion' => 'La evaluación seleccionada ya tiene otra evaluación digital vinculada.',
+                        ]);
+                    }
+
+                    $porcentajeFinal = $digital->porcentaje !== null
+                        ? (float) $digital->porcentaje
+                        : ($evaluacion->porcentaje !== null ? (float) $evaluacion->porcentaje : null);
+
+                    if ($porcentajeFinal !== null) {
+                        $porcentajeFinal = app(PonderacionService::class)->validarPorcentaje(
+                            $digital->grupo,
+                            $porcentajeFinal,
+                            $evaluacion->id
+                        );
+                    }
+
+                    $evaluacion->update([
+                        'nombre' => $digital->titulo,
+                        'porcentaje' => $porcentajeFinal,
+                        'fecha' => $digital->fecha?->format('Y-m-d'),
+                    ]);
+
+                    $digital->evaluacion_id = $evaluacion->id;
+                } elseif (
+                    $digital->tipo === EvaluacionDigital::TIPO_PARCIAL
+                    && $digital->parcial !== null
+                ) {
                     $oficial = $this->obtenerEvaluacionOficial(
                         $digital->grupo_id,
                         $digital->parcial,
@@ -238,7 +309,7 @@ class EvaluacionesDigitalesService
 
                     $digital->evaluacion_id = $oficial->id;
                 } else {
-                    $evaluacion = $this->crearEvaluacionQuiz($digital);
+                    $evaluacion = $this->crearEvaluacionDigitalVinculada($digital);
                     $digital->evaluacion_id = $evaluacion->id;
                 }
 
@@ -294,6 +365,9 @@ class EvaluacionesDigitalesService
                 'grupo_id' => $borrador->grupo_id,
                 'tipo' => $borrador->tipo,
                 'parcial' => $borrador->parcial,
+                'porcentaje' => $borrador->porcentaje !== null
+                    ? round((float) $borrador->porcentaje, 2)
+                    : null,
                 'titulo' => $borrador->titulo,
                 'modalidad' => $borrador->modalidad,
                 'fecha' => $borrador->fecha?->format('Y-m-d'),
@@ -339,10 +413,17 @@ class EvaluacionesDigitalesService
         }
 
         if ($digital->tipo === EvaluacionDigital::TIPO_QUIZ) {
+            $porcentajeDigital = $digital->porcentaje !== null
+                ? round((float) $digital->porcentaje, 2)
+                : null;
+            $porcentajeEvaluacion = $evaluacion->porcentaje !== null
+                ? round((float) $evaluacion->porcentaje, 2)
+                : null;
+
             if (
-                $evaluacion->tipo !== 'personalizada'
+                ! in_array($evaluacion->tipo, ['quiz', 'personalizada', 'taller', 'proyecto', 'actividad', 'otro'], true)
                 || $evaluacion->nombre !== $digital->titulo
-                || $evaluacion->porcentaje !== null
+                || $porcentajeDigital !== $porcentajeEvaluacion
             ) {
                 throw ValidationException::withMessages([
                     'evaluacion' => 'La evaluación vinculada no corresponde al Quiz publicado.',
@@ -353,16 +434,29 @@ class EvaluacionesDigitalesService
         }
 
         if ($digital->tipo === EvaluacionDigital::TIPO_PARCIAL) {
-            $oficial = $this->obtenerEvaluacionOficial(
-                $digital->grupo_id,
-                $digital->parcial,
-                false
-            );
+            if ($digital->parcial !== null) {
+                $oficial = $this->obtenerEvaluacionOficial(
+                    $digital->grupo_id,
+                    $digital->parcial,
+                    false
+                );
+
+                if (
+                    (int) $evaluacion->id !== (int) $oficial->id
+                    || $evaluacion->tipo !== 'parcial'
+                    || $evaluacion->nombre !== $digital->parcial
+                ) {
+                    throw ValidationException::withMessages([
+                        'evaluacion' => 'La evaluación vinculada no corresponde al Parcial publicado.',
+                    ]);
+                }
+
+                return;
+            }
 
             if (
-                (int) $evaluacion->id !== (int) $oficial->id
-                || $evaluacion->tipo !== 'parcial'
-                || $evaluacion->nombre !== $digital->parcial
+                $evaluacion->tipo !== 'parcial'
+                || $evaluacion->nombre !== $digital->titulo
             ) {
                 throw ValidationException::withMessages([
                     'evaluacion' => 'La evaluación vinculada no corresponde al Parcial publicado.',
@@ -397,6 +491,18 @@ class EvaluacionesDigitalesService
             $normalizados['parcial'] = $parcial === ''
                 ? null
                 : mb_strtoupper($parcial, 'UTF-8');
+        }
+
+        if (array_key_exists('evaluacion_id', $datos)) {
+            $normalizados['evaluacion_id'] = ($datos['evaluacion_id'] === null || $datos['evaluacion_id'] === '')
+                ? null
+                : (int) $datos['evaluacion_id'];
+        }
+
+        if (array_key_exists('porcentaje', $datos)) {
+            $normalizados['porcentaje'] = ($datos['porcentaje'] === null || $datos['porcentaje'] === '')
+                ? null
+                : round((float) $datos['porcentaje'], 2);
         }
 
         if (array_key_exists('titulo', $datos)) {
@@ -535,6 +641,12 @@ class EvaluacionesDigitalesService
             'parcial' => array_key_exists('parcial', $datos)
                 ? $datos['parcial']
                 : $actual?->parcial,
+            'evaluacion_id' => array_key_exists('evaluacion_id', $datos)
+                ? $datos['evaluacion_id']
+                : $actual?->evaluacion_id,
+            'porcentaje' => array_key_exists('porcentaje', $datos)
+                ? $datos['porcentaje']
+                : ($actual?->porcentaje !== null ? (float) $actual->porcentaje : null),
             'titulo' => $datos['titulo'] ?? $actual?->titulo,
             'modalidad' => $datos['modalidad'] ?? $actual?->modalidad,
             'fecha' => $datos['fecha'] ?? $actual?->fecha?->format('Y-m-d'),
@@ -571,10 +683,19 @@ class EvaluacionesDigitalesService
 
         if (
             $tipo === EvaluacionDigital::TIPO_PARCIAL
+            && $parcial !== null
             && ! in_array($parcial, EvaluacionDigital::PARCIALES, true)
         ) {
             throw ValidationException::withMessages([
                 'parcial' => 'El parcial debe ser P1, P2, P3 o P4.',
+            ]);
+        }
+
+        $porcentaje = $datos['porcentaje'] ?? null;
+
+        if ($porcentaje !== null && (! is_numeric($porcentaje) || (float) $porcentaje < 0 || (float) $porcentaje > 100)) {
+            throw ValidationException::withMessages([
+                'porcentaje' => 'El porcentaje debe estar entre 0 % y 100 %.',
             ]);
         }
 
@@ -633,17 +754,86 @@ class EvaluacionesDigitalesService
      */
     private function validarOficialParaBorrador(
         Grupo $grupo,
-        array $configuracion
+        array $configuracion,
+        ?EvaluacionDigital $actual = null
     ): void {
-        if ($configuracion['tipo'] !== EvaluacionDigital::TIPO_PARCIAL) {
+        if ($configuracion['evaluacion_id'] !== null) {
+            $evaluacion = Evaluacion::query()
+                ->where('grupo_id', $grupo->id)
+                ->whereKey($configuracion['evaluacion_id'])
+                ->first();
+
+            if (
+                $evaluacion === null
+                || ! $this->esTipoEvaluacionCompatibleConDigital($evaluacion, (string) $configuracion['tipo'])
+            ) {
+                throw ValidationException::withMessages([
+                    'evaluacion_id' => 'La evaluación seleccionada no pertenece al grupo o no coincide con el tipo.',
+                ]);
+            }
+
+            $yaVinculada = EvaluacionDigital::query()
+                ->where('evaluacion_id', $evaluacion->id)
+                ->when($actual !== null, fn ($query) => $query->whereKeyNot($actual->id))
+                ->exists();
+
+            if ($yaVinculada) {
+                throw ValidationException::withMessages([
+                    'evaluacion_id' => 'La evaluación seleccionada ya tiene una evaluación digital vinculada.',
+                ]);
+            }
+
+            if ($configuracion['porcentaje'] !== null) {
+                app(PonderacionService::class)->validarPorcentaje(
+                    $grupo,
+                    (float) $configuracion['porcentaje'],
+                    $evaluacion->id
+                );
+            }
+
             return;
         }
 
-        $this->obtenerEvaluacionOficial(
-            $grupo->id,
-            $configuracion['parcial'],
-            false
-        );
+        if ($configuracion['porcentaje'] !== null) {
+            app(PonderacionService::class)->validarPorcentaje(
+                $grupo,
+                (float) $configuracion['porcentaje']
+            );
+        }
+
+        if (
+            $configuracion['tipo'] === EvaluacionDigital::TIPO_PARCIAL
+            && $configuracion['parcial'] !== null
+        ) {
+            $this->obtenerEvaluacionOficial(
+                $grupo->id,
+                $configuracion['parcial'],
+                false
+            );
+        }
+    }
+
+    private function esTipoEvaluacionCompatibleConDigital(
+        Evaluacion $evaluacion,
+        string $tipoDigital
+    ): bool {
+        if ($evaluacion->actividad_id !== null) {
+            return false;
+        }
+
+        if ($tipoDigital === EvaluacionDigital::TIPO_PARCIAL) {
+            return $evaluacion->tipo === 'parcial';
+        }
+
+        if ($tipoDigital === EvaluacionDigital::TIPO_QUIZ) {
+            return in_array(
+                $evaluacion->tipo,
+                ['quiz', 'personalizada', 'taller', 'proyecto', 'actividad', 'otro'],
+                true
+            );
+        }
+
+        return false;
     }
 
     /**
@@ -877,14 +1067,45 @@ class EvaluacionesDigitalesService
         return $oficiales->first();
     }
 
-    private function crearEvaluacionQuiz(
+    private function sincronizarEvaluacionConfigurada(
+        Grupo $grupo,
+        int $evaluacionId,
+        string $titulo,
+        ?float $porcentaje,
+        ?string $fecha
+    ): void {
+        $evaluacion = Evaluacion::query()
+            ->where('grupo_id', $grupo->id)
+            ->whereKey($evaluacionId)
+            ->lockForUpdate()
+            ->firstOrFail();
+
+        $porcentajeFinal = $porcentaje !== null
+            ? app(PonderacionService::class)->validarPorcentaje($grupo, $porcentaje, $evaluacion->id)
+            : ($evaluacion->porcentaje !== null ? (float) $evaluacion->porcentaje : null);
+
+        $evaluacion->update([
+            'nombre' => $titulo,
+            'porcentaje' => $porcentajeFinal,
+            'fecha' => $fecha,
+        ]);
+    }
+
+    private function crearEvaluacionDigitalVinculada(
         EvaluacionDigital $digital
     ): Evaluacion {
+        $porcentaje = $digital->porcentaje !== null
+            ? app(PonderacionService::class)->validarPorcentaje(
+                $digital->grupo,
+                (float) $digital->porcentaje
+            )
+            : null;
+
         return Evaluacion::create([
             'grupo_id' => $digital->grupo_id,
             'nombre' => $digital->titulo,
-            'tipo' => 'personalizada',
-            'porcentaje' => null,
+            'tipo' => $digital->tipo,
+            'porcentaje' => $porcentaje,
             'fecha' => $digital->fecha?->format('Y-m-d'),
         ]);
     }

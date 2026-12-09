@@ -4,8 +4,8 @@ namespace App\Livewire\Docente;
 
 use App\Models\Grupo;
 use App\Services\AsistenciasService;
+use Carbon\Carbon;
 use Illuminate\Support\Facades\Auth;
-use Livewire\Attributes\Renderless;
 use Livewire\Component;
 
 class GrupoAsistencia extends Component
@@ -38,11 +38,63 @@ class GrupoAsistencia extends Component
         );
     }
 
+    public function updatedFecha(): void
+    {
+        $this->cargarAsistencias();
+    }
+
+    public function moverFecha(int $dias): void
+    {
+        $this->resetErrorBag('fecha');
+
+        try {
+            $base = $this->fecha !== ''
+                ? Carbon::parse($this->fecha)
+                : today();
+        } catch (\Throwable) {
+            $base = today();
+        }
+
+        $this->fecha = $base->addDays($dias)->toDateString();
+
+        $this->cargarAsistencias();
+    }
+
     public function cargarAsistencias(): void
     {
         $this->validate([
             'fecha' => ['required', 'date'],
         ]);
+
+        $this->grupo->loadMissing('estudiantes');
+
+        $this->asistencias = $this->asistenciasService()
+            ->asistenciaPorFecha(
+                $this->grupo,
+                $this->fecha
+            );
+
+        $this->dispatch(
+            'asistencias-cargadas',
+            asistencias: $this->asistencias,
+            fecha: $this->fecha
+        );
+    }
+
+    public function guardarAsistencias(array $asistencias): void
+    {
+        $this->validate([
+            'fecha' => ['required', 'date'],
+        ]);
+
+        $this->grupo->loadMissing('estudiantes');
+
+        $this->asistenciasService()
+            ->guardarAsistencias(
+                $this->grupo,
+                $this->fecha,
+                $asistencias
+            );
 
         $this->asistencias = $this->asistenciasService()
             ->asistenciaPorFecha(
@@ -51,38 +103,40 @@ class GrupoAsistencia extends Component
             );
     }
 
-    #[Renderless]
-    public function guardarAsistencias(array $asistencias): void
-    {
-        $this->validate([
-            'fecha' => ['required', 'date'],
-        ]);
-
-        $this->asistenciasService()
-            ->guardarAsistencias(
-                $this->grupo,
-                $this->fecha,
-                $asistencias
-            );
-    }
-
     public function render()
     {
-        $grupos = Grupo::query()
-            ->with('materia')
-            ->whereHas('docente', function ($query) {
-                $query->where('user_id', Auth::id());
-            })
-            ->orderBy('anio')
-            ->orderBy('id')
-            ->get()
-            ->sortBy(fn (Grupo $grupo) => mb_strtolower($grupo->materia->nombre)
-                .'|'.$grupo->anio
-                .'|'.$grupo->id)
-            ->values();
+        $this->grupo->loadMissing([
+            'materia',
+            'docente.user',
+            'estudiantes.user',
+        ]);
+
+        $docente = Auth::user()?->docente;
+
+        $grupos = $docente
+            ? $docente->grupos()
+                ->with('materia')
+                ->orderBy('anio')
+                ->orderBy('semestre')
+                ->orderBy('id')
+                ->get()
+                ->sortBy(fn (Grupo $grupo) => mb_strtolower($grupo->materia->nombre)
+                    .'|'.$grupo->anio
+                    .'|'.$grupo->semestre
+                    .'|'.$grupo->id)
+                ->values()
+            : collect();
+
+        if ($docente) {
+            $docente->setRelation('grupos', $grupos);
+        }
+
+        $ultimasAsistencias = $this->asistenciasService()
+            ->ultimasSesionesPorEstudiante($this->grupo);
 
         return view('components.docente.⚡grupo-asistencia', [
             'grupos' => $grupos,
+            'ultimasAsistencias' => $ultimasAsistencias,
         ])->layout('layouts.docente');
     }
 

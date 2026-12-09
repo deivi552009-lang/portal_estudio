@@ -43,18 +43,14 @@ class GrupoCreacionTest extends TestCase
         $this->crearGrupo();
 
         $this->assertDatabaseCount('grupos', 1);
-        $this->assertDatabaseCount('evaluaciones', 5);
-        $this->assertDatabaseHas('evaluaciones', [
-            'nombre' => 'A',
-            'porcentaje' => 10,
-        ]);
+        $this->assertDatabaseCount('evaluaciones', 0);
     }
 
     public function test_no_deja_un_grupo_sin_evaluaciones_si_falla_la_insercion(): void
     {
         DB::statement(
-            "CREATE TRIGGER evaluaciones_fallan
-             BEFORE INSERT ON evaluaciones
+            "CREATE TRIGGER grupos_fallan
+             BEFORE INSERT ON grupos
              BEGIN
                  SELECT RAISE(ABORT, 'fallo simulado');
              END"
@@ -63,11 +59,11 @@ class GrupoCreacionTest extends TestCase
         try {
             $this->crearGrupo();
 
-            $this->fail('Se esperaba que fallara la inserción de evaluaciones.');
+            $this->fail('Se esperaba que fallara la inserción del grupo.');
         } catch (QueryException) {
             // La transacción debe revertir el grupo creado.
         } finally {
-            DB::statement('DROP TRIGGER IF EXISTS evaluaciones_fallan');
+            DB::statement('DROP TRIGGER IF EXISTS grupos_fallan');
         }
 
         $this->assertDatabaseCount('grupos', 0);

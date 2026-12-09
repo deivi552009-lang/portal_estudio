@@ -40,13 +40,16 @@ class TrasladoNotaParcialService
             return null;
         }
 
-        $esParcialValido = $digital->tipo === EvaluacionDigital::TIPO_PARCIAL
-            && $evaluacion->tipo === 'parcial'
-            && in_array($evaluacion->nombre, EvaluacionDigital::PARCIALES, true);
+        $esAsistencia = $evaluacion->tipo === 'asistencia_final'
+            || mb_strtoupper(trim((string) $evaluacion->nombre), 'UTF-8') === 'A';
 
-        $esQuizValido = $digital->tipo === EvaluacionDigital::TIPO_QUIZ
-            && $evaluacion->tipo === 'personalizada'
-            && ! in_array($evaluacion->nombre, ['P1', 'P2', 'P3', 'P4', 'A'], true);
+        $esParcialValido = ! $esAsistencia
+            && $digital->tipo === EvaluacionDigital::TIPO_PARCIAL
+            && $evaluacion->tipo === 'parcial';
+
+        $esQuizValido = ! $esAsistencia
+            && $digital->tipo === EvaluacionDigital::TIPO_QUIZ
+            && in_array($evaluacion->tipo, ['quiz', 'personalizada', 'taller', 'proyecto', 'actividad', 'otro'], true);
 
         if (! $esParcialValido && ! $esQuizValido) {
             return null;

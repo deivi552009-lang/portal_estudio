@@ -106,9 +106,9 @@ class QuizParcialesBorradoresTest extends TestCase
 
     public function test_guardar_parcial_no_crea_otra_evaluacion(): void
     {
-        $this->crearOficial('P1');
+        $oficial = $this->crearOficial('Parcial 1');
 
-        $componente = $this->configurarParcial('P1')
+        $componente = $this->configurarParcial($oficial)
             ->set('preguntaActual.enunciado', 'Pregunta del parcial')
             ->call('solicitarAgregarPregunta')
             ->call('confirmarAgregarPregunta')
@@ -120,8 +120,8 @@ class QuizParcialesBorradoresTest extends TestCase
         );
 
         $this->assertSame('parcial', $borrador->tipo);
-        $this->assertSame('P1', $borrador->parcial);
-        $this->assertNull($borrador->evaluacion_id);
+        $this->assertNull($borrador->parcial);
+        $this->assertSame($oficial->id, $borrador->evaluacion_id);
         $this->assertDatabaseCount('evaluaciones', 1);
     }
 
@@ -255,24 +255,27 @@ class QuizParcialesBorradoresTest extends TestCase
 
     public function test_bloquea_un_segundo_borrador_para_el_mismo_parcial(): void
     {
-        $this->crearOficial('P1');
-        $this->crearBorradorDirecto(
-            'Borrador existente',
-            tipo: 'parcial',
-            parcial: 'P1'
-        );
+        $oficial = $this->crearOficial('Parcial 1');
+        EvaluacionDigital::create([
+            'grupo_id' => $this->grupo->id,
+            'evaluacion_id' => $oficial->id,
+            'tipo' => 'parcial',
+            'parcial' => null,
+            'porcentaje' => 20,
+            'titulo' => 'Borrador existente',
+            'modalidad' => 'preguntas',
+            'fecha' => '2026-12-01',
+            'hora_inicio' => '08:00:00',
+            'hora_fin' => '09:00:00',
+            'estado' => EvaluacionDigital::ESTADO_BORRADOR,
+            'publicada_at' => null,
+        ]);
 
         Livewire::test(QuizParciales::class)
             ->set('grupoSeleccionadoId', $this->grupo->id)
             ->set('tipo', 'parcial')
-            ->set('parcial', 'P1')
-            ->set('titulo', 'Parcial de prueba')
-            ->set('fecha', '2026-12-01')
-            ->set('horaInicio', '08:00')
-            ->set('horaFin', '09:00')
-            ->set('modalidad', 'preguntas')
-            ->call('generarConfiguracion')
-            ->assertHasErrors('borrador')
+            ->set('evaluacionSeleccionadaId', $oficial->id)
+            ->assertHasErrors('evaluacionSeleccionadaId')
             ->assertSet('pasoDos', false);
 
         $this->assertDatabaseCount('evaluaciones_digitales', 1);
@@ -1252,39 +1255,34 @@ class QuizParcialesBorradoresTest extends TestCase
 
     public function test_no_permite_duplicar_un_parcial_al_actualizar_el_parcial(): void
     {
-        $this->crearOficial('P1');
-        $this->crearOficial('P2');
-
         $this->crearBorradorDirecto(
-            'Borrador P1 existente',
+            'Parcial existente',
             tipo: 'parcial',
-            parcial: 'P1'
+            parcial: null
         );
 
         $borrador = $this->crearBorradorDirecto(
-            'Borrador P2 propio',
+            'Parcial propio',
             tipo: 'parcial',
-            parcial: 'P2'
+            parcial: null
         );
 
         $componente = Livewire::test(QuizParciales::class)
             ->call('solicitarEditarBorrador', $borrador->id)
-            ->set('parcial', 'P1')
+            ->set('titulo', 'Parcial existente')
             ->call('guardarBorrador')
             ->assertHasErrors('borrador');
 
-        $this->assertSame('P2', $borrador->fresh()->parcial);
+        $this->assertSame('Parcial propio', $borrador->fresh()->titulo);
         $this->assertDatabaseCount('evaluaciones_digitales', 2);
     }
 
     public function test_no_permite_convertir_un_quiz_en_parcial_duplicado(): void
     {
-        $this->crearOficial('P1');
-
         $this->crearBorradorDirecto(
-            'Borrador P1 existente',
+            'Evaluación existente',
             tipo: 'parcial',
-            parcial: 'P1'
+            parcial: null
         );
 
         $borrador = $this->crearBorradorDirecto('Quiz propio');
@@ -1292,7 +1290,7 @@ class QuizParcialesBorradoresTest extends TestCase
         $componente = Livewire::test(QuizParciales::class)
             ->call('solicitarEditarBorrador', $borrador->id)
             ->set('tipo', 'parcial')
-            ->set('parcial', 'P1')
+            ->set('titulo', 'Evaluación existente')
             ->call('guardarBorrador')
             ->assertHasErrors('borrador');
 
@@ -1604,13 +1602,12 @@ class QuizParcialesBorradoresTest extends TestCase
             ->assertSet('pasoDos', true);
     }
 
-    private function configurarParcial(string $parcial): Testable
+    private function configurarParcial(Evaluacion $evaluacion): Testable
     {
         return Livewire::test(QuizParciales::class)
             ->set('grupoSeleccionadoId', $this->grupo->id)
             ->set('tipo', 'parcial')
-            ->set('parcial', $parcial)
-            ->set('titulo', 'Parcial de prueba')
+            ->set('evaluacionSeleccionadaId', $evaluacion->id)
             ->set('fecha', '2026-12-01')
             ->set('horaInicio', '08:00')
             ->set('horaFin', '09:00')

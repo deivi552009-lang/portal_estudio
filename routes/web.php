@@ -3,6 +3,7 @@
 use App\Http\Controllers\ActividadArchivoController;
 use App\Http\Controllers\GuiaEstudioArchivoController;
 use App\Http\Controllers\ProfileController;
+use App\Livewire\Docente\ConfiguracionPonderaciones;
 use App\Livewire\Docente\Dashboard;
 use App\Livewire\Docente\GrupoActividades;
 use App\Livewire\Docente\GrupoAsistencia;
@@ -115,6 +116,10 @@ Route::middleware(['auth', 'role:docente'])->group(function () {
 
     Route::get('/docente/guias-estudio/{guia}/descargar', [GuiaEstudioArchivoController::class, 'descargar'])
         ->name('docente.guias-estudio.descargar');
+
+    // Configuración de ponderaciones
+    Route::get('/docente/configuracion', ConfiguracionPonderaciones::class)
+        ->name('docente.configuracion');
 
 });
 

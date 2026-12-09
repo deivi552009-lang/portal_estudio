@@ -7,8 +7,10 @@ use App\Models\Evaluacion;
 use App\Models\EvaluacionDigital;
 use App\Models\Grupo;
 use App\Services\CalificacionesService;
+use App\Services\PonderacionService;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Locked;
 use Livewire\Component;
 
@@ -18,7 +20,12 @@ class GrupoNotas extends Component
 
     public string $nuevaEvaluacionNombre = '';
 
+    public string $nuevaEvaluacionPorcentaje = '';
+
     public array $matrizNotas = [];
+
+    #[Locked]
+    public ?array $evaluacionEliminarModal = null;
 
     #[Locked]
     public bool $mostrarConfirmacionReemplazoNotas = false;
@@ -56,35 +63,87 @@ class GrupoNotas extends Component
 
     public function agregarEvaluacion(): void
     {
+        $this->resetValidation();
+
         $this->validate([
             'nuevaEvaluacionNombre' => 'required|string|max:50',
+            'nuevaEvaluacionPorcentaje' => 'nullable|numeric|min:0|max:100',
         ]);
 
         $nombre = trim($this->nuevaEvaluacionNombre);
+        $porcentaje = $this->nuevaEvaluacionPorcentaje === ''
+            ? null
+            : (float) $this->nuevaEvaluacionPorcentaje;
 
-        if (in_array($nombre, ['P1', 'P2', 'P3', 'P4', 'A'], true)) {
+        try {
+            $this->calificaciones()->crearActividad($this->grupo, $nombre, $porcentaje);
+        } catch (ValidationException $e) {
+            foreach ($e->errors() as $mensajes) {
+                $this->addError('nuevaEvaluacionPorcentaje', $mensajes[0]);
+            }
+
+            return;
+        }
+
+        $this->nuevaEvaluacionNombre = '';
+        $this->nuevaEvaluacionPorcentaje = '';
+        $this->grupo->load(['evaluaciones' => fn ($query) => $query->orderBy('id')]);
+        $this->cargarNotas();
+    }
+
+    public function actualizarPorcentaje(int $evaluacionId, mixed $porcentaje): void
+    {
+        $this->resetValidation('actualizarPorcentaje');
+
+        $evaluacion = $this->grupo->evaluaciones->firstWhere('id', $evaluacionId);
+
+        if (! $evaluacion instanceof Evaluacion) {
+            $this->addError('actualizarPorcentaje', 'La evaluación no pertenece al grupo.');
+
+            return;
+        }
+
+        $valor = ($porcentaje === '' || $porcentaje === null)
+            ? null
+            : (float) $porcentaje;
+
+        if ($valor === null && $evaluacion->tipo !== 'personalizada') {
             $this->addError(
-                'nuevaEvaluacionNombre',
-                'P1, P2, P3, P4 y A son evaluaciones oficiales del sistema.'
+                'actualizarPorcentaje',
+                'Solo las evaluaciones personalizadas admiten la opción «Sin %».'
             );
 
             return;
         }
 
-        $this->calificaciones()->crearActividad($this->grupo, $nombre);
-        $this->nuevaEvaluacionNombre = '';
-        $this->grupo->load('evaluaciones');
-        $this->cargarNotas();
+        try {
+            $this->ponderaciones()->actualizarPorcentaje($this->grupo, $evaluacionId, $valor);
+        } catch (ValidationException $e) {
+            foreach ($e->errors() as $mensajes) {
+                $this->addError('actualizarPorcentaje', $mensajes[0]);
+            }
+
+            return;
+        }
+
+        $this->grupo->load(['evaluaciones' => fn ($query) => $query->orderBy('id')]);
+        $this->dispatch('ponderaciones-actualizadas', evaluaciones: $this->grupo->evaluaciones->toArray());
     }
 
-    public function eliminarEvaluacion(int $evaluacionId): void
+    public function solicitarEliminarEvaluacion(int $evaluacionId): void
     {
         $this->resetValidation('eliminarEvaluacion');
+
+        $evaluacion = Evaluacion::query()
+            ->where('grupo_id', $this->grupo->id)
+            ->whereKey($evaluacionId)
+            ->firstOrFail();
 
         if (
             Schema::hasTable('evaluaciones_digitales')
             && EvaluacionDigital::query()
-                ->where('evaluacion_id', $evaluacionId)
+                ->where('evaluacion_id', $evaluacion->id)
+                ->where('estado', EvaluacionDigital::ESTADO_PUBLICADA)
                 ->exists()
         ) {
             $this->addError(
@@ -95,8 +154,52 @@ class GrupoNotas extends Component
             return;
         }
 
-        $this->calificaciones()->eliminarActividad($this->grupo, $evaluacionId);
-        $this->grupo->load('evaluaciones');
+        $notasCount = Calificacion::query()
+            ->where('evaluacion_id', $evaluacion->id)
+            ->whereNotNull('nota')
+            ->count();
+
+        $this->evaluacionEliminarModal = [
+            'id' => $evaluacion->id,
+            'nombre' => $evaluacion->nombre,
+            'porcentaje' => $evaluacion->porcentaje !== null ? (float) $evaluacion->porcentaje : null,
+            'notas_count' => $notasCount,
+        ];
+    }
+
+    public function cancelarEliminarEvaluacion(): void
+    {
+        $this->evaluacionEliminarModal = null;
+        $this->resetValidation('eliminarEvaluacion');
+    }
+
+    public function confirmarEliminarEvaluacion(): void
+    {
+        if ($this->evaluacionEliminarModal === null) {
+            return;
+        }
+
+        $evaluacionId = (int) $this->evaluacionEliminarModal['id'];
+        $this->evaluacionEliminarModal = null;
+
+        $this->eliminarEvaluacion($evaluacionId);
+    }
+
+    public function eliminarEvaluacion(int $evaluacionId): void
+    {
+        $this->resetValidation('eliminarEvaluacion');
+
+        try {
+            $this->ponderaciones()->eliminarEvaluacion($this->grupo, $evaluacionId);
+        } catch (ValidationException $e) {
+            foreach ($e->errors() as $mensajes) {
+                $this->addError('eliminarEvaluacion', $mensajes[0]);
+            }
+
+            return;
+        }
+
+        $this->grupo->load(['evaluaciones' => fn ($query) => $query->orderBy('id')]);
         $this->cargarNotas();
     }
 
@@ -207,13 +310,13 @@ class GrupoNotas extends Component
 
     private function esParcialOficial(Evaluacion $evaluacion): bool
     {
-        return $evaluacion->tipo === 'parcial'
-            && in_array($evaluacion->nombre, ['P1', 'P2', 'P3', 'P4'], true);
+        return $evaluacion->tipo === 'parcial';
     }
 
     private function persistirNotas(array $datosNotas): void
     {
         $this->calificaciones()->guardarNotas($this->grupo, $datosNotas);
+        $this->cargarNotas();
     }
 
     private function limpiarConfirmacionReemplazoNotas(): void
@@ -246,6 +349,7 @@ class GrupoNotas extends Component
         }
 
         $comentariosNotas = [];
+        $evaluacionesConNotas = [];
         $evaluacionIds = $this->grupo->evaluaciones->pluck('id')->all();
 
         if ($evaluacionIds !== []) {
@@ -261,11 +365,23 @@ class GrupoNotas extends Component
                     $comentariosNotas[$calificacion->estudiante_id][$calificacion->evaluacion_id] = $comentarioLimpio;
                 }
             }
+
+            $evaluacionesConNotas = Calificacion::query()
+                ->whereIn('evaluacion_id', $evaluacionIds)
+                ->whereNotNull('nota')
+                ->distinct()
+                ->pluck('evaluacion_id')
+                ->map(fn ($id): int => (int) $id)
+                ->all();
         }
+
+        $resumenPonderacion = $this->ponderaciones()->resumenGrupo($this->grupo);
 
         return view('components.docente.⚡grupo-notas', [
             'grupos' => $grupos,
             'comentariosNotas' => $comentariosNotas,
+            'evaluacionesConNotas' => $evaluacionesConNotas,
+            'resumenPonderacion' => $resumenPonderacion,
         ])->layout('layouts.docente');
 
     }
@@ -277,7 +393,7 @@ class GrupoNotas extends Component
                 'materia',
                 'docente.user',
                 'estudiantes.user',
-                'evaluaciones',
+                'evaluaciones' => fn ($query) => $query->orderBy('id'),
             ])
             ->whereHas('docente', function ($query) {
                 $query->where('user_id', Auth::id());
@@ -288,5 +404,10 @@ class GrupoNotas extends Component
     private function calificaciones(): CalificacionesService
     {
         return app(CalificacionesService::class);
+    }
+
+    private function ponderaciones(): PonderacionService
+    {
+        return app(PonderacionService::class);
     }
 }

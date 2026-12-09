@@ -1,8 +1,8 @@
 # Grupos y estudiantes
-Última actualización: 2026-11-12
+Última actualización: 2026-12-09
 
 ## Qué hace
-Permite al docente crear, editar y eliminar sus grupos, definir materia, jornada, día de clase y horario, y agregar o quitar estudiantes. Al crear un grupo se generan las evaluaciones iniciales P1–P4/A.
+Permite al docente crear, editar y eliminar sus grupos, definir materia, jornada, día de clase y horario, y agregar o quitar estudiantes. Desde el 2026-12-09, al crear un grupo ya no se generan automáticamente evaluaciones `P1–P4/A` (el docente configura sus ponderaciones por grupo en `/docente/configuracion`).
 
 ## Archivos clave
 - `app/Livewire/Docente/GrupoEstudiantes.php`: CRUD de grupos y gestión de estudiantes.
@@ -27,7 +27,7 @@ Permite al docente crear, editar y eliminar sus grupos, definir materia, jornada
 2. Para crear, se exige un período académico `activo`.
 3. El nombre de la materia se normaliza y se busca sin distinguir mayúsculas; si no existe, se crea.
 4. Se crea el grupo con semestre, año, fecha, horario, jornada y día de clase del formulario.
-5. Se insertan las evaluaciones `P1`, `P2`, `P3`, `P4` y `A` con la ponderación actual 20/20/20/30/10, dentro de la misma transacción que el grupo; si falla la inserción, no queda un grupo creado. La ponderación 20/20/20/30/10 fue aprobada por el usuario el 2026-11-10.
+5. El grupo se crea dentro de `DB::transaction` sin insertar evaluaciones automáticas (el bloque `P1–P4/A` fue retirado en `crearNuevoGrupo()` el 2026-12-09 en favor de `/docente/configuracion`).
 6. Antes de guardar, se valida que el docente no tenga otro grupo solapado ese día (ver reglas de cruce).
 7. Para agregar estudiantes, se buscan perfiles cuyo rol se llame `Estudiante` y se adjuntan a la pivote.
 8. Al eliminar, se desvinculan estudiantes, se borran asistencias, calificaciones, evaluaciones, actividades, entregas y el grupo, y después se eliminan del disco los archivos de actividades y entregas.
@@ -47,7 +47,7 @@ Permite al docente crear, editar y eliminar sus grupos, definir materia, jornada
 - Sin período activo no se puede crear un grupo.
 - Los nombres `P1`, `P2`, `P3`, `P4` y `A` están reservados en `GrupoNotas`.
 - La búsqueda de estudiantes filtra por el nombre del rol (`Estudiante`), no por ID; no volver a fijar `role_id`.
-- `crearNuevoGrupo()` guarda el grupo y sus P1–P4/A dentro de `DB::transaction`; si falla la inserción, no queda un grupo sin evaluaciones.
+- `crearNuevoGrupo()` guarda el grupo dentro de `DB::transaction` sin insertar evaluaciones `P1–P4/A` (decisión del usuario cerrada el 2026-12-09; actualizado en `tests/Feature/Docente/GrupoCreacionTest.php`).
 - La eliminación borra los archivos de actividades y entregas del grupo desde el disco `public`; solo elimina rutas bajo `actividades/` o `entregas/` y conserva archivos de otros grupos o no referenciados. El modal avisa de la eliminación de los documentos enviados y recibidos.
 - Jornada y día son obligatorios al crear o editar, aunque las columnas sean nullable para conservar los grupos legados en NULL; no asignarles valores arbitrarios.
 - La validación de cruces compara solo grupos con el mismo `dia_clase`; los grupos legados con NULL no entran en la comparación hasta que se les asigne un día.
@@ -57,12 +57,11 @@ Permite al docente crear, editar y eliminar sus grupos, definir materia, jornada
 ## Hallazgos clasificados
 - **[Verificado en código]** Jornada y día de clase por grupo, obligatorios en el formulario y con validación de cruces por docente y día (`GrupoHorarioTest`, 9 pruebas). La migración está aplicada en Supabase y los grupos existentes quedaron en NULL.
 - **[Comprobado en base remota]** Migración `2026_11_05_230849_...` aplicada: existen `grupos.jornada` y `grupos.dia_clase`; los 6 grupos previos tienen ambos campos en NULL y no se hizo backfill.
-- **[Verificado en código]** La creación de grupo es transaccional desde 2026-11-03; cubierta por `tests/Feature/Docente/GrupoCreacionTest.php`.
+- **[Verificado en código]** La creación de grupo es transaccional y desde el 2026-12-09 crea el grupo sin evaluaciones iniciales `P1–P4/A`; cubierta por `tests/Feature/Docente/GrupoCreacionTest.php`.
 - **[Comprobado localmente]** Limpieza de archivos al eliminar grupos implementada el 2026-11-12; cubierta por `tests/Feature/Docente/GrupoEliminacionArchivosTest.php` (5 pruebas, 17 aserciones).
 - **[Comprobado localmente]** El filtro por rol se hace por nombre (`Estudiante`) desde 2026-11-03; cubierto por `tests/Feature/Services/GrupoEstudiantesServiceTest.php`.
-- **[Riesgo detectado]** Datos parciales si falla la inserción de evaluaciones.
 - **[Comprobado en base remota]** El supuesto duplicado de P1 con IDs 3 y 4 no se reproduce: el ID 3 no existe y no hay P1 duplicados por grupo. No se modificaron registros.
-- **[Verificado en código]** Ponderación P1–P4/A aprobada el 2026-11-10 (20/20/20/30/10).
+- **[Verificado en código]** Ponderación configurable por grupo implementada el 2026-12-09 (sustituye la ponderación fija `P1–P4/A`).
 - **[Diseño pendiente]** Períodos académicos: creación, asignación, históricos y separación entre períodos; no asumir criterios académicos.
 
 ## Por confirmar

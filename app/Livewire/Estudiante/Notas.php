@@ -30,26 +30,29 @@ class Notas extends Component
             ->get();
 
         $materias = $grupos->map(function ($grupo) {
-            $evaluaciones = $grupo->evaluaciones->map(function ($evaluacion) {
-                $calificacion = $evaluacion->calificaciones->first();
+            $evaluaciones = $grupo->evaluaciones
+                ->map(function ($evaluacion) {
+                    $calificacion = $evaluacion->calificaciones->first();
 
-                return [
-                    'nombre' => $evaluacion->nombre,
-                    'nota' => $calificacion?->nota,
-                    'comentario' => $calificacion?->comentario,
-                    'porcentaje' => $evaluacion->porcentaje,
-                ];
-            });
+                    return [
+                        'nombre' => $evaluacion->nombre,
+                        'nota' => $calificacion?->nota,
+                        'comentario' => $calificacion?->comentario,
+                        'porcentaje' => $evaluacion->porcentaje,
+                    ];
+                })
+                ->filter(fn (array $evaluacion): bool => $evaluacion['nota'] !== null)
+                ->values();
 
             $ponderado = $evaluaciones->sum(function ($evaluacion) {
-                if ($evaluacion['nota'] === null) {
+                if ($evaluacion['nota'] === null || $evaluacion['porcentaje'] === null) {
                     return 0;
                 }
 
                 return (float) $evaluacion['nota'] * ((float) $evaluacion['porcentaje'] / 100);
             });
 
-            $promedio = $evaluaciones->whereNotNull('nota')->isEmpty()
+            $promedio = $evaluaciones->isEmpty()
                 ? null
                 : round($ponderado, 1);
 

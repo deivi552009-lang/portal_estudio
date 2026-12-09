@@ -1,3 +1,95 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+[x-cloak] {
+    display: none !important;
+}
+
+.no-spinner::-webkit-outer-spin-button,
+.no-spinner::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+}
+
+.no-spinner {
+    -moz-appearance: textfield;
+    appearance: textfield;
+}
+
+.select-pill {
+    background-image: none !important;
+    padding-right: 0.25rem !important;
+    padding-left: 0.25rem !important;
+}
+
+.eval-nombre-vertical {
+    writing-mode: vertical-rl;
+    transform: rotate(180deg);
+}
+
+.sidebar-shell .sidebar-aside {
+    width: 16rem;
+    overflow-x: hidden;
+    transition: width 200ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.sidebar-shell[data-minimizado="true"] .sidebar-aside {
+    width: 4.5rem;
+}
+
+.sidebar-shell[data-minimizado="true"] .sidebar-label,
+.sidebar-shell[data-minimizado="true"] .sidebar-section-title,
+.sidebar-shell[data-minimizado="true"] .sidebar-brand-text {
+    display: none;
+}
+
+.sidebar-shell[data-minimizado="true"] .sidebar-header {
+    height: auto;
+    flex-direction: column;
+    justify-content: center;
+    gap: 0.5rem;
+    padding: 0.875rem 0 0.5rem;
+}
+
+.sidebar-shell[data-minimizado="true"] .sidebar-nav {
+    padding-left: 0.25rem;
+    padding-right: 0.25rem;
+    overflow-x: hidden;
+    scrollbar-width: none;
+}
+
+.sidebar-shell[data-minimizado="true"] .sidebar-nav::-webkit-scrollbar {
+    display: none;
+}
+
+.sidebar-shell[data-minimizado="true"] .sidebar-item {
+    justify-content: center;
+    padding-left: 0;
+    padding-right: 0;
+    width: 2.5rem;
+    height: 2.5rem;
+    margin-left: auto;
+    margin-right: auto;
+    border-radius: 9999px;
+}
+
+.sidebar-shell[data-minimizado="true"] .sidebar-subwrap {
+    margin-left: 0;
+    border-left-width: 0;
+    padding-left: 0;
+}
+
+.sidebar-shell[data-minimizado="true"] .sidebar-footer {
+    padding-left: 0.25rem;
+    padding-right: 0.25rem;
+    overflow-x: hidden;
+}
+
+.sidebar-shell[data-minimizado="true"] .sidebar-toggle-icon-collapse {
+    display: none;
+}
+
+.sidebar-shell:not([data-minimizado="true"]) .sidebar-toggle-icon-expand {
+    display: none;
+}

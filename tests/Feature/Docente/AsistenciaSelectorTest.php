@@ -4,7 +4,9 @@ namespace Tests\Feature\Docente;
 
 use App\Livewire\Docente\GrupoAsistencia;
 use App\Livewire\Docente\HistorialAsistencia;
+use App\Models\Asistencia;
 use App\Models\Docente;
+use App\Models\Estudiante;
 use App\Models\Grupo;
 use App\Models\Materia;
 use App\Models\Role;
@@ -158,6 +160,66 @@ class AsistenciaSelectorTest extends TestCase
             )
             ->assertDontSee('Talleres')
             ->assertDontSee('Mensajes');
+    }
+
+    public function test_grupo_asistencia_mueve_fecha_y_sincroniza_asistencias(): void
+    {
+        $rolEstudiante = Role::firstOrCreate(['nombre' => 'Estudiante']);
+        $userEstudiante = User::factory()->create([
+            'role_id' => $rolEstudiante->id,
+            'name' => 'María Gómez',
+        ]);
+        $estudiante = Estudiante::create(['user_id' => $userEstudiante->id]);
+        $this->matematicas->estudiantes()->attach($estudiante->id);
+
+        $ayer = today()->subDay()->toDateString();
+
+        Asistencia::create([
+            'grupo_id' => $this->matematicas->id,
+            'estudiante_id' => $estudiante->id,
+            'fecha' => $ayer,
+            'presente' => 'presente',
+            'observacion' => 'Nota en presente',
+        ]);
+
+        Livewire::test(GrupoAsistencia::class, [
+            'grupoId' => $this->matematicas->id,
+        ])
+            ->assertSee('Asistencia del Grupo')
+            ->assertSee('María Gómez')
+            ->assertSee('Marcar todos presentes')
+            ->assertSee('Guardar asistencia')
+            ->call('moverFecha', -1)
+            ->assertSet('fecha', $ayer)
+            ->assertSet('asistencias', [
+                $estudiante->id => [
+                    'estado' => 'presente',
+                    'observacion' => 'Nota en presente',
+                ],
+            ])
+            ->assertDispatched(
+                'asistencias-cargadas',
+                asistencias: [
+                    $estudiante->id => [
+                        'estado' => 'presente',
+                        'observacion' => 'Nota en presente',
+                    ],
+                ],
+                fecha: $ayer
+            )
+            ->call('guardarAsistencias', [
+                $estudiante->id => [
+                    'estado' => 'ausente',
+                    'observacion' => 'Nota en ausente',
+                ],
+            ]);
+
+        $this->assertDatabaseHas('asistencias', [
+            'grupo_id' => $this->matematicas->id,
+            'estudiante_id' => $estudiante->id,
+            'presente' => 'ausente',
+            'observacion' => 'Nota en ausente',
+        ]);
     }
 
     private function crearGrupo(

@@ -9,6 +9,7 @@ use App\Models\EvaluacionDigital;
 use App\Models\EvaluacionDigitalPregunta;
 use App\Models\Grupo;
 use App\Services\EvaluacionesDigitalesService;
+use App\Services\PonderacionService;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Carbon;
@@ -29,6 +30,10 @@ class QuizParciales extends Component
      * @var Collection<int, Grupo>|null
      */
     private ?Collection $gruposPropiosCache = null;
+
+    public ?int $evaluacionSeleccionadaId = null;
+
+    public string $porcentaje = '0';
 
     public string $tipo = 'quiz';
 
@@ -161,6 +166,8 @@ class QuizParciales extends Component
         }
 
         $this->parcial = null;
+        $this->evaluacionSeleccionadaId = null;
+        $this->porcentaje = '0';
         $this->mostrarConfirmacionParcialConNotas = false;
         $this->parcialConNotasConfirmado = false;
 
@@ -177,6 +184,67 @@ class QuizParciales extends Component
         }
     }
 
+    public function updatedEvaluacionSeleccionadaId(mixed $valor): void
+    {
+        if ($this->rechazarModificacionEnModoLectura()) {
+            return;
+        }
+
+        $this->mostrarConfirmacionParcialConNotas = false;
+        $this->parcialConNotasConfirmado = false;
+        $this->resetValidation(['evaluacionSeleccionadaId', 'porcentaje']);
+
+        if ($valor === '' || $valor === null) {
+            $this->evaluacionSeleccionadaId = null;
+            $this->titulo = '';
+            $this->porcentaje = '0';
+
+            return;
+        }
+
+        $grupo = $this->grupoSeleccionadoId
+            ? $this->grupoPropio((int) $this->grupoSeleccionadoId)
+            : null;
+
+        if (! $grupo) {
+            $this->evaluacionSeleccionadaId = null;
+
+            return;
+        }
+
+        $incluirEvaluacionId = $this->borradorId !== null
+            ? $this->buscarBorradorPropio($this->borradorId)->evaluacion_id
+            : null;
+
+        $evaluacion = $this->ponderaciones()
+            ->evaluacionesDisponiblesParaQuizParcial(
+                $grupo,
+                $incluirEvaluacionId,
+                $this->tipo
+            )
+            ->firstWhere('id', (int) $valor);
+
+        if (! $evaluacion instanceof Evaluacion) {
+            $this->evaluacionSeleccionadaId = null;
+            $this->addError(
+                'evaluacionSeleccionadaId',
+                'La evaluación seleccionada ya no está disponible.'
+            );
+
+            return;
+        }
+
+        $this->evaluacionSeleccionadaId = $evaluacion->id;
+        $this->tipo = $evaluacion->tipo === 'parcial'
+            ? EvaluacionDigital::TIPO_PARCIAL
+            : EvaluacionDigital::TIPO_QUIZ;
+        $this->parcial = null;
+        $this->titulo = $evaluacion->nombre;
+        $this->porcentaje = $evaluacion->porcentaje !== null
+            ? (string) (int) round((float) $evaluacion->porcentaje)
+            : '0';
+    }
+
     public function updatedTipo(string $tipo): void
     {
         if ($this->rechazarModificacionEnModoLectura()) {
@@ -185,11 +253,10 @@ class QuizParciales extends Component
 
         $this->mostrarConfirmacionParcialConNotas = false;
         $this->parcialConNotasConfirmado = false;
-
-        if ($tipo !== EvaluacionDigital::TIPO_PARCIAL) {
-            $this->parcial = null;
-            $this->resetValidation('parcial');
-        }
+        $this->parcial = null;
+        $this->evaluacionSeleccionadaId = null;
+        $this->porcentaje = '0';
+        $this->resetValidation(['parcial', 'evaluacionSeleccionadaId', 'porcentaje']);
     }
 
     public function updatedParcial(): void
@@ -250,11 +317,17 @@ class QuizParciales extends Component
             return;
         }
 
-        $estadoParcial = $this->tipo === EvaluacionDigital::TIPO_PARCIAL
-            ? ($this->parcialesEstado()[$this->parcial] ?? null)
-            : null;
+        $tieneNotas = false;
 
-        $tieneNotas = (bool) ($estadoParcial['tiene_notas'] ?? false);
+        if ($this->evaluacionSeleccionadaId !== null && $this->tipo === EvaluacionDigital::TIPO_PARCIAL) {
+            $tieneNotas = Calificacion::query()
+                ->where('evaluacion_id', $this->evaluacionSeleccionadaId)
+                ->whereNotNull('nota')
+                ->exists();
+        } elseif ($this->tipo === EvaluacionDigital::TIPO_PARCIAL && $this->parcial !== null) {
+            $estadoParcial = $this->parcialesEstado()[$this->parcial] ?? null;
+            $tieneNotas = (bool) ($estadoParcial['tiene_notas'] ?? false);
+        }
 
         if ($tieneNotas && ! $this->parcialConNotasConfirmado) {
             $this->mostrarConfirmacionParcialConNotas = true;
@@ -300,15 +373,18 @@ class QuizParciales extends Component
         $this->validate([
             'grupoSeleccionadoId' => ['required', 'integer'],
             'tipo' => ['required', 'in:quiz,parcial'],
-            'parcial' => ['nullable', 'required_if:tipo,parcial', 'in:P1,P2,P3,P4'],
+            'parcial' => ['nullable', 'in:P1,P2,P3,P4'],
             'titulo' => ['required', 'string', 'max:255'],
             'fecha' => ['required', 'date_format:Y-m-d'],
             'horaInicio' => ['required', 'date_format:H:i'],
             'horaFin' => ['required', 'date_format:H:i'],
             'modalidad' => ['required', 'in:preguntas,archivo,mixta'],
+            'porcentaje' => ['required', 'numeric', 'min:0', 'max:100'],
         ]);
 
-        if (! $this->grupoPropio((int) $this->grupoSeleccionadoId)) {
+        $grupo = $this->grupoPropio((int) $this->grupoSeleccionadoId);
+
+        if (! $grupo) {
             $this->addError(
                 'grupoSeleccionadoId',
                 'El grupo seleccionado no pertenece a tu cuenta.'
@@ -317,13 +393,40 @@ class QuizParciales extends Component
             return false;
         }
 
-        if ($this->tipo === EvaluacionDigital::TIPO_QUIZ && $this->parcial !== null) {
-            $this->addError(
-                'parcial',
-                'Un Quiz no puede tener un parcial asociado.'
-            );
+        if ($this->evaluacionSeleccionadaId !== null) {
+            $evaluacion = Evaluacion::query()
+                ->where('grupo_id', $grupo->id)
+                ->where('tipo', $this->tipo)
+                ->whereNull('actividad_id')
+                ->whereKey($this->evaluacionSeleccionadaId)
+                ->first();
 
-            return false;
+            if (! $evaluacion) {
+                $this->addError(
+                    'evaluacionSeleccionadaId',
+                    'La evaluación seleccionada no pertenece al grupo o no coincide con el tipo.'
+                );
+
+                return false;
+            }
+
+            $otraDigital = EvaluacionDigital::query()
+                ->where('evaluacion_id', $evaluacion->id)
+                ->when($this->borradorId !== null, fn ($q) => $q->whereKeyNot($this->borradorId))
+                ->exists();
+
+            if ($otraDigital) {
+                $this->addError(
+                    'evaluacionSeleccionadaId',
+                    'La evaluación seleccionada ya tiene una evaluación digital asociada.'
+                );
+
+                return false;
+            }
+
+            $this->parcial = null;
+        } else {
+            $this->parcial = null;
         }
 
         if ($this->modalidad !== EvaluacionDigital::MODALIDAD_PREGUNTAS) {
@@ -344,18 +447,18 @@ class QuizParciales extends Component
             return false;
         }
 
-        if ($this->tipo === EvaluacionDigital::TIPO_PARCIAL) {
-            $estado = $this->parcialesEstado()[$this->parcial] ?? null;
-
-            if (! $estado || ! $estado['seleccionable']) {
-                $this->addError(
-                    'parcial',
-                    $estado['mensaje']
-                        ?? 'El parcial seleccionado no está disponible.'
-                );
-
-                return false;
+        try {
+            $this->ponderaciones()->validarPorcentaje(
+                $grupo,
+                (float) $this->porcentaje,
+                $this->evaluacionSeleccionadaId
+            );
+        } catch (ValidationException $e) {
+            foreach ($e->errors() as $mensajes) {
+                $this->addError('porcentaje', $mensajes[0]);
             }
+
+            return false;
         }
 
         return true;
@@ -369,6 +472,8 @@ class QuizParciales extends Component
 
         $this->configuracionAnterior = [
             'grupoSeleccionadoId' => $this->grupoSeleccionadoId,
+            'evaluacionSeleccionadaId' => $this->evaluacionSeleccionadaId,
+            'porcentaje' => $this->porcentaje,
             'tipo' => $this->tipo,
             'parcial' => $this->parcial,
             'titulo' => $this->titulo,
@@ -1044,6 +1149,8 @@ class QuizParciales extends Component
     {
         return [
             'grupoSeleccionadoId' => $this->grupoSeleccionadoId,
+            'evaluacionSeleccionadaId' => $this->evaluacionSeleccionadaId,
+            'porcentaje' => $this->porcentaje,
             'tipo' => $this->tipo,
             'parcial' => $this->parcial,
             'titulo' => $this->titulo,
@@ -1152,6 +1259,9 @@ class QuizParciales extends Component
                 ? 'Parcial'
                 : 'Quiz',
             'parcial' => $borrador->parcial,
+            'porcentaje' => $borrador->porcentaje !== null
+                ? number_format((float) $borrador->porcentaje, 0).' %'
+                : 'Sin %',
             'fecha' => $borrador->fecha?->format('d/m/Y') ?? '-',
             'horario' => substr((string) $borrador->hora_inicio, 0, 5)
                 .' – '.substr((string) $borrador->hora_fin, 0, 5),
@@ -1183,6 +1293,9 @@ class QuizParciales extends Component
                 ? 'Parcial'
                 : 'Quiz',
             'parcial' => $this->parcial,
+            'porcentaje' => $this->porcentaje !== ''
+                ? ((int) round((float) $this->porcentaje)).' %'
+                : 'Sin %',
             'fecha' => Carbon::parse($this->fecha)
                 ->format('d/m/Y'),
             'horario' => $this->horaInicio.' - '.$this->horaFin,
@@ -1230,6 +1343,9 @@ class QuizParciales extends Component
                 ? 'Parcial'
                 : 'Quiz',
             'parcial' => $digital->parcial,
+            'porcentaje' => $digital->porcentaje !== null
+                ? number_format((float) $digital->porcentaje, 0).' %'
+                : 'Sin %',
             'fecha' => $digital->fecha?->format('d/m/Y') ?? 'Sin fecha',
             'horario' => substr((string) $digital->hora_inicio, 0, 5)
                 .' - '.substr((string) $digital->hora_fin, 0, 5),
@@ -1254,6 +1370,9 @@ class QuizParciales extends Component
                 ? 'Parcial'
                 : 'Quiz',
             'parcial' => $digital->parcial,
+            'porcentaje' => $digital->porcentaje !== null
+                ? number_format((float) $digital->porcentaje, 0).' %'
+                : 'Sin %',
             'fecha' => $digital->fecha?->format('Y-m-d') ?? 'Sin fecha',
             'horario' => substr((string) $digital->hora_inicio, 0, 5)
                 .' – '.substr((string) $digital->hora_fin, 0, 5),
@@ -1433,6 +1552,8 @@ class QuizParciales extends Component
             $datos = [
                 'tipo' => $this->tipo,
                 'parcial' => $this->parcial,
+                'evaluacion_id' => $this->evaluacionSeleccionadaId,
+                'porcentaje' => (float) $this->porcentaje,
                 'titulo' => $this->titulo,
                 'modalidad' => $this->modalidad,
                 'fecha' => $this->fecha,
@@ -1598,7 +1719,7 @@ class QuizParciales extends Component
 
     private function cargarBorradorEnFormulario(EvaluacionDigital $borrador): void
     {
-        $borrador->loadMissing(['grupo.materia', 'preguntas.opciones']);
+        $borrador->loadMissing(['grupo.materia', 'preguntas.opciones', 'evaluacion']);
 
         $preguntas = $borrador->preguntas
             ->sortBy('orden')
@@ -1653,9 +1774,17 @@ class QuizParciales extends Component
         $this->borradorId = $borrador->id;
         $this->archivoExistente = $borrador->archivo;
         $this->grupoSeleccionadoId = $borrador->grupo_id;
+        $this->evaluacionSeleccionadaId = $borrador->evaluacion_id;
         $this->tipo = $borrador->tipo;
         $this->parcial = $borrador->parcial;
         $this->titulo = $borrador->titulo;
+        $porcentajeCargado = $borrador->evaluacion_id !== null && $borrador->evaluacion?->porcentaje !== null
+            ? $borrador->evaluacion->porcentaje
+            : $borrador->porcentaje;
+
+        $this->porcentaje = $porcentajeCargado !== null
+            ? (string) (int) round((float) $porcentajeCargado)
+            : '0';
         $this->fecha = $borrador->fecha?->format('Y-m-d') ?? today()->toDateString();
         $this->horaInicio = substr((string) $borrador->hora_inicio, 0, 5);
         $this->horaFin = substr((string) $borrador->hora_fin, 0, 5);
@@ -2069,9 +2198,13 @@ class QuizParciales extends Component
             $consulta->whereKeyNot($ignorarId);
         }
 
-        if ($this->tipo === EvaluacionDigital::TIPO_PARCIAL) {
-            $consulta->where('parcial', $this->parcial);
-            $existe = $consulta->exists();
+        if ($this->evaluacionSeleccionadaId !== null) {
+            $existe = EvaluacionDigital::query()
+                ->where('grupo_id', $grupo->id)
+                ->where('estado', EvaluacionDigital::ESTADO_BORRADOR)
+                ->where('evaluacion_id', $this->evaluacionSeleccionadaId)
+                ->when($ignorarId !== null, fn ($q) => $q->whereKeyNot($ignorarId))
+                ->exists();
         } else {
             $tituloNormalizado = $this->normalizarTituloQuiz($this->titulo);
 
@@ -2107,6 +2240,8 @@ class QuizParciales extends Component
     {
         $this->configuracionPersistida = null;
         $this->grupoSeleccionadoId = null;
+        $this->evaluacionSeleccionadaId = null;
+        $this->porcentaje = '0';
         $this->tipo = EvaluacionDigital::TIPO_QUIZ;
         $this->parcial = null;
         $this->titulo = '';
@@ -2130,6 +2265,8 @@ class QuizParciales extends Component
         return [
             'borradorId' => $this->borradorId,
             'grupoSeleccionadoId' => $this->grupoSeleccionadoId,
+            'evaluacionSeleccionadaId' => $this->evaluacionSeleccionadaId,
+            'porcentaje' => $this->porcentaje,
             'tipo' => $this->tipo,
             'parcial' => $this->parcial,
             'titulo' => $this->titulo,
@@ -2177,6 +2314,11 @@ class QuizParciales extends Component
     private function servicio(): EvaluacionesDigitalesService
     {
         return app(EvaluacionesDigitalesService::class);
+    }
+
+    private function ponderaciones(): PonderacionService
+    {
+        return app(PonderacionService::class);
     }
 
     public function cambiarTipoPregunta(string $tipo): void
@@ -2825,10 +2967,30 @@ class QuizParciales extends Component
             }
         }
 
+        $ponderaciones = $this->ponderaciones();
+        $borradorActivo = $this->borradorId !== null
+            ? $borradores->firstWhere('id', $this->borradorId)
+            : null;
+        $evaluacionesConfiguradas = $grupoSeleccionado
+            ? $ponderaciones->evaluacionesDisponiblesParaQuizParcial(
+                $grupoSeleccionado,
+                $borradorActivo?->evaluacion_id,
+                $this->tipo
+            )
+            : collect();
+
+        $disponiblePorcentaje = $grupoSeleccionado
+            ? $ponderaciones->porcentajeDisponiblePara(
+                $grupoSeleccionado,
+                $this->evaluacionSeleccionadaId
+            )
+            : 0.0;
+
         return view('components.docente.⚡quiz-parciales', [
             'grupos' => $grupos,
             'grupoSeleccionado' => $grupoSeleccionado,
-            'parcialesEstado' => $this->parcialesEstado(),
+            'evaluacionesConfiguradas' => $evaluacionesConfiguradas,
+            'disponiblePorcentaje' => $disponiblePorcentaje,
             'borradores' => $borradores,
             'publicaciones' => $publicaciones,
             'publicacionSeleccionada' => $publicacionSeleccionada,

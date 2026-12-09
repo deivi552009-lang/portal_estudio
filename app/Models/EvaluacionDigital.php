@@ -32,6 +32,7 @@ class EvaluacionDigital extends Model
         'evaluacion_id',
         'tipo',
         'parcial',
+        'porcentaje',
         'titulo',
         'modalidad',
         'fecha',

@@ -733,8 +733,8 @@ class QuizParcialesPublicacionTest extends TestCase
 
         $this->assertSame(EvaluacionDigital::ESTADO_PUBLICADA, $digital->estado);
         $this->assertNotNull($digital->publicada_at);
-        $this->assertSame('personalizada', $evaluacion->tipo);
-        $this->assertNull($evaluacion->porcentaje);
+        $this->assertSame('quiz', $evaluacion->tipo);
+        $this->assertSame(0.0, (float) $evaluacion->porcentaje);
         $this->assertSame('Quiz de prueba', $evaluacion->nombre);
         $this->assertSame(1, Evaluacion::count());
         $this->assertSame($borradorId, $componente->get('evaluacionPublicadaId'));
@@ -744,7 +744,7 @@ class QuizParcialesPublicacionTest extends TestCase
     {
         foreach (EvaluacionDigital::PARCIALES as $parcial) {
             $oficial = $this->crearOficial($parcial);
-            $componente = $this->guardarBorradorParcialConPregunta($parcial);
+            $componente = $this->guardarBorradorParcialConPregunta($oficial);
             $borradorId = $componente->get('borradorId');
 
             $this->prepararPublicacion($componente);
@@ -918,7 +918,7 @@ class QuizParcialesPublicacionTest extends TestCase
     {
         $oficial = $this->crearOficial('P1');
 
-        $primero = $this->guardarBorradorParcialConPregunta('P1');
+        $primero = $this->guardarBorradorParcialConPregunta($oficial);
         $this->prepararPublicacion($primero);
         $this->publicar($primero);
 
@@ -1168,13 +1168,12 @@ class QuizParcialesPublicacionTest extends TestCase
             ->assertHasNoErrors();
     }
 
-    private function guardarBorradorParcialConPregunta(string $parcial): Testable
+    private function guardarBorradorParcialConPregunta(Evaluacion $oficial): Testable
     {
         return Livewire::test(QuizParciales::class)
             ->set('grupoSeleccionadoId', $this->grupo->id)
             ->set('tipo', 'parcial')
-            ->set('parcial', $parcial)
-            ->set('titulo', 'Parcial '.$parcial)
+            ->set('evaluacionSeleccionadaId', $oficial->id)
             ->set('fecha', '2026-12-01')
             ->set('horaInicio', '08:00')
             ->set('horaFin', '09:00')
@@ -1183,7 +1182,7 @@ class QuizParcialesPublicacionTest extends TestCase
             ->assertHasNoErrors()
             ->assertSet('pasoDos', true)
             ->call('cambiarTipoPregunta', 'multiple')
-            ->set('preguntaActual.enunciado', 'Pregunta '.$parcial)
+            ->set('preguntaActual.enunciado', 'Pregunta '.$oficial->nombre)
             ->set('preguntaActual.opciones.0.texto', 'A')
             ->set('preguntaActual.opciones.1.texto', 'B')
             ->set('indiceCorrecto', 1)

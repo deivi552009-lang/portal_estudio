@@ -16,8 +16,7 @@ class CalificacionesService
         $calificaciones = Calificacion::query()
             ->whereIn('evaluacion_id', $evaluacionesIds)
             ->get(['estudiante_id', 'evaluacion_id', 'nota'])
-            ->keyBy(fn (Calificacion $calificacion) =>
-                "{$calificacion->estudiante_id}:{$calificacion->evaluacion_id}"
+            ->keyBy(fn (Calificacion $calificacion) => "{$calificacion->estudiante_id}:{$calificacion->evaluacion_id}"
             );
 
         $matriz = [];
@@ -27,20 +26,28 @@ class CalificacionesService
                 $calificacion = $calificaciones->get("{$estudiante->id}:{$evaluacion->id}");
 
                 $matriz[$estudiante->id][$evaluacion->id] =
-                    $calificacion ? (float) $calificacion->nota : null;
+                    $calificacion && $calificacion->nota !== null
+                        ? (float) $calificacion->nota
+                        : null;
             }
         }
 
         return $matriz;
     }
 
-    public function crearActividad(Grupo $grupo, string $nombre): Evaluacion
-    {
+    public function crearActividad(
+        Grupo $grupo,
+        string $nombre,
+        ?float $porcentaje = null
+    ): Evaluacion {
+        $porcentajeValidado = app(PonderacionService::class)
+            ->validarPorcentaje($grupo, $porcentaje);
+
         return Evaluacion::create([
             'grupo_id' => $grupo->id,
             'nombre' => $nombre,
             'tipo' => 'personalizada',
-            'porcentaje' => null,
+            'porcentaje' => $porcentajeValidado,
         ]);
     }
 
@@ -63,14 +70,14 @@ class CalificacionesService
         foreach ($datosNotas as $estudianteId => $evaluaciones) {
             $estudianteId = (int) $estudianteId;
 
-            if (!isset($estudiantesPermitidos[$estudianteId]) || !is_array($evaluaciones)) {
+            if (! isset($estudiantesPermitidos[$estudianteId]) || ! is_array($evaluaciones)) {
                 continue;
             }
 
             foreach ($evaluaciones as $evaluacionId => $nota) {
                 $evaluacionId = (int) $evaluacionId;
 
-                if (!isset($evaluacionesPermitidas[$evaluacionId])) {
+                if (! isset($evaluacionesPermitidas[$evaluacionId])) {
                     continue;
                 }
 
@@ -90,7 +97,7 @@ class CalificacionesService
                     continue;
                 }
 
-                if (!is_numeric($nota)) {
+                if (! is_numeric($nota)) {
                     continue;
                 }
 
@@ -104,7 +111,7 @@ class CalificacionesService
             }
         }
 
-        if (!$filasParaGuardar && !$paresParaEliminar) {
+        if (! $filasParaGuardar && ! $paresParaEliminar) {
             return;
         }
 
@@ -135,55 +142,54 @@ class CalificacionesService
         });
     }
 
-    #Agrega notas finales al historial de calificaciones del estudiante
+    // Agrega notas finales al historial de calificaciones del estudiante
 
     public function notasFinales(Grupo $grupo): array
-{
-    $evaluaciones = $grupo->evaluaciones
-        ->filter(fn (Evaluacion $evaluacion) => $evaluacion->porcentaje !== null);
+    {
+        $evaluaciones = $grupo->evaluaciones
+            ->filter(fn (Evaluacion $evaluacion) => $evaluacion->porcentaje !== null);
 
-    $evaluacionIds = $evaluaciones->pluck('id')->all();
+        $evaluacionIds = $evaluaciones->pluck('id')->all();
 
-    if (!$evaluacionIds) {
-        return [];
-    }
-
-    $calificaciones = Calificacion::query()
-        ->whereIn('evaluacion_id', $evaluacionIds)
-        ->get([
-            'estudiante_id',
-            'evaluacion_id',
-            'nota',
-        ])
-        ->keyBy(fn (Calificacion $calificacion) =>
-            "{$calificacion->estudiante_id}:{$calificacion->evaluacion_id}"
-        );
-
-    $notasFinales = [];
-
-    foreach ($grupo->estudiantes as $estudiante) {
-
-        $total = 0;
-
-        foreach ($evaluaciones as $evaluacion) {
-
-            $calificacion = $calificaciones->get(
-                "{$estudiante->id}:{$evaluacion->id}"
-            );
-
-            if (!$calificacion) {
-                continue;
-            }
-
-            $nota = (float) $calificacion->nota;
-            $porcentaje = (float) $evaluacion->porcentaje;
-
-            $total += $nota * ($porcentaje / 100);
+        if (! $evaluacionIds) {
+            return [];
         }
 
-        $notasFinales[$estudiante->id] = round($total, 2);
-    }
+        $calificaciones = Calificacion::query()
+            ->whereIn('evaluacion_id', $evaluacionIds)
+            ->get([
+                'estudiante_id',
+                'evaluacion_id',
+                'nota',
+            ])
+            ->keyBy(fn (Calificacion $calificacion) => "{$calificacion->estudiante_id}:{$calificacion->evaluacion_id}"
+            );
 
-    return $notasFinales;
-}
+        $notasFinales = [];
+
+        foreach ($grupo->estudiantes as $estudiante) {
+
+            $total = 0;
+
+            foreach ($evaluaciones as $evaluacion) {
+
+                $calificacion = $calificaciones->get(
+                    "{$estudiante->id}:{$evaluacion->id}"
+                );
+
+                if (! $calificacion || $calificacion->nota === null) {
+                    continue;
+                }
+
+                $nota = (float) $calificacion->nota;
+                $porcentaje = (float) $evaluacion->porcentaje;
+
+                $total += $nota * ($porcentaje / 100);
+            }
+
+            $notasFinales[$estudiante->id] = round($total, 2);
+        }
+
+        return $notasFinales;
+    }
 }

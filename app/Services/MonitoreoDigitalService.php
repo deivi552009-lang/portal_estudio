@@ -695,42 +695,13 @@ class MonitoreoDigitalService
             }
         }
 
-        if (
-            $evaluacion->tipo === EvaluacionDigital::TIPO_PARCIAL
-            && $evaluacion->parcial !== null
-        ) {
-            $oficial = Evaluacion::query()
-                ->where('grupo_id', $evaluacion->grupo_id)
-                ->where('nombre', $evaluacion->parcial)
-                ->where('tipo', 'parcial')
-                ->first();
-
-            if ($oficial === null) {
-                $porcentajeOficial = match ($evaluacion->parcial) {
-                    'P4' => 30,
-                    default => 20,
-                };
-
-                $oficial = Evaluacion::create([
-                    'grupo_id' => $evaluacion->grupo_id,
-                    'nombre' => $evaluacion->parcial,
-                    'tipo' => 'parcial',
-                    'porcentaje' => $porcentajeOficial,
-                    'fecha' => $evaluacion->fecha?->format('Y-m-d') ?? now()->toDateString(),
-                ]);
-            }
-
-            $evaluacion->evaluacion_id = $oficial->id;
-            $evaluacion->save();
-
-            return $oficial;
-        }
-
         $creada = Evaluacion::create([
             'grupo_id' => $evaluacion->grupo_id,
             'nombre' => $evaluacion->titulo,
-            'tipo' => 'personalizada',
-            'porcentaje' => null,
+            'tipo' => $evaluacion->tipo === EvaluacionDigital::TIPO_PARCIAL
+                ? 'parcial'
+                : 'quiz',
+            'porcentaje' => $evaluacion->porcentaje,
             'fecha' => $evaluacion->fecha?->format('Y-m-d') ?? now()->toDateString(),
         ]);
 

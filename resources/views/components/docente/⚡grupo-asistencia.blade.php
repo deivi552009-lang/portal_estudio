@@ -1,871 +1,982 @@
-<div
-    x-data="{
-        asistencias: @js($asistencias),
+@php
+    $diaActual = trim((string) ($grupo->dia_clase ?? ''));
 
-        guardado: false,
+    try {
+        $fechaCarbon = \Carbon\Carbon::parse($fecha !== '' ? $fecha : today()->toDateString());
+    } catch (\Throwable) {
+        $fechaCarbon = today();
+    }
 
-        modalAbierto: false,
+    $diasCompletos = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
+    $diasCortos = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
+    $mesesCortos = [1 => 'Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
 
-        estudianteModal: null,
+    $fechaCompletaTexto = $diasCompletos[$fechaCarbon->dayOfWeek]
+        . ', ' . $fechaCarbon->format('d')
+        . ' ' . $mesesCortos[$fechaCarbon->month]
+        . ' ' . $fechaCarbon->format('Y');
 
-        observacionTemporal: '',
+    $fechaCortaTexto = $diasCortos[$fechaCarbon->dayOfWeek]
+        . ', ' . $fechaCarbon->format('d')
+        . ' ' . $mesesCortos[$fechaCarbon->month]
+        . ' ' . $fechaCarbon->format('Y');
 
-        abrirObservacion(estudianteId, nombre) {
-            this.estudianteModal = {
-                id: estudianteId,
-                nombre: nombre
-            };
+    $etiquetaFecha = $fechaCarbon->isToday()
+        ? 'Hoy'
+        : 'Sesión del ' . $fechaCarbon->format('d/m/Y');
 
-            this.observacionTemporal =
-                this.asistencias[estudianteId]?.observacion ?? '';
+    $paletasAvatar = [
+        'bg-blue-50 text-blue-600 ring-blue-100',
+        'bg-sky-50 text-sky-600 ring-sky-100',
+        'bg-rose-50 text-rose-600 ring-rose-100',
+        'bg-indigo-50 text-indigo-600 ring-indigo-100',
+        'bg-violet-50 text-violet-600 ring-violet-100',
+        'bg-amber-50 text-amber-600 ring-amber-100',
+    ];
 
-            this.modalAbierto = true;
-        },
+    $etiquetasEstado = [
+        'presente' => 'Presente',
+        'tarde' => 'Tarde',
+        'excusa' => 'Excusa',
+        'ausente' => 'Ausente',
+    ];
+@endphp
 
-        cerrarModal() {
-            this.modalAbierto = false;
-            this.estudianteModal = null;
-            this.observacionTemporal = '';
-        },
+<div class="mx-auto w-full min-w-0 max-w-7xl space-y-5">
 
-        guardarObservacion() {
-            if (!this.estudianteModal) {
-                return;
-            }
+    <div
+        wire:key="grupo-asistencia-root-{{ $grupo->id }}"
+        x-data="{
+            asistencias: @js($asistencias),
+            asistenciasOriginales: @js($asistencias),
+            estudiantesMeta: @js($grupo->estudiantes->map(fn ($e) => ['id' => $e->id, 'nombre' => $e->user->name])->values()),
+            busqueda: '',
+            guardado: false,
+            temporizadorGuardado: null,
+            modalAbierto: false,
+            estudianteModal: null,
+            observacionTemporal: '',
 
-            const estudianteId = this.estudianteModal.id;
+            get totalEstudiantes() {
+                return this.estudiantesMeta.length;
+            },
 
-            if (!this.asistencias[estudianteId]) {
-                this.asistencias[estudianteId] = {
-                    estado: 'presente',
-                    observacion: ''
-                };
-            }
+            get cantidadEstudiantesVisibles() {
+                return this.estudiantesMeta.filter(e => this.estudianteVisible(e.nombre)).length;
+            },
 
-            this.asistencias[estudianteId].observacion =
-                this.observacionTemporal.trim();
+            get totalPresentes() {
+                return this.estudiantesMeta.filter(e => this.estadoDe(e.id) === 'presente').length;
+            },
 
-            this.cerrarModal();
-        },
+            get totalTarde() {
+                return this.estudiantesMeta.filter(e => this.estadoDe(e.id) === 'tarde').length;
+            },
 
-        cambiarEstado(estudianteId, estado) {
+            get totalExcusa() {
+                return this.estudiantesMeta.filter(e => this.estadoDe(e.id) === 'excusa').length;
+            },
 
-            if (!this.asistencias[estudianteId]) {
-                this.asistencias[estudianteId] = {
-                    estado: 'presente',
-                    observacion: ''
-                };
-            }
+            get totalAusentes() {
+                return this.estudiantesMeta.filter(e => this.estadoDe(e.id) === 'ausente').length;
+            },
 
-            this.asistencias[estudianteId].estado = estado;
+            get totalNovedades() {
+                return this.totalTarde + this.totalExcusa;
+            },
 
-            /*
-             * Las observaciones solamente existen
-             * para Excusa y Tarde.
-             */
-            if (!['excusa', 'tarde'].includes(estado)) {
-                this.asistencias[estudianteId].observacion = '';
-            }
-        },
+            get porcentajeAsistencia() {
+                if (this.totalEstudiantes === 0) {
+                    return 0;
+                }
+                return Number(((this.totalPresentes / this.totalEstudiantes) * 100).toFixed(1));
+            },
 
-        claseEstado(estado) {
+            get tieneCambiosSinGuardar() {
+                return this.estudiantesMeta.some(e => {
+                    const actual = this.asistencias[e.id] ?? { estado: 'presente', observacion: '' };
+                    const orig = this.asistenciasOriginales[e.id] ?? { estado: 'presente', observacion: '' };
+                    return (actual.estado ?? 'presente') !== (orig.estado ?? 'presente')
+                        || String(actual.observacion ?? '').trim() !== String(orig.observacion ?? '').trim();
+                });
+            },
 
-            return {
-                'presente': 'estado-presente',
-                'ausente': 'estado-ausente',
-                'excusa': 'estado-excusa',
-                'tarde': 'estado-tarde'
-            }[estado] ?? 'estado-presente';
-        },
+            get tieneNotaEnModal() {
+                if (!this.estudianteModal) {
+                    return false;
+                }
+                return this.observacionDe(this.estudianteModal.id) !== '';
+            },
 
-        todosPresentes() {
+            get estadoModalActual() {
+                if (!this.estudianteModal) {
+                    return 'presente';
+                }
+                return this.estadoDe(this.estudianteModal.id);
+            },
 
-            Object.keys(this.asistencias).forEach(id => {
+            estadoDe(estudianteId) {
+                return this.asistencias[estudianteId]?.estado ?? 'presente';
+            },
 
-                this.asistencias[id] = {
-                    estado: 'presente',
-                    observacion: ''
-                };
+            observacionDe(estudianteId) {
+                return String(this.asistencias[estudianteId]?.observacion ?? '').trim();
+            },
 
-            });
-        },
+            estudianteVisible(nombre) {
+                const q = this.busqueda.trim().toLowerCase();
+                if (q === '') {
+                    return true;
+                }
+                return String(nombre || '').toLowerCase().includes(q);
+            },
 
-        async guardarAsistencias() {
-
-            if (
-                Object.keys(this.asistencias).length === 0
-            ) {
-                return;
-            }
-
-            await $wire.guardarAsistencias(
-                this.asistencias
-            );
-
-            this.guardado = true;
-
-            setTimeout(() => {
+            cambiarEstado(estudianteId, estado) {
+                if (!this.asistencias[estudianteId]) {
+                    this.asistencias[estudianteId] = {
+                        estado: 'presente',
+                        observacion: '',
+                    };
+                }
+                this.asistencias[estudianteId].estado = estado;
                 this.guardado = false;
-            }, 2500);
-        }
-    }"
-
-    style="
-        padding: 24px;
-        font-family: Arial, Helvetica, sans-serif;
-        max-width: 1050px;
-        margin: 0 auto;
-        color: #212529;
-    "
->
-
-    <style>
-        .asistencia-card {
-            background: white;
-            border: 1px solid #e9ecef;
-            border-radius: 12px;
-            box-shadow: 0 2px 8px rgba(0,0,0,0.04);
-        }
-
-        .asistencia-header {
-            margin-bottom: 24px;
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            gap: 20px;
-            flex-wrap: wrap;
-        }
-
-        .asistencia-titulo {
-            margin: 0;
-            font-size: 28px;
-            font-weight: 700;
-            letter-spacing: -0.5px;
-        }
-
-        .asistencia-info {
-            margin: 7px 0 0;
-            color: #6c757d;
-            font-size: 14px;
-        }
-
-        .boton {
-            border: none;
-            border-radius: 8px;
-            padding: 9px 15px;
-            font-size: 14px;
-            font-weight: 600;
-            cursor: pointer;
-            transition: 0.15s ease;
-        }
-
-        .boton:hover {
-            transform: translateY(-1px);
-        }
-
-        .boton:disabled {
-            opacity: 0.6;
-            cursor: not-allowed;
-            transform: none;
-        }
-
-        .boton-notas {
-            background: #0d6efd;
-            color: white;
-        }
-
-        .boton-fecha {
-            background: #6c757d;
-            color: white;
-        }
-
-        .boton-guardar {
-            background: #198754;
-            color: white;
-            padding: 11px 20px;
-        }
-
-        .boton-todos {
-            background: #f1f3f5;
-            color: #495057;
-            border: 1px solid #dee2e6;
-        }
-
-        .fecha-card {
-            padding: 18px;
-            margin-bottom: 20px;
-            display: flex;
-            align-items: end;
-            gap: 12px;
-            flex-wrap: wrap;
-        }
-
-        .fecha-label {
-            display: grid;
-            gap: 6px;
-            font-size: 13px;
-            font-weight: 600;
-            color: #495057;
-        }
-
-        .fecha-input {
-            padding: 9px 11px;
-            border: 1px solid #ced4da;
-            border-radius: 8px;
-            font-size: 14px;
-            outline: none;
-        }
-
-        .fecha-input:focus {
-            border-color: #86b7fe;
-            box-shadow: 0 0 0 3px rgba(13,110,253,0.1);
-        }
-
-        .tabla-card {
-            overflow: hidden;
-        }
-
-        table {
-            width: 100%;
-            border-collapse: collapse;
-        }
-
-        thead tr {
-            background: #f8f9fa;
-            border-bottom: 1px solid #dee2e6;
-        }
-
-        th {
-            padding: 13px 16px;
-            font-size: 13px;
-            color: #495057;
-            font-weight: 700;
-        }
-
-        td {
-            padding: 12px 16px;
-            border-bottom: 1px solid #f1f3f5;
-        }
-
-        tbody tr:last-child td {
-            border-bottom: none;
-        }
-
-        tbody tr:hover {
-            background: #fafafa;
-        }
-
-        .estudiante {
-            font-size: 14px;
-            font-weight: 600;
-        }
-
-        .estado-contenedor {
-            display: flex;
-            justify-content: center;
-            align-items: center;
-            gap: 7px;
-        }
-
-        .estado-select {
-            min-width: 145px;
-            padding: 7px 10px;
-            border-radius: 8px;
-            font-size: 13px;
-            font-weight: 600;
-            cursor: pointer;
-            outline: none;
-            transition: 0.15s ease;
-        }
-
-        .estado-presente {
-            background: #d1e7dd;
-            color: #0f5132;
-            border: 1px solid #a3cfbb;
-        }
-
-        .estado-ausente {
-            background: #f8d7da;
-            color: #842029;
-            border: 1px solid #f1aeb5;
-        }
-
-        .estado-excusa {
-            background: #ffffff;
-            color: #495057;
-            border: 1px solid #adb5bd;
-        }
-
-        .estado-tarde {
-            background: #fff3cd;
-            color: #664d03;
-            border: 1px solid #ffda6a;
-        }
-
-        .boton-observacion {
-            width: 32px;
-            height: 32px;
-            border: 1px solid #dee2e6;
-            border-radius: 7px;
-            background: white;
-            cursor: pointer;
-            font-size: 15px;
-        }
-
-        .boton-observacion:hover {
-            background: #f8f9fa;
-        }
-
-        .boton-observacion.con-observacion {
-            background: #e7f1ff;
-            border-color: #9ec5fe;
-        }
-
-        .acciones {
-            margin-top: 18px;
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            gap: 12px;
-            flex-wrap: wrap;
-        }
-
-        .mensaje-guardado {
-            color: #198754;
-            font-size: 14px;
-            font-weight: 600;
-        }
-
-        .modal-fondo {
-            position: fixed;
-            inset: 0;
-            background: rgba(0,0,0,0.45);
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            padding: 20px;
-            z-index: 9999;
-        }
-
-        .modal {
-            width: 100%;
-            max-width: 480px;
-            background: white;
-            border-radius: 12px;
-            box-shadow: 0 15px 45px rgba(0,0,0,0.2);
-            overflow: hidden;
-        }
-
-        .modal-header {
-            padding: 18px 20px;
-            border-bottom: 1px solid #e9ecef;
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-        }
-
-        .modal-titulo {
-            margin: 0;
-            font-size: 17px;
-            font-weight: 700;
-        }
-
-        .modal-cerrar {
-            border: none;
-            background: transparent;
-            font-size: 23px;
-            color: #6c757d;
-            cursor: pointer;
-            line-height: 1;
-        }
-
-        .modal-body {
-            padding: 20px;
-        }
-
-        .modal-label {
-            display: block;
-            margin-bottom: 7px;
-            font-size: 13px;
-            font-weight: 600;
-            color: #495057;
-        }
-
-        .modal-textarea {
-            width: 100%;
-            min-height: 120px;
-            resize: vertical;
-            box-sizing: border-box;
-            padding: 10px;
-            border: 1px solid #ced4da;
-            border-radius: 8px;
-            font-family: inherit;
-            font-size: 14px;
-            outline: none;
-        }
-
-        .modal-textarea:focus {
-            border-color: #86b7fe;
-            box-shadow: 0 0 0 3px rgba(13,110,253,0.1);
-        }
-
-        .modal-footer {
-            padding: 14px 20px;
-            background: #f8f9fa;
-            display: flex;
-            justify-content: flex-end;
-            gap: 8px;
-        }
-
-        .boton-cancelar {
-            background: white;
-            color: #495057;
-            border: 1px solid #ced4da;
-        }
-
-        .boton-modal-guardar {
-            background: #0d6efd;
-            color: white;
-        }
-    </style>
-
-
-    <!-- ENCABEZADO -->
-
-    <div class="asistencia-header">
-
-        <div>
-
-            <h2 class="asistencia-titulo">
-                Tomar asistencia: {{ $grupo->materia->nombre }}
-            </h2>
-
-            <p class="asistencia-info">
-                <strong>Docente:</strong>
-                {{ $grupo->docente->user->name }}
-
-                <span style="margin: 0 5px;">•</span>
-
-                <strong>Semestre:</strong>
-                {{ $grupo->semestre }} - {{ $grupo->anio }}
-            </p>
-
-        </div>
-
-        <a
-            href="/docente/grupo/{{ $grupo->id }}/notas"
-            class="boton boton-notas"
-            style="text-decoration: none;"
-        >
-            ← Volver a notas
-        </a>
-
-    </div>
-
-
-    <!-- FECHA -->
-
-    <div class="asistencia-card fecha-card">
-
-        <label class="fecha-label">
-
-            Fecha
-
-            <input
-                type="date"
-                wire:model="fecha"
-                class="fecha-input"
-            >
-
-        </label>
-
-        <button
-            type="button"
-            wire:click="cargarAsistencias"
-            wire:loading.attr="disabled"
-            wire:target="cargarAsistencias"
-            class="boton boton-fecha"
-        >
-
-            <span
-                wire:loading.remove
-                wire:target="cargarAsistencias"
-            >
-                Cargar fecha
-            </span>
-
-            <span
-                wire:loading
-                wire:target="cargarAsistencias"
-            >
-                Cargando...
-            </span>
-
-        </button>
-
-        <div style="
-            margin-left: auto;
-            display: flex;
-            align-items: center;
-            gap: 10px;
-            flex-wrap: wrap;
-        ">
-
-            <label
-                for="selector-grupo-asistencia"
-                style="
-                    font-size: 13px;
-                    font-weight: 600;
-                    color: #495057;
-                "
-            >
-                Materia:
-            </label>
-
-            <select
-                id="selector-grupo-asistencia"
-                wire:change="seleccionarGrupo($event.target.value)"
-                wire:loading.attr="disabled"
-                wire:target="seleccionarGrupo"
-                class="fecha-input"
-                style="min-width: 260px;"
-            >
-                @foreach ($grupos as $grupoOpcion)
-
-                    <option
-                        value="{{ $grupoOpcion->id }}"
-                        @selected($grupoOpcion->id === $grupo->id)
-                    >
-                        {{ $grupoOpcion->materia->nombre }}
-                        — {{ $grupoOpcion->dia_clase ?? 'Sin día' }}
-                        {{ $grupoOpcion->anio }}
-                    </option>
-
-                @endforeach
-            </select>
-
-        </div>
-
-    </div>
-
-
-    @error('fecha')
-
-        <div style="
-            color: #dc3545;
-            margin: -8px 0 15px;
-            font-size: 13px;
-        ">
-            {{ $message }}
-        </div>
-
-    @enderror
-
-
-    <!-- TABLA -->
-
-    <div class="asistencia-card tabla-card">
-
-        <table>
-
-            <thead>
-
-                <tr>
-
-                    <th style="text-align: left;">
-                        Estudiante
-                    </th>
-
-                    <th style="text-align: center; width: 280px;">
-                        Estado
-                    </th>
-
-                </tr>
-
-            </thead>
-
-            <tbody>
-
-                @forelse ($grupo->estudiantes as $estudiante)
-
-                    <tr>
-
-                        <td>
-
-                            <span class="estudiante">
-                                {{ $estudiante->user->name }}
-                            </span>
-
-                        </td>
-
-
-                        <td>
-
-                            <div class="estado-contenedor">
-
-                                <select
-                                    class="estado-select"
-                                    :class="claseEstado(
-                                        asistencias[
-                                            {{ $estudiante->id }}
-                                        ]?.estado
-                                    )"
-                                    :value="
-                                        asistencias[
-                                            {{ $estudiante->id }}
-                                        ]?.estado ?? 'presente'
-                                    "
-                                    @change="
-                                        cambiarEstado(
-                                            {{ $estudiante->id }},
-                                            $event.target.value
-                                        )
-                                    "
-                                >
-
-                                    <option
-                                        value="presente"
-                                        style="background: #d1e7dd; color: #0f5132;"
-                                    >
-                                        Presente
-                                    </option>
-
-                                    <option
-                                        value="ausente"
-                                        style="background: #f8d7da; color: #842029;"
-                                    >
-                                        Ausente
-                                    </option>
-
-                                    <option
-                                        value="excusa"
-                                        style="background: #ffffff; color: #495057;"
-                                    >
-                                        Excusa
-                                    </option>
-
-                                    <option
-                                        value="tarde"
-                                        style="background: #fff3cd; color: #664d03;"
-                                    >
-                                        Tarde
-                                    </option>
-
-                                </select>
-
-
-                                <!-- ANOTACIÓN -->
-
-                                <template
-                                    x-if="
-                                        ['excusa', 'tarde'].includes(
-                                            asistencias[
-                                                {{ $estudiante->id }}
-                                            ]?.estado
-                                        )
-                                    "
-                                >
-
-                                    <button
-                                        type="button"
-                                        class="boton-observacion"
-                                        :class="{
-                                            'con-observacion':
-                                                (
-                                                    asistencias[
-                                                        {{ $estudiante->id }}
-                                                    ]?.observacion ?? ''
-                                                ).trim() !== ''
-                                        }"
-                                        title="Agregar anotación"
-                                        @click="
-                                            abrirObservacion(
-                                                {{ $estudiante->id }},
-                                                @js($estudiante->user->name)
-                                            )
-                                        "
-                                    >
-                                        📝
-                                    </button>
-
-                                </template>
-
-                            </div>
-
-                        </td>
-
-                    </tr>
-
-                @empty
-
-                    <tr>
-
-                        <td
-                            colspan="2"
-                            style="
-                                text-align: center;
-                                color: #6c757d;
-                                padding: 30px;
-                            "
-                        >
-                            No hay estudiantes inscritos en este grupo.
-
-                        </td>
-
-                    </tr>
-
-                @endforelse
-
-            </tbody>
-
-        </table>
-
-    </div>
-
-
-    <!-- ACCIONES -->
-
-    <div class="acciones">
-
-        <button
-            type="button"
-            class="boton boton-todos"
-            @click="todosPresentes()"
-        >
-            ✓ Marcar todos presentes
-        </button>
-
-
-        <div style="
-            display: flex;
-            align-items: center;
-            gap: 12px;
-        ">
-
-            <span
-                x-show="guardado"
-                x-transition
-                class="mensaje-guardado"
-            >
-                Asistencia guardada.
-            </span>
-
-
-            <button
-                type="button"
-                @click="guardarAsistencias()"
-                wire:loading.attr="disabled"
-                wire:target="guardarAsistencias"
-                class="boton boton-guardar"
-            >
-
-                <span
-                    wire:loading.remove
-                    wire:target="guardarAsistencias"
-                >
-                    Guardar asistencia
-                </span>
-
-                <span
-                    wire:loading
-                    wire:target="guardarAsistencias"
-                >
-                    Guardando...
-                </span>
-
-            </button>
-
-        </div>
-
-    </div>
-
-
-    <!-- MODAL DE OBSERVACIÓN -->
-
-    <template x-if="modalAbierto">
-
-        <div
-            class="modal-fondo"
-            @click.self="cerrarModal()"
-        >
-
+            },
+
+            todosPresentes() {
+                this.estudiantesMeta.forEach(e => {
+                    const obsActual = this.asistencias[e.id]?.observacion ?? '';
+                    this.asistencias[e.id] = {
+                        estado: 'presente',
+                        observacion: obsActual,
+                    };
+                });
+                this.guardado = false;
+            },
+
+            abrirObservacion(estudianteId, nombre) {
+                this.estudianteModal = {
+                    id: estudianteId,
+                    nombre: nombre,
+                };
+                this.observacionTemporal = String(this.asistencias[estudianteId]?.observacion ?? '');
+                this.modalAbierto = true;
+                this.$nextTick(() => this.$refs.textareaObservacion?.focus());
+            },
+
+            cerrarModal() {
+                this.modalAbierto = false;
+                this.estudianteModal = null;
+                this.observacionTemporal = '';
+            },
+
+            guardarObservacion() {
+                if (!this.estudianteModal) {
+                    return;
+                }
+                const estudianteId = this.estudianteModal.id;
+                if (!this.asistencias[estudianteId]) {
+                    this.asistencias[estudianteId] = {
+                        estado: 'presente',
+                        observacion: '',
+                    };
+                }
+                this.asistencias[estudianteId].observacion = this.observacionTemporal.trim();
+                this.guardado = false;
+                this.cerrarModal();
+            },
+
+            eliminarObservacion() {
+                if (!this.estudianteModal) {
+                    return;
+                }
+                const estudianteId = this.estudianteModal.id;
+                if (!this.asistencias[estudianteId]) {
+                    this.asistencias[estudianteId] = {
+                        estado: 'presente',
+                        observacion: '',
+                    };
+                }
+                this.asistencias[estudianteId].observacion = '';
+                this.guardado = false;
+                this.cerrarModal();
+            },
+
+            clasePildoraNota(estado) {
+                return {
+                    'tarde': 'border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100/80',
+                    'excusa': 'border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100/80',
+                    'ausente': 'border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100/80',
+                    'presente': 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100/80',
+                }[estado] ?? 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100';
+            },
+
+            claseBadgeEstadoModal(estado) {
+                return {
+                    'presente': 'border-emerald-200 bg-emerald-50 text-emerald-700',
+                    'tarde': 'border-amber-200 bg-amber-50 text-amber-800',
+                    'excusa': 'border-indigo-200 bg-indigo-50 text-indigo-700',
+                    'ausente': 'border-rose-200 bg-rose-50 text-rose-700',
+                }[estado] ?? 'border-slate-200 bg-slate-100 text-slate-700';
+            },
+
+            etiquetaEstadoTexto(estado) {
+                return {
+                    'presente': 'Presente',
+                    'tarde': 'Tarde',
+                    'excusa': 'Excusa',
+                    'ausente': 'Ausente',
+                }[estado] ?? 'Presente';
+            },
+
+            async guardarAsistencias() {
+                if (Object.keys(this.asistencias).length === 0) {
+                    return;
+                }
+
+                await $wire.guardarAsistencias(this.asistencias);
+
+                this.asistenciasOriginales = JSON.parse(JSON.stringify(this.asistencias));
+                this.guardado = true;
+
+                if (this.temporizadorGuardado) {
+                    clearTimeout(this.temporizadorGuardado);
+                }
+
+                this.temporizadorGuardado = setTimeout(() => {
+                    this.guardado = false;
+                }, 3000);
+            }
+        }"
+        @asistencias-cargadas.window="
+            asistencias = JSON.parse(JSON.stringify($event.detail.asistencias ?? {}));
+            asistenciasOriginales = JSON.parse(JSON.stringify(asistencias));
+            guardado = false;
+        "
+        class="space-y-5"
+    >
+
+        <!-- BARRA SUPERIOR INTEGRADA -->
+        <div class="grid grid-cols-1 gap-4 rounded-2xl border border-slate-200/80 bg-white px-5 py-3.5 shadow-sm lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] lg:items-center">
+
+            <!-- IZQUIERDA: SELECTOR ELEGANTE DE MATERIA + SUBTÍTULO -->
             <div
-                class="modal"
-                @keydown.escape.window="cerrarModal()"
+                x-data="{ selectorAbierto: false }"
+                @click.outside="selectorAbierto = false"
+                @keydown.escape.window="selectorAbierto = false"
+                class="relative min-w-0"
             >
-
-                <div class="modal-header">
-
-                    <h3 class="modal-titulo">
-                        Anotación
-                    </h3>
+                <div class="flex items-center gap-2">
+                    <span class="sr-only">Materia:</span>
 
                     <button
+                        id="selector-grupo-asistencia"
                         type="button"
-                        class="modal-cerrar"
-                        @click="cerrarModal()"
+                        @click="selectorAbierto = !selectorAbierto"
+                        :aria-expanded="selectorAbierto"
+                        aria-haspopup="listbox"
+                        aria-label="Materia"
+                        wire:loading.attr="disabled"
+                        wire:target="seleccionarGrupo"
+                        :class="selectorAbierto
+                            ? 'border-slate-200 bg-slate-50 shadow-sm'
+                            : 'border-transparent hover:border-slate-200/80 hover:bg-slate-50/80'"
+                        class="group -ml-2 inline-flex max-w-full items-center gap-2 rounded-xl border px-2 py-1 text-left transition focus:outline-none focus:ring-2 focus:ring-blue-100"
                     >
-                        ×
-                    </button>
+                        <span class="truncate text-base font-bold tracking-tight text-slate-900 sm:text-lg">
+                            {{ $grupo->materia->nombre }}
+                        </span>
 
+                        <svg
+                            :class="selectorAbierto ? 'rotate-180 text-slate-700' : 'text-slate-400 group-hover:text-slate-600'"
+                            class="h-4 w-4 shrink-0 transition-transform duration-150"
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-width="2"
+                            viewBox="0 0 24 24"
+                        >
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M6 9l6 6 6-6" />
+                        </svg>
+                    </button>
                 </div>
 
+                <!-- MENÚ DESPLEGABLE ELEGANTE DE MATERIAS -->
+                <div
+                    x-show="selectorAbierto"
+                    x-cloak
+                    x-transition:enter="transition ease-out duration-150"
+                    x-transition:enter-start="opacity-0 -translate-y-1 scale-[0.98]"
+                    x-transition:enter-end="opacity-100 translate-y-0 scale-100"
+                    x-transition:leave="transition ease-in duration-100"
+                    x-transition:leave-start="opacity-100 translate-y-0 scale-100"
+                    x-transition:leave-end="opacity-0 -translate-y-1 scale-[0.98]"
+                    role="listbox"
+                    aria-label="Seleccionar materia"
+                    class="absolute left-0 top-full z-40 mt-2 w-[21rem] max-w-[calc(100vw-3rem)] overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-xl ring-1 ring-slate-900/5 sm:w-[24rem]"
+                >
+                    <div class="flex items-center justify-between border-b border-slate-100 bg-slate-50/70 px-3.5 py-2">
+                        <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                            Mis materias
+                        </span>
+                        <span class="inline-flex h-5 min-w-[1.25rem] items-center justify-center rounded-md bg-slate-200/70 px-1.5 text-[11px] font-semibold text-slate-600 tabular-nums">
+                            {{ $grupos->count() }}
+                        </span>
+                    </div>
 
-                <div class="modal-body">
+                    <div class="max-h-72 space-y-0.5 overflow-y-auto p-1.5">
+                        @foreach ($grupos as $grupoOpcion)
+                            @php
+                                $esGrupoActual = $grupoOpcion->id === $grupo->id;
+                                $diaOpcion = trim((string) ($grupoOpcion->dia_clase ?? ''));
+                            @endphp
 
-                    <p style="
-                        margin: 0 0 15px;
-                        color: #6c757d;
-                        font-size: 13px;
-                    ">
+                            <button
+                                type="button"
+                                role="option"
+                                aria-selected="{{ $esGrupoActual ? 'true' : 'false' }}"
+                                value="{{ $grupoOpcion->id }}"
+                                wire:key="opcion-grupo-asistencia-{{ $grupoOpcion->id }}"
+                                wire:click="seleccionarGrupo({{ $grupoOpcion->id }})"
+                                wire:loading.attr="disabled"
+                                wire:target="seleccionarGrupo"
+                                @click="selectorAbierto = false"
+                                class="flex w-full items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-left transition
+                                    {{ $esGrupoActual
+                                        ? 'bg-blue-50/80 text-blue-700'
+                                        : 'text-slate-700 hover:bg-slate-50' }}"
+                            >
+                                <div class="min-w-0 flex-1">
+                                    <div class="truncate text-sm font-semibold {{ $esGrupoActual ? 'text-blue-700' : 'text-slate-800' }}">
+                                        {{ $grupoOpcion->materia->nombre }}
+                                    </div>
 
-                        Estudiante:
+                                    <div class="mt-1 flex flex-wrap items-center gap-1.5 text-xs {{ $esGrupoActual ? 'text-blue-600/80' : 'text-slate-500' }}">
+                                        <span>Semestre {{ $grupoOpcion->semestre }} · {{ $grupoOpcion->anio }}</span>
 
-                        <strong
-                            x-text="estudianteModal?.nombre"
-                        ></strong>
+                                        <span class="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium
+                                            {{ $diaOpcion !== ''
+                                                ? ($esGrupoActual ? 'bg-blue-100/80 text-blue-700' : 'bg-slate-100 text-slate-600')
+                                                : 'bg-slate-100/70 text-slate-400' }}"
+                                        >
+                                            <svg class="h-3 w-3 shrink-0 opacity-75" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+                                                <rect x="3.5" y="5" width="17" height="15.5" rx="2" />
+                                                <path stroke-linecap="round" stroke-linejoin="round" d="M8 3v4M16 3v4M3.5 10h17" />
+                                            </svg>
+                                            {{ $diaOpcion !== '' ? $diaOpcion : 'Sin día' }}
+                                        </span>
+                                    </div>
+                                </div>
 
-                    </p>
-
-
-                    <label class="modal-label">
-                        Observación
-                    </label>
-
-                    <textarea
-                        x-model="observacionTemporal"
-                        class="modal-textarea"
-                        maxlength="1000"
-                        placeholder="Escriba aquí la anotación..."
-                    ></textarea>
-
+                                @if ($esGrupoActual)
+                                    <svg class="h-4 w-4 shrink-0 text-blue-600" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
+                                    </svg>
+                                @endif
+                            </button>
+                        @endforeach
+                    </div>
                 </div>
 
-
-                <div class="modal-footer">
-
-                    <button
-                        type="button"
-                        class="boton boton-cancelar"
-                        @click="cerrarModal()"
-                    >
-                        Cancelar
-                    </button>
-
-                    <button
-                        type="button"
-                        class="boton boton-modal-guardar"
-                        @click="guardarObservacion()"
-                    >
-                        Guardar anotación
-                    </button>
-
+                <div class="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
+                    <span class="inline-block h-1.5 w-1.5 rounded-full bg-slate-400"></span>
+                    <span>Semestre {{ $grupo->semestre }} · {{ $grupo->anio }}</span>
+                    <span class="text-slate-300">·</span>
+                    <span class="inline-flex items-center gap-1 rounded-md bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium {{ $diaActual !== '' ? 'text-slate-600' : 'text-slate-400' }}">
+                        {{ $diaActual !== '' ? $diaActual : 'Sin día' }}
+                    </span>
+                    <span class="text-slate-300">·</span>
+                    <span>{{ $grupo->docente->user->name }}</span>
                 </div>
-
             </div>
 
+            <!-- CENTRO: PESTAÑAS SEGMENTADAS -->
+            <nav aria-label="Secciones del grupo" class="inline-flex w-fit items-center rounded-xl bg-slate-100 p-1 lg:justify-self-center">
+                <a
+                    href="/docente/grupo/{{ $grupo->id }}/notas"
+                    class="min-w-[5.25rem] rounded-lg px-3.5 py-1.5 text-center text-xs font-medium text-slate-600 transition hover:text-slate-900"
+                >
+                    Notas
+                </a>
+
+                <span class="min-w-[5.25rem] rounded-lg bg-slate-800 px-3.5 py-1.5 text-center text-xs font-semibold text-white shadow-sm">
+                    Asistencia
+                </span>
+
+                <a
+                    href="/docente/grupo/{{ $grupo->id }}/asistencia/historial"
+                    class="min-w-[5.25rem] rounded-lg px-3.5 py-1.5 text-center text-xs font-medium text-slate-600 transition hover:text-slate-900"
+                >
+                    Historial
+                </a>
+            </nav>
+
+            <!-- DERECHA: INDICADOR DISCRETO + BOTÓN GUARDAR ASISTENCIA -->
+            <div class="flex flex-wrap items-center gap-3 lg:justify-end lg:justify-self-end">
+                <span
+                    x-show="guardado"
+                    x-cloak
+                    x-transition
+                    class="inline-flex items-center gap-1 text-xs font-semibold text-emerald-600"
+                >
+                    <svg class="h-3.5 w-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
+                    </svg>
+                    Asistencia guardada.
+                </span>
+
+                <button
+                    type="button"
+                    @click="guardarAsistencias()"
+                    :disabled="totalEstudiantes === 0"
+                    wire:loading.attr="disabled"
+                    wire:target="guardarAsistencias"
+                    class="inline-flex items-center gap-1.5 rounded-xl bg-slate-800 px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-slate-900 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                    <svg class="h-3.5 w-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
+                    </svg>
+                    <span wire:loading.remove wire:target="guardarAsistencias">
+                        Guardar asistencia
+                    </span>
+                    <span wire:loading wire:target="guardarAsistencias">
+                        Guardando...
+                    </span>
+                </button>
+            </div>
         </div>
 
-    </template>
+        <!-- ENCABEZADO DE SECCIÓN -->
+        <div>
+            <h1 class="text-2xl font-bold tracking-tight text-slate-900">
+                Asistencia del Grupo
+            </h1>
+            <p class="mt-0.5 text-sm text-slate-500">
+                {{ $grupo->materia->nombre }} · {{ $fechaCompletaTexto }}
+            </p>
+        </div>
+
+        <!-- 4 TARJETAS KPI -->
+        <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+
+            <!-- KPI 1: FECHA DE SESIÓN -->
+            <div class="rounded-2xl border border-slate-200/80 bg-white px-5 py-4 shadow-sm">
+                <div class="flex items-center justify-between gap-2">
+                    <span class="text-xs font-medium text-slate-500">
+                        Fecha de sesión
+                    </span>
+
+                    <div class="relative inline-flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-100 hover:text-slate-700" title="Elegir fecha">
+                        <svg class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+                            <rect x="3.5" y="5" width="17" height="15.5" rx="2" />
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M8 3v4M16 3v4M3.5 10h17" />
+                        </svg>
+                        <input
+                            x-ref="inputFecha"
+                            type="date"
+                            wire:model.live="fecha"
+                            aria-label="Seleccionar fecha de sesión"
+                            class="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                        >
+                    </div>
+                </div>
+
+                <div class="mt-1.5 flex items-center justify-between gap-2">
+                    <button
+                        type="button"
+                        @click="$refs.inputFecha.showPicker ? $refs.inputFecha.showPicker() : $refs.inputFecha.click()"
+                        class="truncate text-left text-lg font-bold tracking-tight text-slate-900 transition hover:text-blue-600 focus:outline-none sm:text-xl"
+                        title="Haz clic para cambiar la fecha"
+                    >
+                        {{ $fechaCortaTexto }}
+                    </button>
+
+                    <div class="flex shrink-0 items-center gap-1">
+                        <button
+                            type="button"
+                            wire:click="moverFecha(-1)"
+                            wire:loading.attr="disabled"
+                            wire:target="fecha,moverFecha,cargarAsistencias"
+                            aria-label="Día anterior"
+                            title="Día anterior"
+                            class="inline-flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 disabled:opacity-40"
+                        >
+                            <svg class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7" />
+                            </svg>
+                        </button>
+
+                        <button
+                            type="button"
+                            wire:click="moverFecha(1)"
+                            wire:loading.attr="disabled"
+                            wire:target="fecha,moverFecha,cargarAsistencias"
+                            aria-label="Día siguiente"
+                            title="Día siguiente"
+                            class="inline-flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 disabled:opacity-40"
+                        >
+                            <svg class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7" />
+                            </svg>
+                        </button>
+                    </div>
+                </div>
+
+                <div class="mt-2 flex items-center justify-between gap-2">
+                    <span class="text-xs text-slate-400">
+                        {{ $etiquetaFecha }}
+                    </span>
+                    <span
+                        wire:loading
+                        wire:target="fecha,moverFecha,cargarAsistencias"
+                        class="text-[11px] font-medium text-blue-600"
+                    >
+                        Cargando...
+                    </span>
+                </div>
+
+                @error('fecha')
+                    <p class="mt-1.5 text-xs font-medium text-rose-600">
+                        {{ $message }}
+                    </p>
+                @enderror
+            </div>
+
+            <!-- KPI 2: PRESENTES -->
+            <div class="rounded-2xl border border-slate-200/80 bg-white px-5 py-4 shadow-sm">
+                <span class="text-xs font-medium text-slate-500">
+                    Presentes
+                </span>
+
+                <div class="mt-1.5 flex items-baseline gap-1 text-2xl font-bold tracking-tight tabular-nums">
+                    <span class="text-emerald-600" x-text="totalPresentes"></span>
+                    <span class="text-base font-medium text-slate-400">/ <span x-text="totalEstudiantes"></span></span>
+                </div>
+
+                <div class="mt-2">
+                    <span
+                        class="inline-flex items-center rounded-md bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700 tabular-nums"
+                        x-text="porcentajeAsistencia + '% asistencia'"
+                    ></span>
+                </div>
+            </div>
+
+            <!-- KPI 3: NOVEDADES -->
+            <div class="rounded-2xl border border-slate-200/80 bg-white px-5 py-4 shadow-sm">
+                <span class="text-xs font-medium text-slate-500">
+                    Novedades
+                </span>
+
+                <div class="mt-1.5 text-2xl font-bold tracking-tight text-slate-900 tabular-nums" x-text="totalNovedades"></div>
+
+                <div class="mt-2 text-xs">
+                    <template x-if="totalNovedades === 0">
+                        <span class="text-slate-400">Sin novedades</span>
+                    </template>
+
+                    <template x-if="totalNovedades > 0">
+                        <div class="flex flex-wrap items-center gap-1.5 font-medium">
+                            <span x-show="totalTarde > 0" class="text-amber-600" x-text="totalTarde + ' Tarde'"></span>
+                            <span x-show="totalTarde > 0 && totalExcusa > 0" class="text-slate-300">·</span>
+                            <span x-show="totalExcusa > 0" class="text-indigo-600" x-text="totalExcusa + ' Excusa'"></span>
+                        </div>
+                    </template>
+                </div>
+            </div>
+
+            <!-- KPI 4: AUSENTES -->
+            <div class="rounded-2xl border border-slate-200/80 bg-white px-5 py-4 shadow-sm">
+                <span class="text-xs font-medium text-slate-500">
+                    Ausentes
+                </span>
+
+                <div
+                    class="mt-1.5 text-2xl font-bold tracking-tight tabular-nums"
+                    :class="totalAusentes > 0 ? 'text-rose-600' : 'text-slate-900'"
+                    x-text="totalAusentes"
+                ></div>
+
+                <div class="mt-2 text-xs">
+                    <span
+                        x-show="totalAusentes === 0"
+                        class="text-slate-400"
+                    >
+                        Sin inasistencias
+                    </span>
+                    <span
+                        x-show="totalAusentes > 0"
+                        x-cloak
+                        class="font-medium text-rose-600"
+                        x-text="totalAusentes === 1 ? '1 inasistencia' : totalAusentes + ' inasistencias'"
+                    ></span>
+                </div>
+            </div>
+        </div>
+
+        <!-- TARJETA DE ESTUDIANTES -->
+        <div class="rounded-2xl border border-slate-200 bg-white shadow-sm">
+
+            <!-- CABECERA DE TARJETA -->
+            <div class="flex flex-col gap-3 rounded-t-2xl border-b border-slate-100 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+                <div class="flex flex-wrap items-center gap-3">
+                    <div class="flex items-center gap-2">
+                        <h2 class="text-sm font-semibold text-slate-900">
+                            Estudiantes
+                        </h2>
+                        <span
+                            x-text="cantidadEstudiantesVisibles"
+                            class="inline-flex h-5 min-w-[1.25rem] items-center justify-center rounded-md bg-slate-100 px-1.5 text-xs font-semibold text-slate-600 tabular-nums"
+                        ></span>
+                    </div>
+
+                    <div class="relative w-full sm:w-64">
+                        <svg class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+                            <circle cx="11" cy="11" r="7" />
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M20 20l-3.5-3.5" />
+                        </svg>
+
+                        <input
+                            type="text"
+                            x-model="busqueda"
+                            placeholder="Buscar estudiante..."
+                            aria-label="Buscar estudiante"
+                            class="w-full rounded-xl border border-slate-200 bg-white py-1.5 pl-9 pr-8 text-sm text-slate-700 placeholder-slate-400 transition focus:border-blue-400 focus:outline-none focus:ring-2 focus:ring-blue-100"
+                        >
+
+                        <button
+                            type="button"
+                            x-show="busqueda.trim() !== ''"
+                            x-cloak
+                            @click="busqueda = ''"
+                            aria-label="Limpiar búsqueda"
+                            class="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                        >
+                            ×
+                        </button>
+                    </div>
+                </div>
+
+                <button
+                    type="button"
+                    @click="todosPresentes()"
+                    :disabled="totalEstudiantes === 0"
+                    class="inline-flex w-fit items-center gap-1.5 rounded-xl border border-emerald-200/80 bg-emerald-50 px-3.5 py-2 text-xs font-semibold text-emerald-700 transition hover:bg-emerald-100/80 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                    <svg class="h-3.5 w-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
+                    </svg>
+                    Marcar todos presentes
+                </button>
+            </div>
+
+            <!-- FILAS DE ESTUDIANTES -->
+            <div class="divide-y divide-slate-100">
+                @forelse ($grupo->estudiantes as $estudiante)
+                    @php
+                        $nombreEst = (string) $estudiante->user->name;
+                        $palabrasNombre = preg_split('/\s+/u', trim($nombreEst), -1, PREG_SPLIT_NO_EMPTY) ?: [];
+                        if (count($palabrasNombre) >= 2) {
+                            $iniciales = mb_strtoupper(mb_substr($palabrasNombre[0], 0, 1) . mb_substr($palabrasNombre[1], 0, 1));
+                        } elseif (count($palabrasNombre) === 1) {
+                            $iniciales = mb_strtoupper(mb_substr($palabrasNombre[0], 0, 2));
+                        } else {
+                            $iniciales = 'ES';
+                        }
+                        $paletaAvatar = $paletasAvatar[$loop->index % count($paletasAvatar)];
+
+                        $sesionesRecientes = $ultimasAsistencias[$estudiante->id] ?? [];
+                        $faltantes = max(0, 5 - count($sesionesRecientes));
+                        $puntosHistorial = array_merge(array_fill(0, $faltantes, null), array_slice($sesionesRecientes, -5));
+                    @endphp
+
+                    <div
+                        wire:key="fila-asistencia-est-{{ $estudiante->id }}"
+                        x-show="estudianteVisible(@js($nombreEst))"
+                        class="flex flex-col gap-3 px-5 py-3.5 transition-colors hover:bg-slate-50/70 md:grid md:grid-cols-[minmax(0,1fr)_auto_auto_11.5rem] md:items-center md:gap-6"
+                    >
+                        <!-- AVATAR + NOMBRE -->
+                        <div class="flex min-w-0 items-center gap-3">
+                            <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-semibold ring-1 {{ $paletaAvatar }}">
+                                {{ $iniciales }}
+                            </span>
+                            <span
+                                title="{{ $nombreEst }}"
+                                class="truncate text-sm font-medium text-slate-800"
+                            >
+                                {{ $nombreEst }}
+                            </span>
+                        </div>
+
+                        <!-- MINI HISTORIAL DE 5 PUNTOS -->
+                        <div class="flex items-center gap-1.5 md:justify-center" aria-label="Últimas 5 sesiones de {{ $nombreEst }}">
+                            @foreach ($puntosHistorial as $punto)
+                                @if ($punto === null)
+                                    <span
+                                        title="Sin registro"
+                                        class="h-2 w-2 rounded-full bg-slate-200"
+                                    ></span>
+                                @else
+                                    @php
+                                        $colorPunto = match ($punto['estado']) {
+                                            'presente' => 'bg-emerald-500',
+                                            'tarde' => 'bg-amber-500',
+                                            'excusa' => 'bg-indigo-500',
+                                            'ausente' => 'bg-rose-500',
+                                            default => 'bg-slate-300',
+                                        };
+                                        $fechaPuntoTexto = \Carbon\Carbon::parse($punto['fecha'])->format('d/m/Y');
+                                        $estadoPuntoTexto = $etiquetasEstado[$punto['estado']] ?? $punto['estado'];
+                                    @endphp
+                                    <span
+                                        title="{{ $fechaPuntoTexto }} · {{ $estadoPuntoTexto }}"
+                                        class="h-2 w-2 rounded-full {{ $colorPunto }}"
+                                    ></span>
+                                @endif
+                            @endforeach
+                        </div>
+
+                        <!-- SELECTOR RÁPIDO P / T / E / A -->
+                        <div class="flex items-center gap-1.5" role="group" aria-label="Estado de {{ $nombreEst }}">
+                            <button
+                                type="button"
+                                title="Presente"
+                                aria-label="Presente"
+                                @click="cambiarEstado({{ $estudiante->id }}, 'presente')"
+                                :aria-pressed="estadoDe({{ $estudiante->id }}) === 'presente'"
+                                :class="estadoDe({{ $estudiante->id }}) === 'presente'
+                                    ? 'bg-emerald-600 text-white shadow-sm'
+                                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200/70'"
+                                class="inline-flex h-8 w-8 items-center justify-center rounded-lg text-xs font-bold transition focus:outline-none focus:ring-2 focus:ring-emerald-200"
+                            >
+                                P
+                            </button>
+
+                            <button
+                                type="button"
+                                title="Tarde"
+                                aria-label="Tarde"
+                                @click="cambiarEstado({{ $estudiante->id }}, 'tarde')"
+                                :aria-pressed="estadoDe({{ $estudiante->id }}) === 'tarde'"
+                                :class="estadoDe({{ $estudiante->id }}) === 'tarde'
+                                    ? 'bg-amber-500 text-white shadow-sm'
+                                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200/70'"
+                                class="inline-flex h-8 w-8 items-center justify-center rounded-lg text-xs font-bold transition focus:outline-none focus:ring-2 focus:ring-amber-200"
+                            >
+                                T
+                            </button>
+
+                            <button
+                                type="button"
+                                title="Excusa"
+                                aria-label="Excusa"
+                                @click="cambiarEstado({{ $estudiante->id }}, 'excusa')"
+                                :aria-pressed="estadoDe({{ $estudiante->id }}) === 'excusa'"
+                                :class="estadoDe({{ $estudiante->id }}) === 'excusa'
+                                    ? 'bg-indigo-600 text-white shadow-sm'
+                                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200/70'"
+                                class="inline-flex h-8 w-8 items-center justify-center rounded-lg text-xs font-bold transition focus:outline-none focus:ring-2 focus:ring-indigo-200"
+                            >
+                                E
+                            </button>
+
+                            <button
+                                type="button"
+                                title="Ausente"
+                                aria-label="Ausente"
+                                @click="cambiarEstado({{ $estudiante->id }}, 'ausente')"
+                                :aria-pressed="estadoDe({{ $estudiante->id }}) === 'ausente'"
+                                :class="estadoDe({{ $estudiante->id }}) === 'ausente'
+                                    ? 'bg-rose-600 text-white shadow-sm'
+                                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200/70'"
+                                class="inline-flex h-8 w-8 items-center justify-center rounded-lg text-xs font-bold transition focus:outline-none focus:ring-2 focus:ring-rose-200"
+                            >
+                                A
+                            </button>
+                        </div>
+
+                        <!-- BOTÓN / PÍLDORA DE NOTA (ANCHO FIJO, VISIBLE SIEMPRE PARA TODOS LOS ESTUDIANTES) -->
+                        <div class="flex w-full min-w-0 md:justify-end">
+                            <button
+                                type="button"
+                                x-show="observacionDe({{ $estudiante->id }}) === ''"
+                                @click="abrirObservacion({{ $estudiante->id }}, @js($nombreEst))"
+                                class="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-600 transition hover:bg-slate-50 hover:text-slate-800"
+                            >
+                                + Añadir nota
+                            </button>
+
+                            <div
+                                x-show="observacionDe({{ $estudiante->id }}) !== ''"
+                                x-cloak
+                                class="group/nota relative flex max-w-full min-w-0 justify-end"
+                            >
+                                <button
+                                    type="button"
+                                    @click="abrirObservacion({{ $estudiante->id }}, @js($nombreEst))"
+                                    :title="observacionDe({{ $estudiante->id }})"
+                                    :class="clasePildoraNota(estadoDe({{ $estudiante->id }}))"
+                                    class="inline-flex max-w-full items-center gap-1.5 overflow-hidden rounded-full border px-3 py-1 text-xs font-medium transition"
+                                >
+                                    <svg class="h-3 w-3 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" d="M16.5 4.5l3 3L8 19l-4 1 1-4L16.5 4.5z" />
+                                    </svg>
+                                    <span class="min-w-0 flex-1 truncate text-left" x-text="observacionDe({{ $estudiante->id }})"></span>
+                                </button>
+
+                                <div
+                                    role="tooltip"
+                                    class="pointer-events-none invisible absolute bottom-full right-0 z-30 mb-2 w-64 max-w-[18rem] whitespace-pre-wrap break-words rounded-xl bg-slate-900 px-3 py-2 text-left text-xs leading-relaxed text-white opacity-0 shadow-lg transition duration-150 group-hover/nota:visible group-hover/nota:opacity-100"
+                                    x-text="observacionDe({{ $estudiante->id }})"
+                                ></div>
+                            </div>
+                        </div>
+                    </div>
+                @empty
+                    <div class="px-5 py-10 text-center text-sm text-slate-500">
+                        No hay estudiantes inscritos en este grupo.
+                    </div>
+                @endforelse
+
+                @if ($grupo->estudiantes->isNotEmpty())
+                    <div
+                        x-show="cantidadEstudiantesVisibles === 0"
+                        x-cloak
+                        class="px-5 py-8 text-center text-sm text-slate-500"
+                    >
+                        No se encontraron estudiantes que coincidan con la búsqueda.
+                    </div>
+                @endif
+            </div>
+
+            <!-- PIE DE LA TARJETA -->
+            <div class="flex flex-wrap items-center justify-between gap-2 rounded-b-2xl border-t border-slate-100 bg-slate-50/60 px-5 py-3 text-xs text-slate-500">
+                <div class="flex flex-wrap items-center gap-1.5">
+                    <span x-text="totalEstudiantes === 1 ? '1 estudiante en total' : totalEstudiantes + ' estudiantes en total'"></span>
+                    <span class="text-slate-300">·</span>
+                    <span>Sesión {{ $fechaCortaTexto }}</span>
+                </div>
+
+                <div>
+                    <span
+                        x-show="guardado"
+                        x-cloak
+                        class="inline-flex items-center gap-1 font-medium text-emerald-600"
+                    >
+                        <svg class="h-3.5 w-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
+                        </svg>
+                        Asistencia guardada
+                    </span>
+
+                    <span
+                        x-show="!guardado && tieneCambiosSinGuardar"
+                        x-cloak
+                        class="inline-flex items-center gap-1.5 font-medium text-amber-600"
+                    >
+                        <span class="h-1.5 w-1.5 rounded-full bg-amber-500"></span>
+                        Cambios sin guardar
+                    </span>
+
+                    <span
+                        x-show="!guardado && !tieneCambiosSinGuardar"
+                        class="text-slate-400"
+                    >
+                        Sin cambios pendientes
+                    </span>
+                </div>
+            </div>
+        </div>
+
+        <!-- MODAL DE NOTA / OBSERVACIÓN -->
+        <div
+            x-show="modalAbierto"
+            x-cloak
+            x-transition.opacity.duration.150ms
+            @click.self="cerrarModal()"
+            @keydown.escape.window="if (modalAbierto) cerrarModal()"
+            class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-[1px]"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="modal-observacion-titulo"
+        >
+            <div class="w-full max-w-md overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl">
+                <div class="flex items-center justify-between border-b border-slate-100 px-5 py-4">
+                    <div>
+                        <h3 id="modal-observacion-titulo" class="text-base font-semibold text-slate-900">
+                            Nota de asistencia
+                        </h3>
+                        <div class="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-500">
+                            <span class="font-medium text-slate-700" x-text="estudianteModal?.nombre"></span>
+                            <span
+                                :class="claseBadgeEstadoModal(estadoModalActual)"
+                                class="inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-semibold"
+                                x-text="etiquetaEstadoTexto(estadoModalActual)"
+                            ></span>
+                        </div>
+                    </div>
+
+                    <button
+                        type="button"
+                        @click="cerrarModal()"
+                        aria-label="Cerrar modal"
+                        class="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-100 hover:text-slate-600"
+                    >
+                        <svg class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+                        </svg>
+                    </button>
+                </div>
+
+                <div class="px-5 py-4">
+                    <label for="textarea-observacion-asistencia" class="mb-1.5 block text-xs font-semibold text-slate-600">
+                        Observación
+                    </label>
+                    <textarea
+                        id="textarea-observacion-asistencia"
+                        x-ref="textareaObservacion"
+                        x-model="observacionTemporal"
+                        rows="4"
+                        maxlength="1000"
+                        placeholder="Escribe aquí una nota o comentario sobre la asistencia del estudiante..."
+                        class="w-full resize-y rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm text-slate-800 placeholder-slate-400 transition focus:border-blue-400 focus:outline-none focus:ring-2 focus:ring-blue-100"
+                    ></textarea>
+                    <p class="mt-1.5 text-[11px] text-slate-400">
+                        Recuerda pulsar «Guardar asistencia» arriba para conservar los cambios en la sesión.
+                    </p>
+                </div>
+
+                <div class="flex items-center justify-between gap-2 border-t border-slate-100 bg-slate-50/70 px-5 py-3.5">
+                    <div>
+                        <button
+                            type="button"
+                            x-show="tieneNotaEnModal"
+                            x-cloak
+                            @click="eliminarObservacion()"
+                            class="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-white px-3 py-2 text-xs font-semibold text-rose-600 transition hover:bg-rose-50"
+                        >
+                            Eliminar nota
+                        </button>
+                    </div>
+
+                    <div class="flex items-center gap-2">
+                        <button
+                            type="button"
+                            @click="cerrarModal()"
+                            class="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-600 transition hover:bg-slate-50"
+                        >
+                            Cancelar
+                        </button>
+
+                        <button
+                            type="button"
+                            @click="guardarObservacion()"
+                            class="rounded-xl bg-slate-800 px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-slate-900"
+                        >
+                            Guardar nota
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+    </div>
 
 </div>
