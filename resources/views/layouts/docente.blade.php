@@ -271,9 +271,12 @@
                 </a>
 
                 {{-- Calendario --}}
-                <a href="#"
+                <a href="{{ route('docente.calendario') }}"
                    title="Calendario"
-                   class="sidebar-item flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-slate-600 transition hover:bg-slate-100 hover:text-slate-900">
+                   class="sidebar-item flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition
+                          {{ request()->routeIs('docente.calendario*')
+                              ? 'bg-blue-50 text-blue-600'
+                              : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900' }}">
                     <svg class="h-5 w-5 shrink-0" fill="none" stroke="currentColor" stroke-width="1.75" viewBox="0 0 24 24">
                         <rect x="3.5" y="5" width="17" height="15.5" rx="2" />
                         <path stroke-linecap="round" stroke-linejoin="round" d="M8 3v4M16 3v4M3.5 10h17" />
@@ -345,7 +348,7 @@
         <div class="flex min-w-0 flex-1 flex-col">
 
             {{-- Barra superior --}}
-            <header class="sticky top-0 z-10 flex h-20 items-center justify-between border-b border-slate-200/80 bg-white/95 px-6 backdrop-blur sm:px-8">
+            <header class="sticky top-0 z-40 flex h-20 items-center justify-between border-b border-slate-200/80 bg-white/95 px-6 backdrop-blur sm:px-8">
 
                 <div>
                     <h2 class="text-lg font-semibold text-slate-800">
@@ -357,21 +360,29 @@
                     </p>
                 </div>
 
-                {{-- Usuario --}}
-                <div class="flex items-center gap-3">
+                {{-- Notificaciones y Usuario --}}
+                <div class="flex items-center gap-4">
 
-                    <div class="text-right">
-                        <p class="text-sm font-semibold text-slate-700">
-                            {{ auth()->user()->name ?? 'Docente' }}
-                        </p>
+                    @if (auth()->check())
+                        <livewire:calendario.notificaciones-calendario />
+                    @endif
 
-                        <p class="text-xs text-slate-500">
-                            Docente
-                        </p>
-                    </div>
+                    <div class="flex items-center gap-3">
 
-                    <div class="flex h-10 w-10 items-center justify-center rounded-full bg-blue-50 font-bold text-blue-600 ring-1 ring-blue-100">
-                        {{ strtoupper(substr(auth()->user()->name ?? 'D', 0, 1)) }}
+                        <div class="text-right">
+                            <p class="text-sm font-semibold text-slate-700">
+                                {{ auth()->user()->name ?? 'Docente' }}
+                            </p>
+
+                            <p class="text-xs text-slate-500">
+                                Docente
+                            </p>
+                        </div>
+
+                        <div class="flex h-10 w-10 items-center justify-center rounded-full bg-blue-50 font-bold text-blue-600 ring-1 ring-blue-100">
+                            {{ strtoupper(substr(auth()->user()->name ?? 'D', 0, 1)) }}
+                        </div>
+
                     </div>
 
                 </div>

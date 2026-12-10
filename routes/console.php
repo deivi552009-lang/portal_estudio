@@ -10,3 +10,4 @@ Artisan::command('inspire', function () {
 
 Schedule::command('guias:purgar-archivadas')->daily();
 Schedule::command('guias:publicar-programadas')->everyMinute();
+Schedule::command('calendario:enviar-notificaciones-dia')->hourly();

@@ -137,9 +137,12 @@
                 <span class="sidebar-label truncate">Guías de Estudio</span>
             </a>
 
-            <a href="#"
+            <a href="{{ route('estudiante.calendario') }}"
                title="Calendario"
-               class="sidebar-item flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-slate-600 transition hover:bg-slate-100 hover:text-slate-900">
+               class="sidebar-item flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition
+               {{ request()->routeIs('estudiante.calendario*')
+                    ? 'bg-blue-50 text-blue-600'
+                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900' }}">
                 <svg class="h-5 w-5 shrink-0" fill="none" stroke="currentColor" stroke-width="1.75" viewBox="0 0 24 24">
                     <rect x="3.5" y="5" width="17" height="15.5" rx="2" />
                     <path stroke-linecap="round" stroke-linejoin="round" d="M8 3v4M16 3v4M3.5 10h17" />
@@ -189,21 +192,16 @@
 
     {{-- CONTENIDO --}}
     <div class="flex min-w-0 flex-1 flex-col">
-        <header class="sticky top-0 z-10 flex h-20 items-center justify-between border-b border-slate-200/80 bg-white/95 px-5 backdrop-blur sm:px-8">
+        <header class="sticky top-0 z-40 flex h-20 items-center justify-between border-b border-slate-200/80 bg-white/95 px-5 backdrop-blur sm:px-8">
             <div>
                 <h1 class="text-lg font-semibold text-slate-900">Aula Digital</h1>
                 <p class="text-xs text-slate-500">Panel del estudiante</p>
             </div>
 
             <div class="flex items-center gap-4">
-                <button type="button"
-                        class="relative flex h-10 w-10 items-center justify-center rounded-full text-slate-500 hover:bg-slate-100"
-                        title="Notificaciones">
-                    <svg class="h-5 w-5" fill="none" stroke="currentColor" stroke-width="1.75" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" d="M15 17h5l-1.4-1.4A2 2 0 0118 14.2V11a6 6 0 10-12 0v3.2c0 .53-.21 1.04-.6 1.4L4 17h5m6 0a3 3 0 11-6 0" />
-                    </svg>
-                    <span class="absolute right-1 top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-500 px-1 text-[9px] font-bold text-white">0</span>
-                </button>
+                @if (auth()->check())
+                    <livewire:calendario.notificaciones-calendario />
+                @endif
 
                 <div class="flex items-center gap-3">
                     <div class="hidden text-right sm:block">
@@ -224,6 +222,7 @@
             <a href="{{ route('estudiante.talleres') }}" class="shrink-0 rounded-lg px-3 py-2 text-sm font-medium {{ request()->routeIs('estudiante.talleres') ? 'bg-blue-50 text-blue-600' : 'text-slate-600 hover:bg-slate-100' }}">Talleres</a>
             <a href="{{ route('estudiante.evaluaciones-digitales') }}" class="shrink-0 rounded-lg px-3 py-2 text-sm font-medium {{ request()->routeIs('estudiante.evaluaciones-digitales') ? 'bg-blue-50 text-blue-600' : 'text-slate-600 hover:bg-slate-100' }}">Evaluaciones</a>
             <a href="{{ route('estudiante.asistencia') }}" class="shrink-0 rounded-lg px-3 py-2 text-sm font-medium {{ request()->routeIs('estudiante.asistencia') ? 'bg-blue-50 text-blue-600' : 'text-slate-600 hover:bg-slate-100' }}">Asistencia</a>
+            <a href="{{ route('estudiante.calendario') }}" class="shrink-0 rounded-lg px-3 py-2 text-sm font-medium {{ request()->routeIs('estudiante.calendario*') ? 'bg-blue-50 text-blue-600' : 'text-slate-600 hover:bg-slate-100' }}">Calendario</a>
         </nav>
 
         <main class="flex-1 p-5 sm:p-8">

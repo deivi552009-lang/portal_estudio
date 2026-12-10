@@ -27,4 +27,9 @@ class Docente extends Model
     {
         return $this->hasMany(GuiaEstudio::class);
     }
+
+    public function calendarioEventos(): HasMany
+    {
+        return $this->hasMany(CalendarioEvento::class);
+    }
 }

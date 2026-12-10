@@ -6,6 +6,7 @@ namespace App\Models;
 use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 
@@ -56,14 +57,19 @@ class User extends Authenticatable
     {
         return $this->belongsTo(Role::class);
     }
+
     public function docente()
     {
         return $this->hasOne(Docente::class);
     }
+
     public function estudiante()
     {
         return $this->hasOne(Estudiante::class);
     }
 
-
+    public function calendarioNotificaciones(): HasMany
+    {
+        return $this->hasMany(CalendarioNotificacion::class);
+    }
 }

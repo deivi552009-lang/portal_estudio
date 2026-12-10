@@ -69,4 +69,14 @@ class Grupo extends Model
     {
         return $this->hasMany(GuiaEstudio::class);
     }
+
+    public function calendarioEventos(): BelongsToMany
+    {
+        return $this->belongsToMany(
+            CalendarioEvento::class,
+            'calendario_evento_grupo',
+            'grupo_id',
+            'calendario_evento_id'
+        )->withTimestamps();
+    }
 }

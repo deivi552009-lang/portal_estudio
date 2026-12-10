@@ -3,6 +3,7 @@
 use App\Http\Controllers\ActividadArchivoController;
 use App\Http\Controllers\GuiaEstudioArchivoController;
 use App\Http\Controllers\ProfileController;
+use App\Livewire\Docente\Calendario;
 use App\Livewire\Docente\ConfiguracionPonderaciones;
 use App\Livewire\Docente\Dashboard;
 use App\Livewire\Docente\GrupoActividades;
@@ -15,6 +16,7 @@ use App\Livewire\Docente\MonitoreoQuizParciales;
 use App\Livewire\Docente\QuizParciales;
 use App\Livewire\Docente\RevisionQuizParciales;
 use App\Livewire\Estudiante\Asistencia;
+use App\Livewire\Estudiante\Calendario as EstudianteCalendario;
 use App\Livewire\Estudiante\Dashboard as EstudianteDashboard;
 use App\Livewire\Estudiante\EvaluacionesDigitales;
 use App\Livewire\Estudiante\Notas;
@@ -121,6 +123,10 @@ Route::middleware(['auth', 'role:docente'])->group(function () {
     Route::get('/docente/configuracion', ConfiguracionPonderaciones::class)
         ->name('docente.configuracion');
 
+    // Calendario
+    Route::get('/docente/calendario', Calendario::class)
+        ->name('docente.calendario');
+
 });
 
 // ============================================================
@@ -143,6 +149,9 @@ Route::middleware(['auth', 'role:estudiante'])->group(function () {
 
     Route::get('/estudiante/asistencia', Asistencia::class)
         ->name('estudiante.asistencia');
+
+    Route::get('/estudiante/calendario', EstudianteCalendario::class)
+        ->name('estudiante.calendario');
 });
 
 require __DIR__.'/auth.php';
