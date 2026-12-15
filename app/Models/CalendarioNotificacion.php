@@ -18,6 +18,8 @@ class CalendarioNotificacion extends Model
 
     public const ORIGEN_EVALUACION = 'evaluacion';
 
+    public const ORIGEN_EVENTO_CREADO = 'evento_creado';
+
     public const ORIGENES = [
         self::ORIGEN_EVENTO,
         self::ORIGEN_TALLER,

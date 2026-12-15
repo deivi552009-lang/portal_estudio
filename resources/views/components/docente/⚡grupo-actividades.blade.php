@@ -410,10 +410,130 @@
 
 
             {{-- ================================================= --}}
-            {{-- ACTIVIDADES PUBLICADAS --}}
+            {{-- ACTIVIDADES PUBLICADAS Y BORRADORES IA --}}
             {{-- ================================================= --}}
 
             <div class="lg:col-span-2">
+
+                @if ($borradoresIa->isNotEmpty())
+                    <div class="mb-6 rounded-2xl border border-amber-200 bg-white shadow-sm">
+                        <div class="border-b border-amber-200 bg-amber-50/70 px-6 py-4">
+                            <div class="flex flex-wrap items-center justify-between gap-3">
+                                <div>
+                                    <h2 class="text-lg font-bold text-slate-800">
+                                        Borradores del Asistente IA (no visibles para estudiantes)
+                                    </h2>
+                                    <p class="mt-0.5 text-xs text-slate-600">
+                                        Estos borradores están guardados en una tabla independiente hasta que decidas publicarlos en Actividades.
+                                    </p>
+                                </div>
+
+                                <span class="inline-flex items-center rounded-full bg-amber-100 px-3 py-1 text-xs font-semibold text-amber-800">
+                                    Solo borrador · No visible para estudiantes
+                                </span>
+                            </div>
+                        </div>
+
+                        <div class="divide-y divide-slate-100">
+                            @foreach ($borradoresIa as $borrador)
+                                <div wire:key="borrador-ia-{{ $borrador->id }}" class="px-6 py-5">
+                                    <div class="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+                                        <div class="min-w-0 flex-1">
+                                            <div class="flex flex-wrap items-center gap-2">
+                                                <span class="rounded-md bg-amber-50 px-2 py-1 text-xs font-semibold uppercase text-amber-700 ring-1 ring-amber-200">
+                                                    {{ $borrador->tipoFinal() }}
+                                                </span>
+
+                                                <span class="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-600">
+                                                    Solo borrador · No visible para estudiantes
+                                                </span>
+
+                                                @if ($borrador->tienePdf())
+                                                    <span class="rounded-full bg-indigo-50 px-2.5 py-0.5 text-[11px] font-semibold text-indigo-700 ring-1 ring-indigo-200">
+                                                        PDF listo
+                                                    </span>
+                                                @endif
+
+                                                @if ($borrador->porcentaje !== null)
+                                                    <span class="rounded-md bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-700">
+                                                        {{ rtrim(rtrim(number_format((float) $borrador->porcentaje, 2, '.', ''), '0'), '.') }} %
+                                                    </span>
+                                                @endif
+                                            </div>
+
+                                            <h3 class="mt-2 font-semibold text-slate-800">
+                                                {{ $borrador->titulo }}
+                                            </h3>
+
+                                            <p class="mt-1 text-xs font-medium text-slate-500">
+                                                {{ $borrador->grupo?->materia?->nombre ?? 'Sin materia' }}
+                                                @if ($borrador->grupo)
+                                                    · Sem. {{ $borrador->grupo->semestre }} - {{ $borrador->grupo->anio }}
+                                                @endif
+                                                @if ($borrador->guiaEstudio)
+                                                    · Guía: {{ $borrador->guiaEstudio->titulo }}
+                                                @endif
+                                            </p>
+
+                                            <p class="mt-2 whitespace-pre-line text-sm leading-6 text-slate-600">
+                                                {{ \Illuminate\Support\Str::limit($borrador->descripcion, 280) }}
+                                            </p>
+
+                                            <div class="mt-3 flex flex-wrap items-center gap-4 text-xs text-slate-500">
+                                                <span>
+                                                    Fecha límite:
+                                                    {{ $borrador->fecha_limite ? $borrador->fecha_limite->format('d/m/Y') : 'Sin definir' }}
+                                                </span>
+                                                <span>
+                                                    Hora límite:
+                                                    {{ $borrador->hora_limite ? substr((string) $borrador->hora_limite, 0, 5) : 'Sin definir' }}
+                                                </span>
+                                            </div>
+                                        </div>
+
+                                        <div class="flex shrink-0 flex-wrap items-center gap-2">
+                                            @if ($borrador->tienePdf())
+                                                <a
+                                                    href="{{ route('docente.borradores-talleres.ver', $borrador) }}"
+                                                    target="_blank"
+                                                    rel="noopener noreferrer"
+                                                    class="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100"
+                                                >
+                                                    Ver PDF
+                                                </a>
+
+                                                <a
+                                                    href="{{ route('docente.borradores-talleres.descargar', $borrador) }}"
+                                                    class="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
+                                                >
+                                                    Descargar PDF
+                                                </a>
+                                            @endif
+
+                                            <button
+                                                type="button"
+                                                wire:click="prepararPublicacionBorradorIa({{ $borrador->id }})"
+                                                wire:loading.attr="disabled"
+                                                class="rounded-lg bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-emerald-700 disabled:opacity-50"
+                                            >
+                                                Editar / Publicar
+                                            </button>
+
+                                            <button
+                                                type="button"
+                                                wire:click="descartarBorradorIa({{ $borrador->id }})"
+                                                wire:loading.attr="disabled"
+                                                class="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-600 transition hover:bg-slate-50 disabled:opacity-50"
+                                            >
+                                                Descartar
+                                            </button>
+                                        </div>
+                                    </div>
+                                </div>
+                            @endforeach
+                        </div>
+                    </div>
+                @endif
 
                 <div class="rounded-2xl border border-slate-200 bg-white shadow-sm">
 
@@ -1281,5 +1401,253 @@
     </div>
 @endif
 
+@if ($mostrarModalPublicarBorrador)
+    <div class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+            <div
+                class="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white p-6 shadow-xl"
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="titulo-modal-publicar-borrador"
+            >
+                <div class="flex items-start justify-between gap-3">
+                    <div>
+                        <span class="inline-flex items-center rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-semibold text-amber-800">
+                            Solo borrador · No visible para estudiantes
+                        </span>
+                        <h2 id="titulo-modal-publicar-borrador" class="mt-2 text-lg font-bold text-slate-800">
+                            Revisar, editar PDF y publicar en Actividades
+                        </h2>
+                        <p class="mt-1 text-sm text-slate-500">
+                            Puedes editar el documento PDF y guardarlo como borrador cuantas veces necesites. Solo será visible para tus estudiantes cuando confirmes su publicación en Actividades.
+                        </p>
+                    </div>
+
+                    <button
+                        type="button"
+                        wire:click="cancelarPublicacionBorradorIa"
+                        class="rounded-lg px-2 py-1 text-sm font-semibold text-slate-500 hover:bg-slate-100"
+                    >
+                        ×
+                    </button>
+                </div>
+
+                @if ($borradorTienePdf && $borradorPublicarId)
+                    <div class="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-indigo-200 bg-indigo-50/70 px-4 py-3">
+                        <div class="text-xs font-medium text-indigo-900">
+                            Documento PDF del borrador listo para revisión privada.
+                        </div>
+                        <div class="flex flex-wrap items-center gap-2">
+                            <a
+                                href="{{ route('docente.borradores-talleres.ver', $borradorPublicarId) }}"
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                class="inline-flex items-center rounded-lg border border-indigo-300 bg-white px-3 py-1.5 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100"
+                            >
+                                Ver PDF actual
+                            </a>
+                            <a
+                                href="{{ route('docente.borradores-talleres.descargar', $borradorPublicarId) }}"
+                                class="inline-flex items-center rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
+                            >
+                                Descargar PDF
+                            </a>
+                        </div>
+                    </div>
+                @endif
+
+                @if (session('mensaje_borrador'))
+                    <div class="mt-4 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-800">
+                        {{ session('mensaje_borrador') }}
+                    </div>
+                @endif
+
+                @error('borradorPublicar')
+                    <div class="mt-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+                        {{ $message }}
+                    </div>
+                @enderror
+
+                <div class="mt-5 space-y-4">
+                    @if ($borradorTipo === 'otro')
+                        <div>
+                            <label for="borrador-tipo-personalizado" class="mb-1 block text-sm font-medium text-slate-700">
+                                Tipo personalizado
+                            </label>
+                            <input
+                                id="borrador-tipo-personalizado"
+                                type="text"
+                                maxlength="30"
+                                wire:model="borradorTipoPersonalizado"
+                                class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-700 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-100"
+                            >
+                            @error('borradorTipoPersonalizado')
+                                <p class="mt-1 text-xs text-red-500">{{ $message }}</p>
+                            @enderror
+                        </div>
+                    @endif
+
+                    <div>
+                        <label for="borrador-titulo" class="mb-1 block text-sm font-medium text-slate-700">
+                            Título
+                        </label>
+                        <input
+                            id="borrador-titulo"
+                            type="text"
+                            maxlength="255"
+                            wire:model="borradorTitulo"
+                            class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-700 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-100"
+                        >
+                        @error('borradorTitulo')
+                            <p class="mt-1 text-xs text-red-500">{{ $message }}</p>
+                        @enderror
+                    </div>
+
+                    <div>
+                        <label for="borrador-descripcion" class="mb-1 block text-sm font-medium text-slate-700">
+                            Descripción / instrucciones de la actividad (breve)
+                        </label>
+                        <textarea
+                            id="borrador-descripcion"
+                            rows="3"
+                            wire:model="borradorDescripcion"
+                            placeholder="Instrucciones breves de entrega que se mostrarán en la tarjeta de Actividades."
+                            class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-700 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-100"
+                        ></textarea>
+                        @error('borradorDescripcion')
+                            <p class="mt-1 text-xs text-red-500">{{ $message }}</p>
+                        @enderror
+                    </div>
+
+                    <div>
+                        <label for="borrador-contenido-documento" class="mb-1 block text-sm font-medium text-slate-700">
+                            Contenido del documento PDF del taller
+                        </label>
+                        <textarea
+                            id="borrador-contenido-documento"
+                            rows="10"
+                            wire:model="borradorContenidoDocumento"
+                            placeholder="Objetivos, consignas, preguntas, ejercicios y criterios que irán en el archivo PDF."
+                            class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm leading-relaxed text-slate-700 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-100"
+                        ></textarea>
+                        <p class="mt-1 text-[11px] text-slate-400">
+                            Puedes usar encabezados con #, listas numeradas (1., 2.) y viñetas (-). Este contenido alimenta el PDF adjunto y no se pega en la descripción breve de Actividades.
+                        </p>
+                        @error('borradorContenidoDocumento')
+                            <p class="mt-1 text-xs text-red-500">{{ $message }}</p>
+                        @enderror
+                    </div>
+
+                <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                    <div>
+                        <label for="borrador-fecha-limite" class="mb-1 block text-sm font-medium text-slate-700">
+                            Fecha límite
+                        </label>
+                        <input
+                            id="borrador-fecha-limite"
+                            type="date"
+                            wire:model="borradorFechaLimite"
+                            class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-700 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-100"
+                        >
+                        @error('borradorFechaLimite')
+                            <p class="mt-1 text-xs text-red-500">{{ $message }}</p>
+                        @enderror
+                    </div>
+
+                    <div>
+                        <label for="borrador-hora-limite" class="mb-1 block text-sm font-medium text-slate-700">
+                            Hora límite
+                        </label>
+                        <input
+                            id="borrador-hora-limite"
+                            type="time"
+                            wire:model="borradorHoraLimite"
+                            class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-700 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-100"
+                        >
+                        @error('borradorHoraLimite')
+                            <p class="mt-1 text-xs text-red-500">{{ $message }}</p>
+                        @enderror
+                    </div>
+
+                    <div>
+                        <div class="mb-1 flex items-center justify-between gap-1">
+                            <label for="borrador-porcentaje" class="block text-sm font-medium text-slate-700">
+                                Porcentaje (%)
+                            </label>
+                            <span class="text-[11px] font-semibold text-emerald-700">
+                                Disp.: {{ number_format((float) $disponibleBorrador, 0) }} %
+                            </span>
+                        </div>
+                        <input
+                            id="borrador-porcentaje"
+                            type="number"
+                            min="0"
+                            max="100"
+                            step="0.01"
+                            wire:model="borradorPorcentaje"
+                            class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-700 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-100"
+                        >
+                        @error('borradorPorcentaje')
+                            <p class="mt-1 text-xs text-red-500">{{ $message }}</p>
+                        @enderror
+                    </div>
+                </div>
+
+                <div>
+                    <label for="borrador-tipo-evento-calendario" class="mb-1 block text-sm font-medium text-slate-700">
+                        Tipo de evento en el calendario <span class="text-xs font-normal text-slate-400">(opcional)</span>
+                    </label>
+                    <select
+                        id="borrador-tipo-evento-calendario"
+                        wire:model="borradorTipoEventoCalendario"
+                        class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-100"
+                    >
+                        <option value="">Sin seleccionar (Evento por defecto)</option>
+                        <option value="{{ \App\Models\CalendarioEvento::TIPO_TALLER }}">Taller</option>
+                        <option value="{{ \App\Models\CalendarioEvento::TIPO_PROYECTO }}">Proyecto</option>
+                        <option value="{{ \App\Models\CalendarioEvento::TIPO_ACTIVIDAD }}">Actividad</option>
+                        <option value="{{ \App\Models\CalendarioEvento::TIPO_EVENTO }}">Evento</option>
+                        <option value="{{ \App\Models\CalendarioEvento::TIPO_IMPORTANTE }}">Importante</option>
+                    </select>
+                    <p class="mt-1 text-[11px] text-slate-400">
+                        Al publicar, se añadirá automáticamente al calendario del grupo sin duplicados.
+                    </p>
+                    @error('borradorTipoEventoCalendario')
+                        <p class="mt-1 text-xs text-red-500">{{ $message }}</p>
+                    @enderror
+                </div>
+            </div>
+
+            <div class="mt-6 flex flex-wrap justify-end gap-2.5">
+                <button
+                    type="button"
+                    wire:click="cancelarPublicacionBorradorIa"
+                    class="rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50"
+                >
+                    Cancelar
+                </button>
+
+                <button
+                    type="button"
+                    wire:click="guardarCambiosBorradorIa"
+                    wire:loading.attr="disabled"
+                    wire:target="guardarCambiosBorradorIa,confirmarPublicacionBorradorIa"
+                    class="rounded-lg border border-indigo-200 bg-indigo-50 px-4 py-2 text-sm font-semibold text-indigo-700 transition hover:bg-indigo-100 disabled:opacity-50"
+                >
+                    Guardar borrador y actualizar PDF
+                </button>
+
+                <button
+                    type="button"
+                    wire:click="confirmarPublicacionBorradorIa"
+                    wire:loading.attr="disabled"
+                    wire:target="guardarCambiosBorradorIa,confirmarPublicacionBorradorIa"
+                    class="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+                >
+                    Confirmar y publicar en Actividades
+                </button>
+            </div>
+        </div>
+    </div>
+@endif
 
 </div>

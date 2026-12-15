@@ -7,6 +7,7 @@ use App\Models\Estudiante;
 use App\Models\Grupo;
 use App\Models\GuiaEstudio;
 use App\Services\GuiaEstudioService;
+use App\Services\Ia\TemarioGuiaEstudioService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
@@ -85,6 +86,19 @@ class GuiasEstudio extends Component
     #[Locked]
     public ?string $guiaArchivarTitulo = null;
 
+    #[Locked]
+    public ?int $guiaTemarioId = null;
+
+    #[Locked]
+    public bool $editandoTemario = false;
+
+    public string $formTemarioResumen = '';
+
+    /**
+     * @var array<int, array{titulo: string, duracion_horas: string, temas_texto: string, completado: bool}>
+     */
+    public array $formTemarioUnidades = [];
+
     private ?Docente $docenteCache = null;
 
     /**
@@ -101,7 +115,9 @@ class GuiasEstudio extends Component
 
     private ?bool $columnaProgramacionExisteCache = null;
 
-    public function mount(GuiaEstudioService $service): void
+    private ?bool $tablaTemariosExisteCache = null;
+
+    public function mount(GuiaEstudioService $service, ?int $guia = null): void
     {
         $docente = $this->docente();
         $this->gruposPropios();
@@ -113,11 +129,31 @@ class GuiasEstudio extends Component
                 $service->publicarProgramadasVencidas($docente->id);
             }
         }
+
+        if ($guia !== null) {
+            if (! $this->tablaExiste()) {
+                abort(404, 'La guía de estudio solicitada no existe.');
+            }
+
+            $guiaModel = GuiaEstudio::query()->find($guia);
+
+            if ($guiaModel === null) {
+                abort(404, 'La guía de estudio solicitada no existe.');
+            }
+
+            if ((int) $guiaModel->docente_id !== (int) $docente->id) {
+                abort(403, 'No tienes autorización para ver el temario de esta guía.');
+            }
+
+            $this->guiaTemarioId = (int) $guiaModel->id;
+            $this->editandoTemario = false;
+        }
     }
 
     public function updatedGrupoFiltroId(mixed $valor): void
     {
-        $this->resetValidation('grupoFiltro');
+        $this->resetValidation(['grupoFiltro', 'temario']);
+        $this->cerrarVistaGuiaTemario();
 
         if ($valor === '' || $valor === null) {
             $this->grupoFiltroId = null;
@@ -153,6 +189,7 @@ class GuiasEstudio extends Component
             return;
         }
 
+        $this->cerrarVistaGuiaTemario();
         $this->filtroVista = $vista;
         $this->filtroEstado = null;
     }
@@ -167,8 +204,234 @@ class GuiasEstudio extends Component
             return;
         }
 
+        $this->cerrarVistaGuiaTemario();
         $this->filtroEstado = $estado;
         $this->filtroVista = 'todas';
+    }
+
+    public function abrirVistaGuiaTemario(int $guiaId): void
+    {
+        $this->resetValidation(['guia', 'temario']);
+
+        if (! $this->tablaExiste()) {
+            return;
+        }
+
+        $guia = $this->buscarGuiaPropia($guiaId);
+
+        if ($guia === null) {
+            $this->addError('guia', 'La guía seleccionada no existe o no pertenece al docente.');
+
+            return;
+        }
+
+        $this->guiaTemarioId = (int) $guia->id;
+        $this->editandoTemario = false;
+        $this->limpiarEditorTemario();
+    }
+
+    public function cerrarVistaGuiaTemario(): void
+    {
+        $this->resetValidation('temario');
+        $this->guiaTemarioId = null;
+        $this->editandoTemario = false;
+        $this->limpiarEditorTemario();
+    }
+
+    public function alternarUnidadCompletada(int $numeroUnidad): void
+    {
+        $this->resetValidation('temario');
+
+        if ($this->guiaTemarioId === null || ! $this->tablaExiste() || ! $this->tablaTemariosExiste()) {
+            return;
+        }
+
+        $guia = $this->buscarGuiaPropia($this->guiaTemarioId);
+
+        if ($guia === null) {
+            $this->cerrarVistaGuiaTemario();
+            $this->addError('guia', 'La guía seleccionada no existe o no pertenece al docente.');
+
+            return;
+        }
+
+        try {
+            app(TemarioGuiaEstudioService::class)->alternarUnidadCompletada(
+                $this->docente(),
+                $guia,
+                $numeroUnidad,
+            );
+        } catch (ValidationException $e) {
+            foreach (collect($e->errors())->flatten() as $mensaje) {
+                $this->addError('temario', (string) $mensaje);
+            }
+        }
+    }
+
+    public function iniciarEdicionTemario(): void
+    {
+        $this->resetValidation('temario');
+
+        if ($this->guiaTemarioId === null || ! $this->tablaExiste()) {
+            return;
+        }
+
+        if (! $this->tablaTemariosExiste()) {
+            $this->addError('temario', 'La tabla de temarios aún no ha sido creada en la base de datos.');
+
+            return;
+        }
+
+        $guia = $this->buscarGuiaPropia($this->guiaTemarioId);
+
+        if ($guia === null) {
+            $this->cerrarVistaGuiaTemario();
+            $this->addError('guia', 'La guía seleccionada no existe o no pertenece al docente.');
+
+            return;
+        }
+
+        $temario = $guia->temario;
+
+        if ($temario !== null && is_array($temario->unidades) && $temario->unidades !== []) {
+            $this->formTemarioResumen = (string) ($temario->resumen ?? '');
+            $this->formTemarioUnidades = collect($temario->unidades)
+                ->map(static function (mixed $unidad): array {
+                    $u = is_array($unidad) ? $unidad : [];
+                    $temas = array_map(
+                        static fn (mixed $tema): string => trim((string) $tema),
+                        (array) ($u['temas'] ?? [])
+                    );
+
+                    return [
+                        'titulo' => (string) ($u['titulo'] ?? ''),
+                        'duracion_horas' => isset($u['duracion_horas']) && $u['duracion_horas'] !== null
+                            ? (string) (int) $u['duracion_horas']
+                            : '',
+                        'temas_texto' => implode("\n", array_filter($temas, static fn (string $t): bool => $t !== '')),
+                        'completado' => (bool) ($u['completado'] ?? false),
+                    ];
+                })
+                ->values()
+                ->all();
+        } else {
+            $this->formTemarioResumen = '';
+            $this->formTemarioUnidades = [[
+                'titulo' => '',
+                'duracion_horas' => '',
+                'temas_texto' => '',
+                'completado' => false,
+            ]];
+        }
+
+        $this->editandoTemario = true;
+    }
+
+    public function cancelarEdicionTemario(): void
+    {
+        $this->resetValidation('temario');
+        $this->editandoTemario = false;
+        $this->limpiarEditorTemario();
+    }
+
+    public function agregarUnidadTemario(): void
+    {
+        $this->resetValidation('temario');
+
+        if (count($this->formTemarioUnidades) >= TemarioGuiaEstudioService::MAX_UNIDADES) {
+            $this->addError(
+                'temario',
+                'El temario admite como máximo '.TemarioGuiaEstudioService::MAX_UNIDADES.' unidades.'
+            );
+
+            return;
+        }
+
+        $this->formTemarioUnidades[] = [
+            'titulo' => '',
+            'duracion_horas' => '',
+            'temas_texto' => '',
+            'completado' => false,
+        ];
+    }
+
+    public function eliminarUnidadTemario(int $indice): void
+    {
+        $this->resetValidation('temario');
+
+        if (! array_key_exists($indice, $this->formTemarioUnidades)) {
+            return;
+        }
+
+        if (count($this->formTemarioUnidades) <= 1) {
+            $this->addError('temario', 'El temario debe tener al menos una unidad.');
+
+            return;
+        }
+
+        unset($this->formTemarioUnidades[$indice]);
+        $this->formTemarioUnidades = array_values($this->formTemarioUnidades);
+    }
+
+    public function guardarEdicionTemario(): void
+    {
+        $this->resetValidation('temario');
+
+        if ($this->guiaTemarioId === null || ! $this->tablaExiste()) {
+            return;
+        }
+
+        if (! $this->tablaTemariosExiste()) {
+            $this->addError('temario', 'La tabla de temarios aún no ha sido creada en la base de datos.');
+
+            return;
+        }
+
+        $guia = $this->buscarGuiaPropia($this->guiaTemarioId);
+
+        if ($guia === null) {
+            $this->cerrarVistaGuiaTemario();
+            $this->addError('guia', 'La guía seleccionada no existe o no pertenece al docente.');
+
+            return;
+        }
+
+        $unidadesPayload = [];
+
+        foreach ($this->formTemarioUnidades as $item) {
+            $lineas = preg_split('/\r\n|\r|\n/', (string) ($item['temas_texto'] ?? '')) ?: [];
+            $temas = array_values(array_filter(
+                array_map(static fn (string $linea): string => trim($linea), $lineas),
+                static fn (string $linea): bool => $linea !== ''
+            ));
+            $horasRaw = trim((string) ($item['duracion_horas'] ?? ''));
+
+            $unidadesPayload[] = [
+                'titulo' => trim((string) ($item['titulo'] ?? '')),
+                'duracion_horas' => $horasRaw === '' ? null : $horasRaw,
+                'temas' => $temas,
+                'completado' => (bool) ($item['completado'] ?? false),
+            ];
+        }
+
+        try {
+            app(TemarioGuiaEstudioService::class)->actualizarTemarioDocente(
+                $this->docente(),
+                $guia,
+                $unidadesPayload,
+                $this->formTemarioResumen,
+            );
+        } catch (ValidationException $e) {
+            foreach (collect($e->errors())->flatten() as $mensaje) {
+                $this->addError('temario', (string) $mensaje);
+            }
+
+            return;
+        }
+
+        $this->editandoTemario = false;
+        $this->limpiarEditorTemario();
+        session()->flash('mensaje', 'El temario de la guía fue actualizado correctamente.');
     }
 
     public function ocultarConsejos(): void
@@ -528,6 +791,10 @@ class GuiasEstudio extends Component
             $this->cerrarModalGuia();
         }
 
+        if ($this->guiaTemarioId === $eliminadaId) {
+            $this->cerrarVistaGuiaTemario();
+        }
+
         $this->cancelarEliminar();
         session()->flash('mensaje', 'La guía fue eliminada permanentemente.');
     }
@@ -536,6 +803,7 @@ class GuiasEstudio extends Component
     {
         $grupos = $this->gruposPropios();
         $tablaDisponible = $this->tablaExiste();
+        $tablaTemariosDisponible = $tablaDisponible && $this->tablaTemariosExiste();
 
         $contadores = [
             'total' => 0,
@@ -547,6 +815,9 @@ class GuiasEstudio extends Component
         $guias = collect();
         $estudiantesGrupoModal = collect();
         $estudiantesGrupoTotal = 0;
+        $guiaTemario = null;
+        $temarioActual = null;
+        $elegibilidadTemarioIa = ['elegible' => false, 'motivo' => null];
 
         if ($tablaDisponible) {
             $docente = $this->docente();
@@ -589,42 +860,68 @@ class GuiasEstudio extends Component
 
             $ultimaActualizacionTexto = $this->formatearUltimaActualizacion($ultimaFecha);
 
-            $query = GuiaEstudio::query()
-                ->with(['grupo.materia'])
-                ->withCount('estudiantes')
-                ->where('docente_id', $docente->id)
-                ->when(
-                    $this->grupoFiltroId !== null,
-                    fn (Builder $q) => $q->where('grupo_id', $this->grupoFiltroId)
-                );
+            if ($this->guiaTemarioId !== null) {
+                $relaciones = ['grupo.materia'];
 
-            if ($this->filtroEstado !== null) {
-                $query->where('estado', $this->filtroEstado);
-            } elseif ($this->filtroVista === 'individuales') {
-                $query->where('es_individual', true);
+                if ($tablaTemariosDisponible) {
+                    $relaciones[] = 'temario';
+                }
+
+                $guiaTemario = GuiaEstudio::query()
+                    ->with($relaciones)
+                    ->whereKey($this->guiaTemarioId)
+                    ->where('docente_id', $docente->id)
+                    ->first();
+
+                if ($guiaTemario === null) {
+                    $this->guiaTemarioId = null;
+                    $this->editandoTemario = false;
+                    $this->limpiarEditorTemario();
+                } else {
+                    $temarioActual = $tablaTemariosDisponible ? $guiaTemario->temario : null;
+                    $elegibilidadTemarioIa = app(TemarioGuiaEstudioService::class)
+                        ->esGuiaElegibleParaTemarioIa($guiaTemario);
+                }
             }
 
-            $this->aplicarFiltroVentanaFecha($query);
+            if ($guiaTemario === null) {
+                $query = GuiaEstudio::query()
+                    ->with(['grupo.materia'])
+                    ->withCount('estudiantes')
+                    ->where('docente_id', $docente->id)
+                    ->when(
+                        $this->grupoFiltroId !== null,
+                        fn (Builder $q) => $q->where('grupo_id', $this->grupoFiltroId)
+                    );
 
-            if ($this->filtroVista === 'temas') {
-                $guias = $query
-                    ->get()
-                    ->sort(function (GuiaEstudio $a, GuiaEstudio $b): int {
-                        return [
-                            mb_strtolower((string) $a->tema, 'UTF-8'),
-                            mb_strtolower((string) $a->titulo, 'UTF-8'),
-                            $b->id,
-                        ] <=> [
-                            mb_strtolower((string) $b->tema, 'UTF-8'),
-                            mb_strtolower((string) $b->titulo, 'UTF-8'),
-                            $a->id,
-                        ];
-                    })
-                    ->values();
-            } else {
-                $guias = $query
-                    ->orderByRaw('COALESCE(publicada_at, created_at) DESC, id DESC')
-                    ->get();
+                if ($this->filtroEstado !== null) {
+                    $query->where('estado', $this->filtroEstado);
+                } elseif ($this->filtroVista === 'individuales') {
+                    $query->where('es_individual', true);
+                }
+
+                $this->aplicarFiltroVentanaFecha($query);
+
+                if ($this->filtroVista === 'temas') {
+                    $guias = $query
+                        ->get()
+                        ->sort(function (GuiaEstudio $a, GuiaEstudio $b): int {
+                            return [
+                                mb_strtolower((string) $a->tema, 'UTF-8'),
+                                mb_strtolower((string) $a->titulo, 'UTF-8'),
+                                $b->id,
+                            ] <=> [
+                                mb_strtolower((string) $b->tema, 'UTF-8'),
+                                mb_strtolower((string) $b->titulo, 'UTF-8'),
+                                $a->id,
+                            ];
+                        })
+                        ->values();
+                } else {
+                    $guias = $query
+                        ->orderByRaw('COALESCE(publicada_at, created_at) DESC, id DESC')
+                        ->get();
+                }
             }
 
             if ($this->mostrarModalGuia && $this->formGrupoId !== null) {
@@ -650,10 +947,14 @@ class GuiasEstudio extends Component
 
         return view('components.docente.⚡guias-estudio', [
             'tablaDisponible' => $tablaDisponible,
+            'tablaTemariosDisponible' => $tablaTemariosDisponible,
             'grupos' => $grupos,
             'contadores' => $contadores,
             'ultimaActualizacionTexto' => $ultimaActualizacionTexto,
             'guias' => $guias,
+            'guiaTemario' => $guiaTemario,
+            'temarioActual' => $temarioActual,
+            'elegibilidadTemarioIa' => $elegibilidadTemarioIa,
             'estudiantesGrupoTotal' => $estudiantesGrupoTotal,
             'estudiantesGrupoModal' => $estudiantesGrupoModal,
         ])->layout('layouts.docente');
@@ -918,6 +1219,12 @@ class GuiasEstudio extends Component
         return $fechaBogota->format('d/m/Y, g:i A');
     }
 
+    private function limpiarEditorTemario(): void
+    {
+        $this->formTemarioResumen = '';
+        $this->formTemarioUnidades = [];
+    }
+
     private function limpiarFormularioModal(): void
     {
         $this->guiaEditandoId = null;
@@ -966,6 +1273,15 @@ class GuiasEstudio extends Component
 
         return $this->columnaProgramacionExisteCache = Schema::hasColumn('guias_estudio', 'publicacion_programada')
             && Schema::hasColumn('guias_estudio', 'programada_at');
+    }
+
+    private function tablaTemariosExiste(): bool
+    {
+        if ($this->tablaTemariosExisteCache !== null) {
+            return $this->tablaTemariosExisteCache;
+        }
+
+        return $this->tablaTemariosExisteCache = Schema::hasTable('guia_estudio_temarios');
     }
 
     private function docente(): Docente

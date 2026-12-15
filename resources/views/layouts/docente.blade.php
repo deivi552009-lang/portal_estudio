@@ -12,12 +12,26 @@
 
 <body class="bg-slate-50 text-slate-800 antialiased">
 
-    <div id="docente-shell" class="sidebar-shell flex min-h-screen">
+    <div id="docente-shell" data-asistente-modo="minimizado" class="sidebar-shell flex min-h-screen">
         <script>
             (function () {
                 var shell = document.getElementById('docente-shell');
-                if (shell && localStorage.getItem('portal_estudio_sidebar_docente') === '1') {
+                if (!shell) return;
+
+                if (localStorage.getItem('portal_estudio_sidebar_docente') === '1') {
                     shell.dataset.minimizado = 'true';
+                }
+
+                var modoIa = localStorage.getItem('portal_estudio_ia_vista_modo');
+                if (modoIa !== 'minimizado' && modoIa !== 'flotante' && modoIa !== 'maximizado') {
+                    modoIa = 'minimizado';
+                }
+                shell.dataset.asistenteModo = modoIa;
+
+                var anchoIa = parseInt(localStorage.getItem('portal_estudio_ia_panel_ancho') || '400', 10);
+                if (!isNaN(anchoIa)) {
+                    anchoIa = Math.min(560, Math.max(340, anchoIa));
+                    shell.style.setProperty('--ia-panel-ancho', anchoIa + 'px');
                 }
             })();
         </script>
@@ -400,11 +414,17 @@
 
         </div>
 
+        @if (auth()->user()?->docente)
+            <livewire:docente.asistente-ia :grupo-contexto-id="is_numeric(request()->route('grupoId')) ? (int) request()->route('grupoId') : null" />
+        @endif
+
     </div>
 
     <script>
         (function () {
             var KEY = 'portal_estudio_sidebar_docente';
+            var IA_MODO_KEY = 'portal_estudio_ia_vista_modo';
+            var IA_ANCHO_KEY = 'portal_estudio_ia_panel_ancho';
 
             function aplicarEstadoSidebarDocente() {
                 var shell = document.getElementById('docente-shell');
@@ -418,14 +438,38 @@
                 }
             }
 
-            window.toggleSidebarDocente = function () {
-                var actual = localStorage.getItem(KEY) === '1';
-                localStorage.setItem(KEY, actual ? '0' : '1');
+            function aplicarEstadoAsistenteDocente() {
+                var shell = document.getElementById('docente-shell');
+                if (!shell) return;
+                var modoIa = localStorage.getItem(IA_MODO_KEY);
+                if (modoIa !== 'minimizado' && modoIa !== 'flotante' && modoIa !== 'maximizado') {
+                    modoIa = 'minimizado';
+                }
+                shell.dataset.asistenteModo = modoIa;
+
+                var anchoIa = parseInt(localStorage.getItem(IA_ANCHO_KEY) || '400', 10);
+                if (!isNaN(anchoIa)) {
+                    anchoIa = Math.min(560, Math.max(340, anchoIa));
+                    shell.style.setProperty('--ia-panel-ancho', anchoIa + 'px');
+                }
+            }
+
+            window.establecerSidebarDocente = function (minimizado) {
+                localStorage.setItem(KEY, minimizado ? '1' : '0');
                 aplicarEstadoSidebarDocente();
             };
 
+            window.toggleSidebarDocente = function () {
+                var actual = localStorage.getItem(KEY) === '1';
+                window.establecerSidebarDocente(!actual);
+            };
+
             aplicarEstadoSidebarDocente();
-            document.addEventListener('livewire:navigated', aplicarEstadoSidebarDocente);
+            aplicarEstadoAsistenteDocente();
+            document.addEventListener('livewire:navigated', function () {
+                aplicarEstadoSidebarDocente();
+                aplicarEstadoAsistenteDocente();
+            });
         })();
     </script>
 

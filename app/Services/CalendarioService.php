@@ -12,6 +12,8 @@ use App\Models\EvaluacionDigital;
 use App\Models\Grupo;
 use App\Models\User;
 use Carbon\CarbonInterface;
+use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
@@ -29,6 +31,11 @@ class CalendarioService
      * @var array<string, bool>
      */
     private static array $tablasDisponiblesCache = [];
+
+    /**
+     * @var array<string, bool>
+     */
+    private static array $columnasOrigenCache = [];
 
     public static function tablasDisponibles(): bool
     {
@@ -60,6 +67,197 @@ class CalendarioService
         }
 
         return $existe;
+    }
+
+    public static function columnasOrigenDisponibles(): bool
+    {
+        if (app()->runningUnitTests()) {
+            return Schema::hasTable('calendario_eventos')
+                && Schema::hasColumn('calendario_eventos', 'origen_tipo')
+                && Schema::hasColumn('calendario_eventos', 'origen_id');
+        }
+
+        $connection = (string) config('database.default', 'pgsql');
+        $schema = (string) config("database.connections.{$connection}.search_path", 'public');
+        $clave = "schema_has_cols:{$connection}:{$schema}:calendario_eventos_origen";
+
+        if (self::$columnasOrigenCache[$clave] ?? false) {
+            return true;
+        }
+
+        if (Cache::get($clave) === true) {
+            self::$columnasOrigenCache[$clave] = true;
+
+            return true;
+        }
+
+        $existe = Schema::hasTable('calendario_eventos')
+            && Schema::hasColumn('calendario_eventos', 'origen_tipo')
+            && Schema::hasColumn('calendario_eventos', 'origen_id');
+
+        if ($existe) {
+            Cache::put($clave, true, now()->addHours(12));
+            self::$columnasOrigenCache[$clave] = true;
+        }
+
+        return $existe;
+    }
+
+    /**
+     * Resuelve el tipo final del evento de calendario con «evento» por defecto si no se selecciona tipo.
+     */
+    public static function resolverTipoEventoCalendario(?string $tipoSeleccionado, ?string $tipoOrigen = null): string
+    {
+        if ($tipoSeleccionado !== null) {
+            $limpio = mb_strtolower(trim($tipoSeleccionado), 'UTF-8');
+
+            if ($limpio === '') {
+                return CalendarioEvento::TIPO_EVENTO;
+            }
+
+            if (in_array($limpio, CalendarioEvento::TIPOS, true)) {
+                return $limpio;
+            }
+
+            return CalendarioEvento::TIPO_EVENTO;
+        }
+
+        $origen = mb_strtolower(trim((string) ($tipoOrigen ?? '')), 'UTF-8');
+
+        return match ($origen) {
+            'taller' => CalendarioEvento::TIPO_TALLER,
+            'proyecto' => CalendarioEvento::TIPO_PROYECTO,
+            'actividad' => CalendarioEvento::TIPO_ACTIVIDAD,
+            'quiz' => CalendarioEvento::TIPO_QUIZ,
+            'parcial' => CalendarioEvento::TIPO_PARCIAL,
+            default => CalendarioEvento::TIPO_EVENTO,
+        };
+    }
+
+    /**
+     * Registra de forma idempotente un evento de calendario al aprobar y publicar un recurso generado con IA.
+     *
+     * @param  array<string, mixed>  $datos
+     * @return array{evento: CalendarioEvento, creado: bool}
+     *
+     * @throws AuthorizationException
+     */
+    public function registrarEventoDesdePublicacionIa(Docente $docente, Grupo $grupo, array $datos): array
+    {
+        if ((int) $grupo->docente_id !== (int) $docente->id) {
+            throw new AuthorizationException('No tienes permiso para registrar eventos en este grupo.');
+        }
+
+        $origenTipo = isset($datos['origen_tipo']) && is_string($datos['origen_tipo']) && trim($datos['origen_tipo']) !== ''
+            ? trim($datos['origen_tipo'])
+            : null;
+        $origenId = isset($datos['origen_id']) && is_numeric($datos['origen_id']) && (int) $datos['origen_id'] > 0
+            ? (int) $datos['origen_id']
+            : null;
+
+        $tieneColumnasOrigen = self::columnasOrigenDisponibles();
+
+        if ($tieneColumnasOrigen && $origenTipo !== null && $origenId !== null) {
+            $existente = CalendarioEvento::query()
+                ->with('grupos.materia')
+                ->where('origen_tipo', $origenTipo)
+                ->where('origen_id', $origenId)
+                ->first();
+
+            if ($existente !== null) {
+                return [
+                    'evento' => $existente,
+                    'creado' => false,
+                ];
+            }
+        }
+
+        $tipoSeleccionado = array_key_exists('tipo_seleccionado', $datos)
+            ? ($datos['tipo_seleccionado'] !== null ? (string) $datos['tipo_seleccionado'] : null)
+            : null;
+        $tipoOrigen = isset($datos['tipo_origen']) ? (string) $datos['tipo_origen'] : null;
+        $tipoFinal = self::resolverTipoEventoCalendario($tipoSeleccionado, $tipoOrigen);
+
+        $titulo = mb_substr(trim((string) ($datos['titulo'] ?? '')) ?: 'Evento académico', 0, 180, 'UTF-8');
+        $descripcionRaw = is_string($datos['descripcion'] ?? null) ? trim($datos['descripcion']) : '';
+        $descripcion = $descripcionRaw !== '' ? mb_substr($descripcionRaw, 0, 5000, 'UTF-8') : null;
+
+        $fechaRaw = $datos['fecha'] ?? null;
+        $fechaNormalizada = $this->fechaComoYmd($fechaRaw)
+            ?? Carbon::now(self::ZONA_HORARIA)->toDateString();
+
+        $horaInicioRaw = is_string($datos['hora_inicio'] ?? null) ? trim($datos['hora_inicio']) : '';
+        $horaInicio = $this->parsearHoraEstricto($horaInicioRaw) ?? '08:00:00';
+
+        $horaFinRaw = is_string($datos['hora_fin'] ?? null) ? trim($datos['hora_fin']) : '';
+        $horaFin = $horaFinRaw !== '' ? $this->parsearHoraEstricto($horaFinRaw) : null;
+
+        if ($horaFin !== null && $horaFin <= $horaInicio) {
+            $horaFin = null;
+        }
+
+        $ubicacionRaw = is_string($datos['ubicacion'] ?? null) ? trim($datos['ubicacion']) : '';
+        $ubicacion = $ubicacionRaw !== '' ? mb_substr($ubicacionRaw, 0, 120, 'UTF-8') : null;
+
+        $atributos = [
+            'docente_id' => $docente->id,
+            'titulo' => $titulo,
+            'descripcion' => $descripcion,
+            'fecha' => $fechaNormalizada,
+            'hora_inicio' => $horaInicio,
+            'hora_fin' => $horaFin,
+            'ubicacion' => $ubicacion,
+            'tipo' => $tipoFinal,
+            'alcance' => CalendarioEvento::ALCANCE_GRUPOS,
+            'es_importante' => in_array($tipoFinal, [
+                CalendarioEvento::TIPO_PARCIAL,
+                CalendarioEvento::TIPO_IMPORTANTE,
+            ], true),
+            'notificar_el_dia' => true,
+        ];
+
+        if ($tieneColumnasOrigen && $origenTipo !== null && $origenId !== null) {
+            $atributos['origen_tipo'] = $origenTipo;
+            $atributos['origen_id'] = $origenId;
+        }
+
+        $grupo->loadMissing('materia');
+
+        try {
+            $evento = DB::transaction(function () use ($atributos, $grupo): CalendarioEvento {
+                $evento = CalendarioEvento::create($atributos);
+                $evento->grupos()->attach([$grupo->id]);
+                $evento->setRelation('grupos', collect([$grupo]));
+
+                return $evento;
+            });
+        } catch (QueryException $e) {
+            if ($tieneColumnasOrigen && $origenTipo !== null && $origenId !== null) {
+                $existente = CalendarioEvento::query()
+                    ->with('grupos.materia')
+                    ->where('origen_tipo', $origenTipo)
+                    ->where('origen_id', $origenId)
+                    ->first();
+
+                if ($existente !== null) {
+                    return [
+                        'evento' => $existente,
+                        'creado' => false,
+                    ];
+                }
+            }
+
+            throw $e;
+        }
+
+        if ($fechaNormalizada === Carbon::now(self::ZONA_HORARIA)->toDateString()) {
+            CalendarioNotificacionService::invalidarCacheSyncGlobal();
+        }
+
+        return [
+            'evento' => $evento,
+            'creado' => true,
+        ];
     }
 
     /**
@@ -185,7 +383,10 @@ class CalendarioService
 
             if (CalendarioNotificacionService::tablaDisponible()) {
                 CalendarioNotificacion::query()
-                    ->where('origen_tipo', CalendarioNotificacion::ORIGEN_EVENTO)
+                    ->whereIn('origen_tipo', [
+                        CalendarioNotificacion::ORIGEN_EVENTO,
+                        CalendarioNotificacion::ORIGEN_EVENTO_CREADO,
+                    ])
                     ->where('origen_id', $evento->id)
                     ->delete();
             }
@@ -794,7 +995,57 @@ class CalendarioService
             ->whereDate('fecha_limite', '<=', $finStr)
             ->get();
 
+        // 4. Parciales y Quizzes digitales publicados (nunca borradores).
+        $digitales = EvaluacionDigital::query()
+            ->whereIn('grupo_id', $grupoIds)
+            ->where('estado', EvaluacionDigital::ESTADO_PUBLICADA)
+            ->whereDate('fecha', '>=', $inicioStr)
+            ->whereDate('fecha', '<=', $finStr)
+            ->get();
+
+        $actividadesCubiertasPorEvento = [];
+        $digitalesCubiertasPorEvento = [];
+
+        if (
+            self::tablasDisponibles()
+            && self::columnasOrigenDisponibles()
+            && ($actividades->isNotEmpty() || $digitales->isNotEmpty())
+        ) {
+            $actividadIds = $actividades->pluck('id')->map(fn ($id): int => (int) $id)->values()->all();
+            $digitalIds = $digitales->pluck('id')->map(fn ($id): int => (int) $id)->values()->all();
+
+            $cubiertos = DB::table('calendario_eventos')
+                ->where(function ($query) use ($actividadIds, $digitalIds): void {
+                    if ($actividadIds !== []) {
+                        $query->orWhere(function ($q) use ($actividadIds): void {
+                            $q->where('origen_tipo', CalendarioEvento::ORIGEN_ACTIVIDAD_IA)
+                                ->whereIn('origen_id', $actividadIds);
+                        });
+                    }
+
+                    if ($digitalIds !== []) {
+                        $query->orWhere(function ($q) use ($digitalIds): void {
+                            $q->where('origen_tipo', CalendarioEvento::ORIGEN_EVALUACION_DIGITAL_IA)
+                                ->whereIn('origen_id', $digitalIds);
+                        });
+                    }
+                })
+                ->get(['origen_tipo', 'origen_id']);
+
+            foreach ($cubiertos as $fila) {
+                if ($fila->origen_tipo === CalendarioEvento::ORIGEN_ACTIVIDAD_IA) {
+                    $actividadesCubiertasPorEvento[(int) $fila->origen_id] = true;
+                } elseif ($fila->origen_tipo === CalendarioEvento::ORIGEN_EVALUACION_DIGITAL_IA) {
+                    $digitalesCubiertasPorEvento[(int) $fila->origen_id] = true;
+                }
+            }
+        }
+
         foreach ($actividades as $actividad) {
+            if (isset($actividadesCubiertasPorEvento[(int) $actividad->id])) {
+                continue;
+            }
+
             $grupo = $gruposPorId->get($actividad->grupo_id);
             $nombreMateria = (string) ($grupo?->materia?->nombre ?? 'Materia');
             $tipoRaw = trim((string) $actividad->tipo);
@@ -844,15 +1095,11 @@ class CalendarioService
             ];
         }
 
-        // 4. Parciales y Quizzes digitales publicados (nunca borradores).
-        $digitales = EvaluacionDigital::query()
-            ->whereIn('grupo_id', $grupoIds)
-            ->where('estado', EvaluacionDigital::ESTADO_PUBLICADA)
-            ->whereDate('fecha', '>=', $inicioStr)
-            ->whereDate('fecha', '<=', $finStr)
-            ->get();
-
         foreach ($digitales as $eval) {
+            if (isset($digitalesCubiertasPorEvento[(int) $eval->id])) {
+                continue;
+            }
+
             $grupo = $gruposPorId->get($eval->grupo_id);
             $nombreMateria = (string) ($grupo?->materia?->nombre ?? 'Materia');
             $esParcial = $eval->tipo === EvaluacionDigital::TIPO_PARCIAL;
@@ -1066,10 +1313,15 @@ class CalendarioService
             : 'Todo el día';
 
         $esImportante = (bool) $evento->es_importante;
-        $esDestacadoRose = $esImportante || $evento->tipo === CalendarioEvento::TIPO_IMPORTANTE;
+        $esDestacadoRose = $esImportante || in_array($evento->tipo, [
+            CalendarioEvento::TIPO_IMPORTANTE,
+            CalendarioEvento::TIPO_PARCIAL,
+        ], true);
 
         if ($esDestacadoRose) {
             $color = 'rose';
+        } elseif ($evento->tipo === CalendarioEvento::TIPO_QUIZ) {
+            $color = 'violet';
         } elseif (in_array($evento->tipo, [
             CalendarioEvento::TIPO_INSTITUCIONAL,
             CalendarioEvento::TIPO_REUNION,

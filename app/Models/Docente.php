@@ -32,4 +32,29 @@ class Docente extends Model
     {
         return $this->hasMany(CalendarioEvento::class);
     }
+
+    public function iaConversaciones(): HasMany
+    {
+        return $this->hasMany(IaConversacion::class);
+    }
+
+    public function iaAccionesPendientes(): HasMany
+    {
+        return $this->hasMany(IaAccionPendiente::class);
+    }
+
+    public function iaConsumos(): HasMany
+    {
+        return $this->hasMany(IaConsumo::class);
+    }
+
+    public function iaBorradoresTalleres(): HasMany
+    {
+        return $this->hasMany(IaBorradorTaller::class);
+    }
+
+    public function guiaEstudioTemarios(): HasMany
+    {
+        return $this->hasMany(GuiaEstudioTemario::class);
+    }
 }

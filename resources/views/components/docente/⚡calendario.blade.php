@@ -1119,11 +1119,16 @@
                             <select
                                 id="cal-form-tipo"
                                 wire:model="formTipo"
-                                @change="if ($event.target.value === '{{ CalendarioEvento::TIPO_IMPORTANTE }}') { $wire.formEsImportante = true }"
+                                @change="if ($event.target.value === '{{ CalendarioEvento::TIPO_IMPORTANTE }}' || $event.target.value === '{{ CalendarioEvento::TIPO_PARCIAL }}') { $wire.formEsImportante = true }"
                                 class="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
                             >
                                 <option value="{{ CalendarioEvento::TIPO_EVENTO }}">Evento</option>
                                 <option value="{{ CalendarioEvento::TIPO_IMPORTANTE }}">Importante</option>
+                                <option value="{{ CalendarioEvento::TIPO_TALLER }}">Taller</option>
+                                <option value="{{ CalendarioEvento::TIPO_PROYECTO }}">Proyecto</option>
+                                <option value="{{ CalendarioEvento::TIPO_ACTIVIDAD }}">Actividad</option>
+                                <option value="{{ CalendarioEvento::TIPO_QUIZ }}">Quiz</option>
+                                <option value="{{ CalendarioEvento::TIPO_PARCIAL }}">Parcial</option>
                                 <option value="{{ CalendarioEvento::TIPO_INSTITUCIONAL }}">Institucional</option>
                                 <option value="{{ CalendarioEvento::TIPO_REUNION }}">Reunión</option>
                                 <option value="{{ CalendarioEvento::TIPO_TUTORIA }}">Tutoría</option>

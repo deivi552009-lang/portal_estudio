@@ -1,7 +1,10 @@
 <?php
 
 use App\Http\Controllers\ActividadArchivoController;
+use App\Http\Controllers\EstudianteActividadArchivoController;
+use App\Http\Controllers\EvaluacionDigitalPdfController;
 use App\Http\Controllers\GuiaEstudioArchivoController;
+use App\Http\Controllers\IaBorradorTallerArchivoController;
 use App\Http\Controllers\ProfileController;
 use App\Livewire\Docente\Calendario;
 use App\Livewire\Docente\ConfiguracionPonderaciones;
@@ -99,9 +102,26 @@ Route::middleware(['auth', 'role:docente'])->group(function () {
     Route::get('/docente/grupo/{grupoId}/actividades', GrupoActividades::class)
         ->name('docente.grupo.actividades');
 
+    // Documentos PDF privados de borradores de talleres IA
+    Route::get('/docente/borradores-talleres/{borrador}/ver', [IaBorradorTallerArchivoController::class, 'ver'])
+        ->whereNumber('borrador')
+        ->name('docente.borradores-talleres.ver');
+
+    Route::get('/docente/borradores-talleres/{borrador}/descargar', [IaBorradorTallerArchivoController::class, 'descargar'])
+        ->whereNumber('borrador')
+        ->name('docente.borradores-talleres.descargar');
+
     // Quiz / Parciales
     Route::get('/docente/quizzes', QuizParciales::class)
         ->name('docente.quizzes');
+
+    Route::get('/docente/quizzes/{evaluacionDigital}/pdf', [EvaluacionDigitalPdfController::class, 'ver'])
+        ->whereNumber('evaluacionDigital')
+        ->name('docente.quizzes.pdf.ver');
+
+    Route::get('/docente/quizzes/{evaluacionDigital}/pdf/descargar', [EvaluacionDigitalPdfController::class, 'descargar'])
+        ->whereNumber('evaluacionDigital')
+        ->name('docente.quizzes.pdf.descargar');
 
     Route::get('/docente/quizzes/revision', RevisionQuizParciales::class)
         ->name('docente.quizzes.revision');
@@ -112,6 +132,10 @@ Route::middleware(['auth', 'role:docente'])->group(function () {
     // Guías de Estudio
     Route::get('/docente/guias-estudio', GuiasEstudio::class)
         ->name('docente.guias-estudio');
+
+    Route::get('/docente/guias-estudio/{guia}/temario', GuiasEstudio::class)
+        ->whereNumber('guia')
+        ->name('docente.guias-estudio.temario');
 
     Route::get('/docente/guias-estudio/{guia}/ver', [GuiaEstudioArchivoController::class, 'ver'])
         ->name('docente.guias-estudio.ver');
@@ -143,6 +167,14 @@ Route::middleware(['auth', 'role:estudiante'])->group(function () {
 
     Route::get('/estudiante/talleres', Talleres::class)
         ->name('estudiante.talleres');
+
+    Route::get('/estudiante/actividad/{actividad}/archivo', [EstudianteActividadArchivoController::class, 'ver'])
+        ->whereNumber('actividad')
+        ->name('estudiante.actividad.archivo.ver');
+
+    Route::get('/estudiante/actividad/{actividad}/descargar', [EstudianteActividadArchivoController::class, 'descargar'])
+        ->whereNumber('actividad')
+        ->name('estudiante.actividad.archivo.descargar');
 
     Route::get('/estudiante/evaluaciones-digitales', EvaluacionesDigitales::class)
         ->name('estudiante.evaluaciones-digitales');

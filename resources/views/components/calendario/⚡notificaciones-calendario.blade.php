@@ -195,7 +195,7 @@
 
                                     <div class="min-w-0 flex-1">
                                         <p class="text-[11px] font-bold uppercase tracking-wide text-blue-600">
-                                            Hoy en tu calendario
+                                            {{ ($toast['origen_tipo'] ?? '') === 'evento_creado' ? 'Calendario actualizado' : 'Hoy en tu calendario' }}
                                         </p>
 
                                         <p class="mt-0.5 truncate text-sm font-bold text-slate-900">
@@ -214,7 +214,7 @@
                                             @endphp
                                             <a
                                                 href="{{ $urlToast }}"
-                                                @click="pausar(); $wire.cerrarToast({{ (int) $toast['id'] }})"
+                                                @click.prevent="pausar(); visible = false; $wire.abrirToastEnCalendario({{ (int) $toast['id'] }})"
                                                 class="inline-flex items-center rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-blue-700"
                                             >
                                                 Ver calendario

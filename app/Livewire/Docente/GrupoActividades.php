@@ -4,16 +4,23 @@ namespace App\Livewire\Docente;
 
 use App\Models\Actividad;
 use App\Models\ActividadRespuesta;
+use App\Models\CalendarioEvento;
 use App\Models\Calificacion;
+use App\Models\Docente;
 use App\Models\Evaluacion;
 use App\Models\Grupo;
+use App\Models\IaBorradorTaller;
+use App\Services\ActividadesService;
 use App\Services\PonderacionService;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
+use Livewire\Attributes\Locked;
 use Livewire\Component;
 use Livewire\WithFileUploads;
 
@@ -21,11 +28,10 @@ class GrupoActividades extends Component
 {
     use WithFileUploads;
 
-    private const TIPOS_PREDETERMINADOS = [
-        'taller',
-        'proyecto',
-        'actividad',
-    ];
+    /**
+     * @var array<string, bool>
+     */
+    private static array $tablaBorradoresDisponibleCache = [];
 
     public ?int $grupoSeleccionadoId = null;
 
@@ -80,6 +86,40 @@ class GrupoActividades extends Component
     public ?int $respuestaMensajeId = null;
 
     public string $mensajeDocenteIndividual = '';
+
+    #[Locked]
+    public ?int $borradorPublicarId = null;
+
+    #[Locked]
+    public bool $mostrarModalPublicarBorrador = false;
+
+    #[Locked]
+    public ?int $borradorGrupoId = null;
+
+    #[Locked]
+    public string $borradorTipo = '';
+
+    public string $borradorTipoPersonalizado = '';
+
+    #[Locked]
+    public ?int $borradorEvaluacionId = null;
+
+    public string $borradorTitulo = '';
+
+    public string $borradorDescripcion = '';
+
+    public string $borradorContenidoDocumento = '';
+
+    #[Locked]
+    public bool $borradorTienePdf = false;
+
+    public string $borradorFechaLimite = '';
+
+    public string $borradorHoraLimite = '';
+
+    public string $borradorPorcentaje = '0';
+
+    public string $borradorTipoEventoCalendario = '';
 
     public function mount(?int $grupoId = null): void
     {
@@ -155,80 +195,33 @@ class GrupoActividades extends Component
         $datos = $this->validarFormulario();
 
         $grupo = $this->obtenerGrupoSeleccionado();
-        $ponderaciones = $this->ponderaciones();
+        $docente = $this->obtenerDocenteParaGrupo($grupo);
+        $porcentaje = $this->porcentajeTaller === '' ? 0.0 : (float) $this->porcentajeTaller;
 
-        DB::transaction(function () use ($datos, $grupo, $ponderaciones) {
-
-            $rutaArchivo = null;
-
-            if ($this->archivo) {
-                $rutaArchivo = $this->archivo->store(
-                    'actividades',
-                    'public'
-                );
-            }
-
-            $categoriaSeleccionada = mb_strtolower(trim($this->tipo), 'UTF-8');
-            $tipo = $this->tipoFinal();
-            $titulo = trim($datos['titulo']);
-            $porcentaje = $this->porcentajeTaller === '' ? 0.0 : (float) $this->porcentajeTaller;
-
-            $evaluacionExistente = null;
-
-            if ($this->evaluacionConfiguradaId !== null) {
-                $evaluacionExistente = Evaluacion::query()
-                    ->where('grupo_id', $grupo->id)
-                    ->where('tipo', $categoriaSeleccionada)
-                    ->whereNull('actividad_id')
-                    ->whereDoesntHave('evaluacionDigital')
-                    ->whereKey($this->evaluacionConfiguradaId)
-                    ->lockForUpdate()
-                    ->first();
-
-                if (! $evaluacionExistente) {
-                    throw ValidationException::withMessages([
-                        'evaluacionConfiguradaId' => 'La evaluación seleccionada de Configuración ya fue vinculada o no pertenece a esta categoría.',
-                    ]);
-                }
-            }
-
-            $porcentajeValidado = $ponderaciones->validarPorcentaje(
-                $grupo,
-                $porcentaje,
-                $evaluacionExistente?->id
+        try {
+            app(ActividadesService::class)->crearActividad(
+                docente: $docente,
+                grupo: $grupo,
+                datos: [
+                    'tipo' => $this->tipo,
+                    'tipo_personalizado' => $this->tipoPersonalizado,
+                    'titulo' => $datos['titulo'],
+                    'descripcion' => $datos['descripcion'] ?? null,
+                    'fecha_limite' => $datos['fechaLimite'],
+                    'hora_limite' => $datos['horaLimite'],
+                    'porcentaje' => $porcentaje,
+                    'evaluacion_id' => $this->evaluacionConfiguradaId,
+                ],
+                archivo: $this->archivo,
             );
-
-            $actividad = $grupo->actividades()->create([
-                'tipo' => $tipo,
-                'titulo' => $titulo,
-                'descripcion' => $datos['descripcion'] !== ''
-                    ? trim($datos['descripcion'])
-                    : null,
-                'fecha_limite' => $datos['fechaLimite'],
-                'hora_limite' => $datos['horaLimite'],
-                'archivo' => $rutaArchivo,
+        } catch (ValidationException $e) {
+            throw $this->mapearValidacionServicio($e, [
+                'evaluacion_id' => 'evaluacionConfiguradaId',
+                'tipo_personalizado' => 'tipoPersonalizado',
+                'fecha_limite' => 'fechaLimite',
+                'hora_limite' => 'horaLimite',
             ]);
-
-            /*
-             * Si se seleccionó una evaluación planificada desde Configuración se vincula ese registro;
-             * en los demás casos se crea su evaluación con la categoría seleccionada.
-             */
-            if ($evaluacionExistente) {
-                $evaluacionExistente->update([
-                    'actividad_id' => $actividad->id,
-                    'nombre' => $titulo,
-                    'porcentaje' => $porcentajeValidado,
-                ]);
-            } else {
-                Evaluacion::create([
-                    'grupo_id' => $grupo->id,
-                    'actividad_id' => $actividad->id,
-                    'nombre' => $titulo,
-                    'porcentaje' => $porcentajeValidado,
-                    'tipo' => $categoriaSeleccionada,
-                ]);
-            }
-        });
+        }
 
         $this->limpiarFormulario();
 
@@ -254,7 +247,7 @@ class GrupoActividades extends Component
 
         $this->grupoSeleccionadoId = $actividad->grupo_id;
         $tipoExistente = mb_strtolower(trim((string) $actividad->tipo), 'UTF-8');
-        if (in_array($tipoExistente, self::TIPOS_PREDETERMINADOS, true)) {
+        if (in_array($tipoExistente, ActividadesService::TIPOS_PREDETERMINADOS, true)) {
             $this->tipo = $tipoExistente;
             $this->tipoPersonalizado = '';
         } else {
@@ -282,6 +275,7 @@ class GrupoActividades extends Component
         $datos = $this->validarFormulario();
 
         $actividad = Actividad::query()
+            ->with('grupo.docente')
             ->whereKey($this->actividadEditandoId)
             ->whereHas('grupo', function ($query) {
                 $query->whereHas('docente', function ($q) {
@@ -293,78 +287,32 @@ class GrupoActividades extends Component
         // Verificamos que el nuevo grupo seleccionado
         // también pertenezca al docente.
         $grupo = $this->obtenerGrupoSeleccionado();
-        $ponderaciones = $this->ponderaciones();
+        $docente = $this->obtenerDocenteParaGrupo($grupo);
+        $porcentaje = $this->porcentajeTaller === '' ? 0.0 : (float) $this->porcentajeTaller;
 
-        DB::transaction(function () use ($datos, $actividad, $grupo, $ponderaciones) {
-
-            $tipoNuevo = $this->tipoFinal();
-
-            $tituloNuevo = trim($datos['titulo']);
-
-            $rutaArchivo = $actividad->archivo;
-
-            if ($this->archivo) {
-                if ($rutaArchivo) {
-                    Storage::disk('public')->delete($rutaArchivo);
-                }
-
-                $rutaArchivo = $this->archivo->store(
-                    'actividades',
-                    'public'
-                );
-            }
-
-            $actividad->update([
-                'grupo_id' => $grupo->id,
-                'tipo' => $tipoNuevo,
-                'titulo' => $tituloNuevo,
-                'descripcion' => $datos['descripcion'] !== ''
-                    ? trim($datos['descripcion'])
-                    : null,
-                'fecha_limite' => $datos['fechaLimite'],
-                'hora_limite' => $datos['horaLimite'],
-                'archivo' => $rutaArchivo,
+        try {
+            app(ActividadesService::class)->actualizarActividad(
+                docente: $docente,
+                actividad: $actividad,
+                grupoDestino: $grupo,
+                datos: [
+                    'tipo' => $this->tipo,
+                    'tipo_personalizado' => $this->tipoPersonalizado,
+                    'titulo' => $datos['titulo'],
+                    'descripcion' => $datos['descripcion'] ?? null,
+                    'fecha_limite' => $datos['fechaLimite'],
+                    'hora_limite' => $datos['horaLimite'],
+                    'porcentaje' => $porcentaje,
+                ],
+                archivo: $this->archivo,
+            );
+        } catch (ValidationException $e) {
+            throw $this->mapearValidacionServicio($e, [
+                'tipo_personalizado' => 'tipoPersonalizado',
+                'fecha_limite' => 'fechaLimite',
+                'hora_limite' => 'horaLimite',
             ]);
-
-            /*
-             * Si la actividad ya era un taller, buscamos su evaluación
-             * vinculada mediante actividad_id.
-             */
-            $evaluacion = Evaluacion::query()
-                ->where('actividad_id', $actividad->id)
-                ->lockForUpdate()
-                ->first();
-
-            $porcentaje = $this->porcentajeTaller === '' ? 0.0 : (float) $this->porcentajeTaller;
-
-            if ($evaluacion) {
-                $excluirId = (int) $evaluacion->grupo_id === (int) $grupo->id
-                    ? $evaluacion->id
-                    : null;
-
-                $porcentajeValidado = $ponderaciones->validarPorcentaje(
-                    $grupo,
-                    $porcentaje,
-                    $excluirId
-                );
-
-                $evaluacion->update([
-                    'grupo_id' => $grupo->id,
-                    'nombre' => $tituloNuevo,
-                    'porcentaje' => $porcentajeValidado,
-                ]);
-            } else {
-                $porcentajeValidado = $ponderaciones->validarPorcentaje($grupo, $porcentaje);
-
-                Evaluacion::create([
-                    'grupo_id' => $grupo->id,
-                    'actividad_id' => $actividad->id,
-                    'nombre' => $tituloNuevo,
-                    'porcentaje' => $porcentajeValidado,
-                    'tipo' => mb_strtolower(trim($this->tipo), 'UTF-8'),
-                ]);
-            }
-        });
+        }
 
         $this->actividadEditandoId = null;
         $this->limpiarFormulario();
@@ -543,7 +491,7 @@ class GrupoActividades extends Component
             'tipo' => [
                 'required',
                 'string',
-                Rule::in([...self::TIPOS_PREDETERMINADOS, 'otro']),
+                Rule::in([...ActividadesService::TIPOS_PREDETERMINADOS, 'otro']),
             ],
 
             'tipoPersonalizado' => [
@@ -613,15 +561,362 @@ class GrupoActividades extends Component
         $this->actividadEditandoId = null;
     }
 
-    private function tipoFinal(): string
+    private function obtenerDocenteParaGrupo(Grupo $grupo): Docente
     {
-        $seleccion = mb_strtolower(trim($this->tipo), 'UTF-8');
+        $docente = Auth::user()?->docente ?? $grupo->docente;
 
-        if ($seleccion === 'otro') {
-            return mb_strtolower(trim($this->tipoPersonalizado), 'UTF-8');
+        if (! $docente instanceof Docente) {
+            abort(403, 'El usuario no tiene perfil de docente.');
         }
 
-        return $seleccion;
+        return $docente;
+    }
+
+    private function autorizarDocenteBorradores(): Docente
+    {
+        $docente = Auth::user()?->docente;
+
+        if (! $docente instanceof Docente) {
+            abort(403, 'El usuario no tiene perfil de docente.');
+        }
+
+        return $docente;
+    }
+
+    /**
+     * @param  array<string, string>  $mapaCampos
+     */
+    private function mapearValidacionServicio(ValidationException $e, array $mapaCampos): ValidationException
+    {
+        $mensajes = [];
+
+        foreach ($e->errors() as $campo => $errores) {
+            $destino = $mapaCampos[$campo] ?? $campo;
+            $mensajes[$destino] = $errores;
+        }
+
+        return ValidationException::withMessages($mensajes);
+    }
+
+    public static function tablaBorradoresIaDisponible(): bool
+    {
+        if (app()->runningUnitTests()) {
+            return Schema::hasTable('ia_borradores_talleres');
+        }
+
+        $connection = (string) config('database.default', 'pgsql');
+        $schema = (string) config("database.connections.{$connection}.search_path", 'public');
+        $clave = "schema_has_tables:{$connection}:{$schema}:ia_borradores_talleres";
+
+        if (self::$tablaBorradoresDisponibleCache[$clave] ?? false) {
+            return true;
+        }
+
+        if (Cache::get($clave) === true) {
+            self::$tablaBorradoresDisponibleCache[$clave] = true;
+
+            return true;
+        }
+
+        $existe = Schema::hasTable('ia_borradores_talleres');
+
+        if ($existe) {
+            Cache::put($clave, true, now()->addHours(12));
+            self::$tablaBorradoresDisponibleCache[$clave] = true;
+        }
+
+        return $existe;
+    }
+
+    public function prepararPublicacionBorradorIa(int $borradorId): void
+    {
+        if (! self::tablaBorradoresIaDisponible()) {
+            return;
+        }
+
+        $docente = $this->autorizarDocenteBorradores();
+        $borrador = IaBorradorTaller::delDocente($docente)
+            ->borradores()
+            ->findOrFail($borradorId);
+
+        $this->borradorPublicarId = (int) $borrador->id;
+        $this->borradorGrupoId = (int) $borrador->grupo_id;
+        $this->borradorTipo = (string) $borrador->tipo;
+        $this->borradorTipoPersonalizado = (string) ($borrador->tipo_personalizado ?? '');
+        $this->borradorEvaluacionId = $borrador->evaluacion_id !== null ? (int) $borrador->evaluacion_id : null;
+        $this->borradorTitulo = (string) $borrador->titulo;
+        $this->borradorDescripcion = (string) $borrador->descripcion;
+        $this->borradorContenidoDocumento = $borrador->contenidoParaDocumento();
+        $this->borradorTienePdf = $borrador->tienePdf();
+        $this->borradorFechaLimite = $borrador->fecha_limite?->format('Y-m-d') ?? today()->toDateString();
+        $this->borradorHoraLimite = $borrador->hora_limite
+            ? substr((string) $borrador->hora_limite, 0, 5)
+            : '23:59';
+        $this->borradorPorcentaje = $borrador->porcentaje !== null
+            ? rtrim(rtrim(number_format((float) $borrador->porcentaje, 2, '.', ''), '0'), '.')
+            : '0';
+        $this->borradorTipoEventoCalendario = in_array($borrador->tipo, [
+            CalendarioEvento::TIPO_TALLER,
+            CalendarioEvento::TIPO_PROYECTO,
+            CalendarioEvento::TIPO_ACTIVIDAD,
+        ], true) ? (string) $borrador->tipo : '';
+
+        $this->mostrarModalPublicarBorrador = true;
+        $this->resetValidation();
+    }
+
+    public function cancelarPublicacionBorradorIa(): void
+    {
+        $this->borradorPublicarId = null;
+        $this->mostrarModalPublicarBorrador = false;
+        $this->borradorGrupoId = null;
+        $this->borradorTipo = '';
+        $this->borradorTipoPersonalizado = '';
+        $this->borradorEvaluacionId = null;
+        $this->borradorTitulo = '';
+        $this->borradorDescripcion = '';
+        $this->borradorContenidoDocumento = '';
+        $this->borradorTienePdf = false;
+        $this->borradorFechaLimite = '';
+        $this->borradorHoraLimite = '';
+        $this->borradorPorcentaje = '0';
+        $this->borradorTipoEventoCalendario = '';
+        $this->resetErrorBag();
+    }
+
+    public function guardarCambiosBorradorIa(): void
+    {
+        if (! $this->borradorPublicarId || ! self::tablaBorradoresIaDisponible()) {
+            return;
+        }
+
+        $docente = $this->autorizarDocenteBorradores();
+        $borrador = IaBorradorTaller::delDocente($docente)
+            ->borradores()
+            ->findOrFail($this->borradorPublicarId);
+
+        $this->borradorTipoPersonalizado = trim($this->borradorTipoPersonalizado);
+
+        $reglas = [
+            'borradorTitulo' => ['required', 'string', 'max:255'],
+            'borradorDescripcion' => ['nullable', 'string', 'max:15000'],
+            'borradorContenidoDocumento' => ['required', 'string', 'max:30000'],
+            'borradorFechaLimite' => ['nullable', 'date'],
+            'borradorHoraLimite' => ['nullable', 'date_format:H:i'],
+            'borradorPorcentaje' => ['nullable', 'numeric', 'min:0', 'max:100'],
+        ];
+
+        if ($borrador->tipo === IaBorradorTaller::TIPO_OTRO) {
+            $reglas['borradorTipoPersonalizado'] = ['required', 'string', 'max:30'];
+        }
+
+        $datos = $this->validate($reglas);
+        $porcentajeRaw = trim($this->borradorPorcentaje);
+        $fechaLimiteRaw = trim((string) ($datos['borradorFechaLimite'] ?? ''));
+        $horaLimiteRaw = trim((string) ($datos['borradorHoraLimite'] ?? ''));
+
+        $ajustes = [
+            'titulo' => trim($datos['borradorTitulo']),
+            'descripcion' => trim((string) ($datos['borradorDescripcion'] ?? '')),
+            'contenido_documento' => trim($datos['borradorContenidoDocumento']),
+            'fecha_limite' => $fechaLimiteRaw === '' ? null : $fechaLimiteRaw,
+            'hora_limite' => $horaLimiteRaw === '' ? null : $horaLimiteRaw,
+            'porcentaje' => $porcentajeRaw === '' ? null : (float) $porcentajeRaw,
+        ];
+
+        if ($borrador->tipo === IaBorradorTaller::TIPO_OTRO) {
+            $ajustes['tipo_personalizado'] = $datos['borradorTipoPersonalizado'];
+        }
+
+        try {
+            $actualizado = app(ActividadesService::class)->actualizarBorradorIa(
+                docente: $docente,
+                borrador: $borrador,
+                datos: $ajustes,
+            );
+        } catch (ValidationException $e) {
+            throw $this->mapearValidacionServicio($e, [
+                'titulo' => 'borradorTitulo',
+                'descripcion' => 'borradorDescripcion',
+                'contenido_documento' => 'borradorContenidoDocumento',
+                'fecha_limite' => 'borradorFechaLimite',
+                'hora_limite' => 'borradorHoraLimite',
+                'porcentaje' => 'borradorPorcentaje',
+                'tipo_personalizado' => 'borradorTipoPersonalizado',
+                'borrador' => 'borradorPublicar',
+            ]);
+        }
+
+        $this->borradorTitulo = (string) $actualizado->titulo;
+        $this->borradorDescripcion = (string) $actualizado->descripcion;
+        $this->borradorContenidoDocumento = $actualizado->contenidoParaDocumento();
+        $this->borradorTienePdf = $actualizado->tienePdf();
+        $this->borradorTipoPersonalizado = (string) ($actualizado->tipo_personalizado ?? '');
+        $this->borradorFechaLimite = $actualizado->fecha_limite?->format('Y-m-d') ?? '';
+        $this->borradorHoraLimite = $actualizado->hora_limite
+            ? substr((string) $actualizado->hora_limite, 0, 5)
+            : '';
+        $this->borradorPorcentaje = $actualizado->porcentaje !== null
+            ? rtrim(rtrim(number_format((float) $actualizado->porcentaje, 2, '.', ''), '0'), '.')
+            : '0';
+
+        session()->flash(
+            'mensaje_borrador',
+            'Borrador guardado y documento PDF actualizado (sigue sin publicarse para estudiantes).'
+        );
+        session()->flash(
+            'mensaje',
+            'Borrador guardado y documento PDF actualizado correctamente.'
+        );
+    }
+
+    public function confirmarPublicacionBorradorIa(): void
+    {
+        if (! $this->borradorPublicarId || ! self::tablaBorradoresIaDisponible()) {
+            return;
+        }
+
+        $docente = $this->autorizarDocenteBorradores();
+        $borrador = IaBorradorTaller::delDocente($docente)->findOrFail($this->borradorPublicarId);
+
+        $this->borradorTipoPersonalizado = trim($this->borradorTipoPersonalizado);
+
+        $reglas = [
+            'borradorTitulo' => ['required', 'string', 'max:255'],
+            'borradorDescripcion' => ['nullable', 'string', 'max:15000'],
+            'borradorContenidoDocumento' => ['nullable', 'string', 'max:30000'],
+            'borradorFechaLimite' => ['required', 'date'],
+            'borradorHoraLimite' => ['required', 'date_format:H:i'],
+            'borradorPorcentaje' => ['nullable', 'numeric', 'min:0', 'max:100'],
+            'borradorTipoEventoCalendario' => [
+                'nullable',
+                'string',
+                Rule::in([
+                    '',
+                    CalendarioEvento::TIPO_TALLER,
+                    CalendarioEvento::TIPO_PROYECTO,
+                    CalendarioEvento::TIPO_ACTIVIDAD,
+                    CalendarioEvento::TIPO_EVENTO,
+                    CalendarioEvento::TIPO_IMPORTANTE,
+                ]),
+            ],
+        ];
+
+        if ($borrador->tipo === IaBorradorTaller::TIPO_OTRO) {
+            $reglas['borradorTipoPersonalizado'] = ['required', 'string', 'max:30'];
+        }
+
+        $datos = $this->validate($reglas);
+
+        $descripcionLimpia = trim((string) ($datos['borradorDescripcion'] ?? ''));
+        $contenidoLimpio = trim((string) ($datos['borradorContenidoDocumento'] ?? ''));
+
+        if ($descripcionLimpia === '' && $contenidoLimpio === '') {
+            throw ValidationException::withMessages([
+                'borradorContenidoDocumento' => 'Debes ingresar el contenido del documento PDF o una descripción breve.',
+            ]);
+        }
+
+        $porcentaje = $this->borradorPorcentaje === '' ? 0.0 : (float) $this->borradorPorcentaje;
+
+        $ajustes = [
+            'titulo' => trim($datos['borradorTitulo']),
+            'descripcion' => $descripcionLimpia,
+            'contenido_documento' => $contenidoLimpio,
+            'fecha_limite' => $datos['borradorFechaLimite'],
+            'hora_limite' => $datos['borradorHoraLimite'],
+            'porcentaje' => $porcentaje,
+            'tipo_evento_calendario' => (string) ($datos['borradorTipoEventoCalendario'] ?? ''),
+        ];
+
+        if ($borrador->tipo === IaBorradorTaller::TIPO_OTRO) {
+            $ajustes['tipo_personalizado'] = $datos['borradorTipoPersonalizado'];
+        }
+
+        try {
+            $resultado = app(ActividadesService::class)->publicarBorradorEnActividades(
+                docente: $docente,
+                borrador: $borrador,
+                ajustes: $ajustes,
+            );
+        } catch (ValidationException $e) {
+            throw $this->mapearValidacionServicio($e, [
+                'titulo' => 'borradorTitulo',
+                'descripcion' => 'borradorDescripcion',
+                'contenido_documento' => 'borradorContenidoDocumento',
+                'fecha_limite' => 'borradorFechaLimite',
+                'hora_limite' => 'borradorHoraLimite',
+                'porcentaje' => 'borradorPorcentaje',
+                'tipo_personalizado' => 'borradorTipoPersonalizado',
+                'evaluacion_id' => 'borradorPublicar',
+                'borrador' => 'borradorPublicar',
+            ]);
+        }
+
+        $this->cancelarPublicacionBorradorIa();
+
+        if (! ($resultado['ya_publicado'] ?? false)) {
+            $this->dispatch('calendario-notificaciones-actualizadas');
+        }
+
+        session()->flash(
+            'mensaje',
+            ($resultado['ya_publicado'] ?? false)
+                ? 'Este borrador ya había sido publicado en Actividades.'
+                : 'El borrador fue publicado correctamente en Actividades.'
+        );
+    }
+
+    public function publicarBorradorIa(int $borradorId): void
+    {
+        if (! self::tablaBorradoresIaDisponible()) {
+            return;
+        }
+
+        $docente = $this->autorizarDocenteBorradores();
+        $borrador = IaBorradorTaller::delDocente($docente)->findOrFail($borradorId);
+
+        $resultado = app(ActividadesService::class)->publicarBorradorEnActividades(
+            docente: $docente,
+            borrador: $borrador,
+        );
+
+        if ($this->borradorPublicarId === $borradorId) {
+            $this->cancelarPublicacionBorradorIa();
+        }
+
+        if (! ($resultado['ya_publicado'] ?? false)) {
+            $this->dispatch('calendario-notificaciones-actualizadas');
+        }
+
+        session()->flash(
+            'mensaje',
+            ($resultado['ya_publicado'] ?? false)
+                ? 'Este borrador ya había sido publicado en Actividades.'
+                : 'El borrador fue publicado correctamente en Actividades.'
+        );
+    }
+
+    public function descartarBorradorIa(int $borradorId): void
+    {
+        if (! self::tablaBorradoresIaDisponible()) {
+            return;
+        }
+
+        $docente = $this->autorizarDocenteBorradores();
+        $borrador = IaBorradorTaller::delDocente($docente)->findOrFail($borradorId);
+
+        app(ActividadesService::class)->descartarBorradorIa($docente, $borrador);
+
+        if ($this->borradorPublicarId === $borradorId) {
+            $this->cancelarPublicacionBorradorIa();
+        }
+
+        if (! ($resultado['ya_publicado'] ?? false)) {
+            $this->dispatch('calendario-notificaciones-actualizadas');
+        }
+
+        session()->flash('mensaje', 'El borrador del asistente fue descartado.');
     }
 
     private function esTipoTaller(): bool
@@ -931,6 +1226,32 @@ class GrupoActividades extends Component
             }
         }
 
+        $borradoresIa = collect();
+        $docenteActual = $grupos->first()?->docente ?? Auth::user()?->docente;
+
+        if ($docenteActual instanceof Docente && self::tablaBorradoresIaDisponible()) {
+            $borradoresIa = IaBorradorTaller::delDocente($docenteActual)
+                ->borradores()
+                ->with(['grupo.materia', 'guiaEstudio:id,titulo'])
+                ->when(
+                    $this->filtroGrupoId !== null,
+                    fn ($query) => $query->where('grupo_id', $this->filtroGrupoId)
+                )
+                ->latest('id')
+                ->get();
+        }
+
+        $disponibleBorrador = 0.0;
+        if ($this->mostrarModalPublicarBorrador && $this->borradorGrupoId !== null) {
+            $grupoBorrador = $grupos->firstWhere('id', $this->borradorGrupoId);
+            if ($grupoBorrador !== null) {
+                $disponibleBorrador = $ponderaciones->porcentajeDisponiblePara(
+                    $grupoBorrador,
+                    $this->borradorEvaluacionId
+                );
+            }
+        }
+
         return view(
             'components.docente.⚡grupo-actividades',
             [
@@ -942,6 +1263,8 @@ class GrupoActividades extends Component
                 'esTipoTaller' => $esTipoTaller,
                 'disponibleTaller' => $disponibleTaller,
                 'talleresConfigurados' => $talleresConfigurados,
+                'borradoresIa' => $borradoresIa,
+                'disponibleBorrador' => $disponibleBorrador,
             ]
         )->layout('layouts.docente');
     }

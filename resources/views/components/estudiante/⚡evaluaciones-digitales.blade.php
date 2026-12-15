@@ -429,6 +429,24 @@
                                                 {{ $pregunta['enunciado'] }}
                                             </p>
 
+                                            @if (! empty($pregunta['visual']['data_uri']))
+                                                <figure class="mt-3 rounded-xl border border-slate-200 bg-slate-50 p-3 text-center">
+                                                    <img
+                                                        src="{{ $pregunta['visual']['data_uri'] }}"
+                                                        alt="{{ $pregunta['visual']['titulo'] ?? 'Recurso visual' }}"
+                                                        class="mx-auto max-h-80 w-auto max-w-full rounded-lg bg-white"
+                                                    >
+                                                    @if (! empty($pregunta['visual']['titulo']) || ! empty($pregunta['visual']['descripcion']))
+                                                        <figcaption class="mt-2 text-xs text-slate-600">
+                                                            <span class="font-semibold text-slate-700">{{ $pregunta['visual']['titulo'] ?? '' }}</span>
+                                                            @if (! empty($pregunta['visual']['descripcion']))
+                                                                — {{ $pregunta['visual']['descripcion'] }}
+                                                            @endif
+                                                        </figcaption>
+                                                    @endif
+                                                </figure>
+                                            @endif
+
                                             @if ($intentoActual !== null && $intentoActual['editable'])
                                                 {{-- EDITABLE --}}
                                                 @if ($pregunta['tipo'] === 'oracion')

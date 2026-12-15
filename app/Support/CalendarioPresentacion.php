@@ -390,6 +390,7 @@ final class CalendarioPresentacion
             CalendarioNotificacion::ORIGEN_TALLER => 'Taller',
             CalendarioNotificacion::ORIGEN_EVALUACION_DIGITAL => 'Evaluación digital',
             CalendarioNotificacion::ORIGEN_EVALUACION => 'Evaluación',
+            CalendarioNotificacion::ORIGEN_EVENTO_CREADO => 'Nuevo evento',
             default => 'Evento',
         };
     }

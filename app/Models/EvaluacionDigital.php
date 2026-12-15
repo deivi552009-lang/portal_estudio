@@ -41,11 +41,13 @@ class EvaluacionDigital extends Model
         'archivo',
         'estado',
         'publicada_at',
+        'generada_por_ia',
     ];
 
     protected $casts = [
         'fecha' => 'date',
         'publicada_at' => 'datetime',
+        'generada_por_ia' => 'boolean',
     ];
 
     public function grupo(): BelongsTo

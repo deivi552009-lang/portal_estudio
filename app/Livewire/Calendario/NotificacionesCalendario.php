@@ -111,6 +111,53 @@ class NotificacionesCalendario extends Component
         ));
     }
 
+    public function abrirToastEnCalendario(int $notificacionId, CalendarioNotificacionService $service): void
+    {
+        $user = Auth::user();
+
+        if (! $user) {
+            return;
+        }
+
+        $this->resolverPanelRol($user);
+
+        $fechaEvento = null;
+
+        foreach ($this->toasts as $toast) {
+            if ((int) ($toast['id'] ?? 0) === $notificacionId) {
+                $fechaCandidata = (string) ($toast['fecha_evento'] ?? '');
+                if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $fechaCandidata) === 1) {
+                    $fechaEvento = $fechaCandidata;
+                }
+
+                break;
+            }
+        }
+
+        if (CalendarioNotificacionService::tablaDisponible()) {
+            $service->marcarToastsMostrados($user, [$notificacionId]);
+            $service->marcarLeida($user, $notificacionId);
+            $this->cargarResumen($service, $user);
+        } else {
+            $this->toasts = array_values(array_filter(
+                $this->toasts,
+                fn (array $toast): bool => (int) ($toast['id'] ?? 0) !== $notificacionId
+            ));
+        }
+
+        $urlBase = $this->resolverUrlCalendario();
+
+        if ($urlBase === '#') {
+            return;
+        }
+
+        $destino = $fechaEvento !== null
+            ? $urlBase.'?fecha='.urlencode($fechaEvento)
+            : $urlBase;
+
+        $this->redirect($destino);
+    }
+
     public function descartarTodosToasts(CalendarioNotificacionService $service): void
     {
         $user = Auth::user();
@@ -133,14 +180,12 @@ class NotificacionesCalendario extends Component
 
     public function render()
     {
-        $urlCalendario = '#';
+        $urlCalendario = $this->resolverUrlCalendario();
         $urlNotificaciones = '#';
 
         if ($this->panelRol === 'docente' && Route::has('docente.calendario')) {
-            $urlCalendario = route('docente.calendario');
             $urlNotificaciones = route('docente.calendario', ['tab' => 'notificaciones']);
         } elseif ($this->panelRol === 'estudiante' && Route::has('estudiante.calendario')) {
-            $urlCalendario = route('estudiante.calendario');
             $urlNotificaciones = route('estudiante.calendario', ['tab' => 'notificaciones']);
         }
 
@@ -148,6 +193,19 @@ class NotificacionesCalendario extends Component
             'urlCalendario' => $urlCalendario,
             'urlNotificaciones' => $urlNotificaciones,
         ]);
+    }
+
+    private function resolverUrlCalendario(): string
+    {
+        if ($this->panelRol === 'docente' && Route::has('docente.calendario')) {
+            return route('docente.calendario');
+        }
+
+        if ($this->panelRol === 'estudiante' && Route::has('estudiante.calendario')) {
+            return route('estudiante.calendario');
+        }
+
+        return '#';
     }
 
     private function cargarResumen(CalendarioNotificacionService $service, User $user): void

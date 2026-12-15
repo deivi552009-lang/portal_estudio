@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class GuiaEstudio extends Model
 {
@@ -77,6 +78,16 @@ class GuiaEstudio extends Model
             'guia_estudio_id',
             'estudiante_id'
         )->withTimestamps();
+    }
+
+    public function extracto(): HasOne
+    {
+        return $this->hasOne(GuiaEstudioExtracto::class, 'guia_estudio_id');
+    }
+
+    public function temario(): HasOne
+    {
+        return $this->hasOne(GuiaEstudioTemario::class, 'guia_estudio_id');
     }
 
     /**

@@ -6,6 +6,8 @@ use App\Models\EvaluacionDigital;
 use App\Models\EvaluacionDigitalIntento;
 use App\Models\EvaluacionDigitalMonitoreoLog;
 use App\Models\Grupo;
+use App\Services\EvaluacionesDigitalesService;
+use App\Services\Ia\VisualizacionPdfIaService;
 use App\Services\MonitoreoDigitalService;
 use App\Services\RespuestasDigitalesService;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
@@ -670,11 +672,9 @@ class EvaluacionesDigitales extends Component
                         )
                         ->with([
                             'preguntas' => fn ($query) => $query->select(
-                                'id',
-                                'evaluacion_digital_id',
-                                'orden',
-                                'enunciado',
-                                'tipo'
+                                EvaluacionesDigitalesService::columnaRecursoVisualDisponible()
+                                    ? ['id', 'evaluacion_digital_id', 'orden', 'enunciado', 'tipo', 'recurso_visual']
+                                    : ['id', 'evaluacion_digital_id', 'orden', 'enunciado', 'tipo']
                             ),
                             'preguntas.opciones' => fn ($query) => $query->select(
                                 'id',
@@ -972,11 +972,9 @@ class EvaluacionesDigitales extends Component
             ->whereIn('grupo_id', $grupoIds)
             ->with([
                 'preguntas' => fn ($query) => $query->select(
-                    'id',
-                    'evaluacion_digital_id',
-                    'orden',
-                    'enunciado',
-                    'tipo'
+                    EvaluacionesDigitalesService::columnaRecursoVisualDisponible()
+                        ? ['id', 'evaluacion_digital_id', 'orden', 'enunciado', 'tipo', 'recurso_visual']
+                        : ['id', 'evaluacion_digital_id', 'orden', 'enunciado', 'tipo']
                 ),
                 'preguntas.opciones' => fn ($query) => $query->select(
                     'id',
@@ -1195,6 +1193,12 @@ class EvaluacionesDigitales extends Component
     private function preguntasDelIntento(
         EvaluacionDigitalIntento $intento
     ): array {
+        $tieneColumnaVisual = EvaluacionesDigitalesService::columnaRecursoVisualDisponible();
+        $columnas = $tieneColumnaVisual
+            ? ['id', 'orden', 'enunciado', 'tipo', 'recurso_visual']
+            : ['id', 'orden', 'enunciado', 'tipo'];
+        $visualService = app(VisualizacionPdfIaService::class);
+
         return $intento->evaluacionDigital
             ->preguntas()
             ->with(['opciones' => fn ($query) => $query->select(
@@ -1203,20 +1207,27 @@ class EvaluacionesDigitales extends Component
                 'texto',
                 'orden'
             )])
-            ->get(['id', 'orden', 'enunciado', 'tipo'])
-            ->map(fn ($pregunta) => [
-                'id' => $pregunta->id,
-                'orden' => $pregunta->orden,
-                'enunciado' => $pregunta->enunciado,
-                'tipo' => $pregunta->tipo,
-                'opciones' => $pregunta->opciones
-                    ->map(fn ($opcion) => [
-                        'id' => $opcion->id,
-                        'texto' => $opcion->texto,
-                        'orden' => $opcion->orden,
-                    ])
-                    ->all(),
-            ])
+            ->get($columnas)
+            ->map(function ($pregunta) use ($tieneColumnaVisual, $visualService) {
+                $visual = $tieneColumnaVisual && is_array($pregunta->recurso_visual)
+                    ? $visualService->generar($pregunta->recurso_visual)
+                    : null;
+
+                return [
+                    'id' => $pregunta->id,
+                    'orden' => $pregunta->orden,
+                    'enunciado' => $pregunta->enunciado,
+                    'tipo' => $pregunta->tipo,
+                    'visual' => $visual,
+                    'opciones' => $pregunta->opciones
+                        ->map(fn ($opcion) => [
+                            'id' => $opcion->id,
+                            'texto' => $opcion->texto,
+                            'orden' => $opcion->orden,
+                        ])
+                        ->all(),
+                ];
+            })
             ->all();
     }
 
@@ -1352,18 +1363,26 @@ class EvaluacionesDigitales extends Component
             'cierre_iso' => $cierre?->toIso8601String(),
             'servidor_ahora_iso' => $ahora->toIso8601String(),
             'preguntas' => $evaluacion->preguntas
-                ->map(fn ($pregunta) => [
-                    'id' => $pregunta->id,
-                    'enunciado' => $pregunta->enunciado,
-                    'tipo' => $pregunta->tipo,
-                    'opciones' => $pregunta->opciones
-                        ->map(fn ($opcion) => [
-                            'id' => $opcion->id,
-                            'texto' => $opcion->texto,
-                        ])
-                        ->values()
-                        ->all(),
-                ])
+                ->map(function ($pregunta) {
+                    $visual = EvaluacionesDigitalesService::columnaRecursoVisualDisponible()
+                        && is_array($pregunta->recurso_visual)
+                        ? app(VisualizacionPdfIaService::class)->generar($pregunta->recurso_visual)
+                        : null;
+
+                    return [
+                        'id' => $pregunta->id,
+                        'enunciado' => $pregunta->enunciado,
+                        'tipo' => $pregunta->tipo,
+                        'visual' => $visual,
+                        'opciones' => $pregunta->opciones
+                            ->map(fn ($opcion) => [
+                                'id' => $opcion->id,
+                                'texto' => $opcion->texto,
+                            ])
+                            ->values()
+                            ->all(),
+                    ];
+                })
                 ->values()
                 ->all(),
         ];

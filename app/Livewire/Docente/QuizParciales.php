@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Docente;
 
+use App\Models\CalendarioEvento;
 use App\Models\Calificacion;
 use App\Models\Docente;
 use App\Models\Evaluacion;
@@ -9,6 +10,7 @@ use App\Models\EvaluacionDigital;
 use App\Models\EvaluacionDigitalPregunta;
 use App\Models\Grupo;
 use App\Services\EvaluacionesDigitalesService;
+use App\Services\Ia\VisualizacionPdfIaService;
 use App\Services\PonderacionService;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
@@ -93,6 +95,11 @@ class QuizParciales extends Component
 
     #[Locked]
     public ?int $borradorId = null;
+
+    #[Locked]
+    public bool $borradorGeneradaPorIa = false;
+
+    public string $tipoEventoCalendarioPublicacion = '';
 
     public ?string $ultimoGuardado = null;
 
@@ -779,6 +786,14 @@ class QuizParciales extends Component
                     return;
                 }
 
+                $this->borradorGeneradaPorIa = EvaluacionesDigitalesService::columnaGeneradaPorIaDisponible()
+                    && (bool) $borrador->generada_por_ia;
+                $this->tipoEventoCalendarioPublicacion = $this->borradorGeneradaPorIa
+                    ? (in_array($borrador->tipo, [CalendarioEvento::TIPO_QUIZ, CalendarioEvento::TIPO_PARCIAL], true)
+                        ? (string) $borrador->tipo
+                        : '')
+                    : '';
+
                 $this->resumenPublicacion = $this->resumenPublicacionDesde(
                     $borrador
                 );
@@ -800,6 +815,12 @@ class QuizParciales extends Component
 
             return;
         }
+
+        $this->tipoEventoCalendarioPublicacion = $this->borradorGeneradaPorIa
+            ? (in_array($this->tipo, [CalendarioEvento::TIPO_QUIZ, CalendarioEvento::TIPO_PARCIAL], true)
+                ? (string) $this->tipo
+                : '')
+            : '';
 
         $this->resumenPublicacion = $this->resumenPublicacionDesdeFormulario();
         $this->mostrarConfirmacionPublicacion = true;
@@ -1023,9 +1044,16 @@ class QuizParciales extends Component
                 return;
             }
 
+            $eraGeneradaPorIa = EvaluacionesDigitalesService::columnaGeneradaPorIaDisponible()
+                && (bool) $borrador->generada_por_ia;
+            $tipoEventoCalendario = $eraGeneradaPorIa
+                ? $this->tipoEventoCalendarioPublicacion
+                : null;
+
             $publicada = $this->servicio()->publicar(
                 $borrador,
-                $this->solicitudPublicacionHuella
+                $this->solicitudPublicacionHuella,
+                $tipoEventoCalendario
             );
 
             if (
@@ -1065,6 +1093,10 @@ class QuizParciales extends Component
 
             $this->vistaPreviaPublicada = $this->vistaPreviaDesde($publicada);
             $this->limpiarFormularioTrasPublicacion();
+
+            if ($eraGeneradaPorIa) {
+                $this->dispatch('calendario-notificaciones-actualizadas');
+            }
         } catch (ValidationException $e) {
             foreach ($e->errors() as $campo => $mensajes) {
                 $this->addError($campo, $mensajes[0]);
@@ -1188,6 +1220,8 @@ class QuizParciales extends Component
             'estadoGuardado' => $this->estadoGuardado,
             'estadoGuardadoHash' => $this->estadoGuardadoHash,
             'firmaPreguntas' => $this->firmaPreguntas,
+            'borradorGeneradaPorIa' => $this->borradorGeneradaPorIa,
+            'tipoEventoCalendarioPublicacion' => $this->tipoEventoCalendarioPublicacion,
         ];
     }
 
@@ -1309,19 +1343,24 @@ class QuizParciales extends Component
     private function vistaPreviaDesde(EvaluacionDigital $digital): array
     {
         $digital->loadMissing(['grupo.materia', 'preguntas.opciones']);
+        $visualService = app(VisualizacionPdfIaService::class);
 
         $preguntas = $digital->preguntas
             ->sortBy('orden')
             ->values()
-            ->map(function (EvaluacionDigitalPregunta $pregunta) {
+            ->map(function (EvaluacionDigitalPregunta $pregunta) use ($visualService) {
                 $opciones = $pregunta->opciones->sortBy('orden')->values();
                 $indiceCorrecto = $opciones->search(
                     fn ($opcion) => (bool) $opcion->es_correcta
                 );
+                $visual = is_array($pregunta->recurso_visual)
+                    ? $visualService->generar($pregunta->recurso_visual)
+                    : null;
 
                 return [
                     'enunciado' => $pregunta->enunciado,
                     'tipo' => $pregunta->tipo,
+                    'visual' => $visual,
                     'opciones' => $opciones
                         ->map(fn ($opcion) => [
                             'texto' => $opcion->texto,
@@ -1335,6 +1374,7 @@ class QuizParciales extends Component
             ->all();
 
         return [
+            'id' => $digital->id,
             'titulo' => $digital->titulo,
             'materia' => $digital->grupo?->materia?->nombre ?? 'Sin materia',
             'semestre' => $digital->grupo?->semestre,
@@ -1643,6 +1683,8 @@ class QuizParciales extends Component
         }
 
         $this->borradorId = null;
+        $this->borradorGeneradaPorIa = false;
+        $this->tipoEventoCalendarioPublicacion = '';
         $this->configuracionPersistida = null;
         $this->preguntaEliminarIndice = null;
         $this->reiniciarFormularioEvaluacion();
@@ -1667,6 +1709,8 @@ class QuizParciales extends Component
     private function limpiarFormularioTrasPublicacion(): void
     {
         $this->borradorId = null;
+        $this->borradorGeneradaPorIa = false;
+        $this->tipoEventoCalendarioPublicacion = '';
         $this->configuracionPersistida = null;
         $this->preguntaEliminarIndice = null;
         $this->reiniciarFormularioEvaluacion();
@@ -1732,6 +1776,9 @@ class QuizParciales extends Component
                 return [
                     'enunciado' => $pregunta->enunciado,
                     'tipo' => $pregunta->tipo,
+                    'recurso_visual' => is_array($pregunta->recurso_visual)
+                        ? $pregunta->recurso_visual
+                        : null,
                     'opciones' => $opciones
                         ->map(fn ($opcion) => [
                             'texto' => $opcion->texto,
@@ -1772,6 +1819,13 @@ class QuizParciales extends Component
         }
 
         $this->borradorId = $borrador->id;
+        $this->borradorGeneradaPorIa = EvaluacionesDigitalesService::columnaGeneradaPorIaDisponible()
+            && (bool) $borrador->generada_por_ia;
+        $this->tipoEventoCalendarioPublicacion = $this->borradorGeneradaPorIa
+            ? (in_array($borrador->tipo, [CalendarioEvento::TIPO_QUIZ, CalendarioEvento::TIPO_PARCIAL], true)
+                ? (string) $borrador->tipo
+                : '')
+            : '';
         $this->archivoExistente = $borrador->archivo;
         $this->grupoSeleccionadoId = $borrador->grupo_id;
         $this->evaluacionSeleccionadaId = $borrador->evaluacion_id;
@@ -1876,7 +1930,7 @@ class QuizParciales extends Component
                     : '';
             }
 
-            $contenido[] = [
+            $itemCanonico = [
                 'enunciado' => is_string($pregunta['enunciado'] ?? null)
                     ? trim($pregunta['enunciado'])
                     : '',
@@ -1888,6 +1942,12 @@ class QuizParciales extends Component
                     ? $pregunta['indice_correcto']
                     : null,
             ];
+
+            if (is_array($pregunta['recurso_visual'] ?? null) && $pregunta['recurso_visual'] !== []) {
+                $itemCanonico['recurso_visual'] = $pregunta['recurso_visual'];
+            }
+
+            $contenido[] = $itemCanonico;
         }
 
         return $contenido;
@@ -1953,12 +2013,18 @@ class QuizParciales extends Component
                 ];
             }
 
-            $publicas[] = [
+            $itemPublico = [
                 'enunciado' => $pregunta['enunciado'],
                 'tipo' => $pregunta['tipo'],
                 'opciones' => $opciones,
                 'indice_correcto' => $pregunta['correcta'],
             ];
+
+            if (is_array($pregunta['recurso_visual'] ?? null) && $pregunta['recurso_visual'] !== []) {
+                $itemPublico['recurso_visual'] = $pregunta['recurso_visual'];
+            }
+
+            $publicas[] = $itemPublico;
         }
 
         return $publicas;
@@ -1982,11 +2048,17 @@ class QuizParciales extends Component
                 ];
             }
 
-            $payload[] = [
+            $itemPayload = [
                 'enunciado' => $pregunta['enunciado'],
                 'tipo' => $pregunta['tipo'],
                 'opciones' => $opciones,
             ];
+
+            if (is_array($pregunta['recurso_visual'] ?? null) && $pregunta['recurso_visual'] !== []) {
+                $itemPayload['recurso_visual'] = $pregunta['recurso_visual'];
+            }
+
+            $payload[] = $itemPayload;
         }
 
         return $payload;
@@ -2053,7 +2125,7 @@ class QuizParciales extends Component
             ];
         }
 
-        return [
+        $agregada = [
             'enunciado' => is_string($this->preguntaActual['enunciado'] ?? null)
                 ? trim($this->preguntaActual['enunciado'])
                 : '',
@@ -2063,6 +2135,12 @@ class QuizParciales extends Component
             'opciones' => $opciones,
             'indice_correcto' => $indiceCorrecto,
         ];
+
+        if (is_array($this->preguntaActual['recurso_visual'] ?? null) && $this->preguntaActual['recurso_visual'] !== []) {
+            $agregada['recurso_visual'] = $this->preguntaActual['recurso_visual'];
+        }
+
+        return $agregada;
     }
 
     private function indiceCorrectoValido(): ?int
@@ -2485,6 +2563,10 @@ class QuizParciales extends Component
             'indice_correcto' => $indiceCorrecto,
         ];
 
+        if (is_array($this->preguntaActual['recurso_visual'] ?? null) && $this->preguntaActual['recurso_visual'] !== []) {
+            $nuevaPregunta['recurso_visual'] = $this->preguntaActual['recurso_visual'];
+        }
+
         $propuestas = $this->preguntas;
 
         if (
@@ -2602,6 +2684,10 @@ class QuizParciales extends Component
             'tipo' => $tipo,
             'opciones' => $opciones,
         ];
+
+        if (is_array($pregunta['recurso_visual'] ?? null) && $pregunta['recurso_visual'] !== []) {
+            $this->preguntaActual['recurso_visual'] = $pregunta['recurso_visual'];
+        }
         $this->cantidadOpciones = $tipo === EvaluacionDigitalPregunta::TIPO_MULTIPLE
             ? max(2, min(6, count($opciones)))
             : 2;
@@ -2986,6 +3072,33 @@ class QuizParciales extends Component
             )
             : 0.0;
 
+        $visualService = app(VisualizacionPdfIaService::class);
+        $visualesPreguntas = [];
+
+        foreach ($this->preguntas as $idx => $preguntaItem) {
+            if (is_array($preguntaItem['recurso_visual'] ?? null) && $preguntaItem['recurso_visual'] !== []) {
+                $visualRenderizado = $visualService->generar($preguntaItem['recurso_visual']);
+
+                if ($visualRenderizado !== null) {
+                    $visualesPreguntas[$idx] = $visualRenderizado;
+                }
+            }
+        }
+
+        $visualesPublicacion = [];
+
+        if ($publicacionSeleccionada !== null) {
+            foreach ($publicacionSeleccionada->preguntas as $preguntaPub) {
+                if (is_array($preguntaPub->recurso_visual) && $preguntaPub->recurso_visual !== []) {
+                    $visualRenderizado = $visualService->generar($preguntaPub->recurso_visual);
+
+                    if ($visualRenderizado !== null) {
+                        $visualesPublicacion[$preguntaPub->id] = $visualRenderizado;
+                    }
+                }
+            }
+        }
+
         return view('components.docente.⚡quiz-parciales', [
             'grupos' => $grupos,
             'grupoSeleccionado' => $grupoSeleccionado,
@@ -2994,6 +3107,8 @@ class QuizParciales extends Component
             'borradores' => $borradores,
             'publicaciones' => $publicaciones,
             'publicacionSeleccionada' => $publicacionSeleccionada,
+            'visualesPreguntas' => $visualesPreguntas,
+            'visualesPublicacion' => $visualesPublicacion,
             'cambiosSinGuardar' => $this->tieneCambiosSinGuardar(),
         ])->layout('layouts.docente');
     }

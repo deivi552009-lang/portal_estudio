@@ -32,5 +32,52 @@
         <env name="PULSE_ENABLED" value="false"/>
         <env name="TELESCOPE_ENABLED" value="false"/>
         <env name="NIGHTWATCH_ENABLED" value="false"/>
+        <env name="IA_HABILITADO" value="false"/>
+        <env name="IA_PROVEEDOR_PRINCIPAL" value="deepseek"/>
+        <env name="IA_FALLBACK_CADENA" value=""/>
+        <env name="IA_MAX_INTENTOS_TOTALES" value="4"/>
+        <env name="DEEPSEEK_API_KEY" value=""/>
+        <env name="DEEPSEEK_MODELO" value="deepseek-chat"/>
+        <env name="DEEPSEEK_MODELOS_FALLBACK" value=""/>
+        <env name="OPENROUTER_API_KEY" value=""/>
+        <env name="OPENROUTER_MODELO" value="deepseek/deepseek-chat"/>
+        <env name="OPENROUTER_MODELOS_FALLBACK" value=""/>
+        <env name="OPENROUTER_FALLBACK_NATIVO" value="false"/>
+        <env name="IA_MODELO_CHAT_SIMPLE" value=""/>
+        <env name="IA_MODELO_CONSULTA_HERRAMIENTAS" value=""/>
+        <env name="IA_MODELO_GENERACION_CONTENIDO" value=""/>
+        <env name="IA_MODELO_CALIFICACION_ASISTIDA" value=""/>
+        <env name="IA_RUTA_CHAT_SIMPLE_PROVEEDOR" value=""/>
+        <env name="IA_RUTA_CHAT_SIMPLE_MODELO" value=""/>
+        <env name="IA_RUTA_CHAT_SIMPLE_MODELOS_FALLBACK" value=""/>
+        <env name="IA_RUTA_CONSULTA_HERRAMIENTAS_PROVEEDOR" value=""/>
+        <env name="IA_RUTA_CONSULTA_HERRAMIENTAS_MODELO" value=""/>
+        <env name="IA_RUTA_CONSULTA_HERRAMIENTAS_MODELOS_FALLBACK" value=""/>
+        <env name="IA_RUTA_GENERACION_CONTENIDO_PROVEEDOR" value=""/>
+        <env name="IA_RUTA_GENERACION_CONTENIDO_MODELO" value=""/>
+        <env name="IA_RUTA_GENERACION_CONTENIDO_MODELOS_FALLBACK" value=""/>
+        <env name="IA_RUTA_CALIFICACION_ASISTIDA_PROVEEDOR" value=""/>
+        <env name="IA_RUTA_CALIFICACION_ASISTIDA_MODELO" value=""/>
+        <env name="IA_RUTA_CALIFICACION_ASISTIDA_MODELOS_FALLBACK" value=""/>
+        <env name="IA_PRESUPUESTO_TEMPORAL_HABILITADO" value="true"/>
+        <env name="IA_PRESUPUESTO_TEMPORAL_USD" value="5.0"/>
+        <env name="IA_PRESUPUESTO_TEMPORAL_PERIODO" value="mensual"/>
+        <env name="IA_PRESUPUESTO_TEMPORAL_ACCION" value="bloquear"/>
+        <env name="IA_RATE_LIMIT_HABILITADO" value="true"/>
+        <env name="IA_RATE_LIMIT_POR_MINUTO" value="60"/>
+        <env name="IA_RATE_LIMIT_POR_HORA" value="300"/>
+        <env name="IA_LIMITES_DOCENTE_HABILITADO" value="false"/>
+        <env name="IA_LIMITES_DOCENTE_PERIODO" value="mensual"/>
+        <env name="IA_LIMITES_DOCENTE_ACCION" value="bloquear"/>
+        <env name="IA_LIMITE_DOCENTE_PETICIONES_PERIODO" value=""/>
+        <env name="IA_LIMITE_DOCENTE_COSTO_USD_PERIODO" value=""/>
+        <env name="IA_LIMITE_DOCENTE_OP_CHAT_SIMPLE" value=""/>
+        <env name="IA_LIMITE_DOCENTE_OP_CONSULTA_HERRAMIENTAS" value=""/>
+        <env name="IA_LIMITE_DOCENTE_OP_GENERACION_CONTENIDO" value=""/>
+        <env name="IA_LIMITE_DOCENTE_OP_CALIFICACION_ASISTIDA" value=""/>
+        <env name="IA_GUIA_UMBRAL_CHARS_PAGINA_PDF" value="40"/>
+        <env name="IA_GUIA_MIN_CHARS_TOTALES_PDF" value="40"/>
+        <env name="IA_GUIA_MAX_CARACTERES_CONTEXTO" value="8000"/>
+        <env name="IA_ACCION_EXPIRACION_MINUTOS" value="30"/>
     </php>
 </phpunit>

@@ -21,10 +21,12 @@ class EvaluacionDigitalPregunta extends Model
         'orden',
         'enunciado',
         'tipo',
+        'recurso_visual',
     ];
 
     protected $casts = [
         'orden' => 'integer',
+        'recurso_visual' => 'array',
     ];
 
     public function evaluacionDigital(): BelongsTo

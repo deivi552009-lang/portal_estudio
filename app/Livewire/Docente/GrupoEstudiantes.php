@@ -5,6 +5,7 @@ namespace App\Livewire\Docente;
 use App\Models\Calificacion;
 use App\Models\EvaluacionDigital;
 use App\Models\Grupo;
+use App\Models\IaBorradorTaller;
 use App\Models\Materia;
 use App\Models\PeriodoAcademico;
 use App\Services\GrupoEstudiantesService;
@@ -442,6 +443,24 @@ class GrupoEstudiantes extends Component
             ->values()
             ->all();
 
+        $archivosBorradoresIa = [];
+        if (
+            Schema::hasTable('ia_borradores_talleres')
+            && Schema::hasColumn('ia_borradores_talleres', 'archivo_pdf')
+        ) {
+            $archivosBorradoresIa = IaBorradorTaller::query()
+                ->where('grupo_id', $grupo->id)
+                ->whereNotNull('archivo_pdf')
+                ->pluck('archivo_pdf')
+                ->filter(fn ($archivo) => is_string($archivo)
+                    && str_starts_with($archivo, 'ia_borradores_talleres/')
+                    && ! str_contains($archivo, '..')
+                    && ! str_contains($archivo, '\\'))
+                ->unique()
+                ->values()
+                ->all();
+        }
+
         DB::transaction(function () use ($grupo): void {
 
             /*
@@ -480,6 +499,10 @@ class GrupoEstudiantes extends Component
 
         if ($archivos) {
             Storage::disk('public')->delete($archivos);
+        }
+
+        if ($archivosBorradoresIa !== []) {
+            Storage::disk('local')->delete($archivosBorradoresIa);
         }
 
         if ($this->grupoSeleccionadoId === $grupo->id) {

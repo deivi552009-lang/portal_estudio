@@ -33,7 +33,7 @@
     @if (count($notificaciones) > 0)
         <div
             aria-live="polite"
-            style="position: fixed; bottom: 1.25rem; right: 1.25rem; z-index: 60;"
+            style="position: fixed; bottom: 5.5rem; right: 1.25rem; z-index: 60;"
             class="flex w-full max-w-sm flex-col gap-2.5"
         >
             @foreach ($notificaciones as $notificacion)

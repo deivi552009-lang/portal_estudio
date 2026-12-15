@@ -209,7 +209,10 @@ class Calendario extends Component
 
     public function updatedFormTipo(string $valor): void
     {
-        if ($valor === CalendarioEvento::TIPO_IMPORTANTE) {
+        if (in_array($valor, [
+            CalendarioEvento::TIPO_IMPORTANTE,
+            CalendarioEvento::TIPO_PARCIAL,
+        ], true)) {
             $this->formEsImportante = true;
         }
     }
@@ -546,16 +549,23 @@ class Calendario extends Component
 
         if ($itemActual !== null && $this->tabActiva === 'calendario') {
             $itemActual['es_importante'] = (bool) $evento->es_importante;
+            $tipoItem = (string) ($itemActual['tipo'] ?? '');
             $esDestacadoRose = $itemActual['es_importante']
-                || ($itemActual['tipo'] ?? '') === CalendarioEvento::TIPO_IMPORTANTE;
-            $itemActual['color'] = $esDestacadoRose
-                ? 'rose'
-                : (in_array($itemActual['tipo'] ?? '', [
+                || in_array($tipoItem, [
+                    CalendarioEvento::TIPO_IMPORTANTE,
+                    CalendarioEvento::TIPO_PARCIAL,
+                ], true);
+            $itemActual['color'] = match (true) {
+                $esDestacadoRose => 'rose',
+                $tipoItem === CalendarioEvento::TIPO_QUIZ => 'violet',
+                in_array($tipoItem, [
                     CalendarioEvento::TIPO_INSTITUCIONAL,
                     CalendarioEvento::TIPO_REUNION,
                     CalendarioEvento::TIPO_TUTORIA,
-                ], true) ? 'amber' : 'blue');
-            $itemActual['etiqueta'] = $esDestacadoRose && in_array($itemActual['tipo'] ?? '', [
+                ], true) => 'amber',
+                default => 'blue',
+            };
+            $itemActual['etiqueta'] = $esDestacadoRose && in_array($tipoItem, [
                 CalendarioEvento::TIPO_EVENTO,
                 CalendarioEvento::TIPO_IMPORTANTE,
             ], true)

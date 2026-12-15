@@ -18,13 +18,32 @@ class CalendarioEvento extends Model
 
     public const TIPO_TUTORIA = 'tutoria';
 
+    public const TIPO_TALLER = 'taller';
+
+    public const TIPO_PROYECTO = 'proyecto';
+
+    public const TIPO_ACTIVIDAD = 'actividad';
+
+    public const TIPO_QUIZ = 'quiz';
+
+    public const TIPO_PARCIAL = 'parcial';
+
     public const TIPOS = [
         self::TIPO_EVENTO,
         self::TIPO_IMPORTANTE,
         self::TIPO_INSTITUCIONAL,
         self::TIPO_REUNION,
         self::TIPO_TUTORIA,
+        self::TIPO_TALLER,
+        self::TIPO_PROYECTO,
+        self::TIPO_ACTIVIDAD,
+        self::TIPO_QUIZ,
+        self::TIPO_PARCIAL,
     ];
+
+    public const ORIGEN_ACTIVIDAD_IA = 'actividad_ia';
+
+    public const ORIGEN_EVALUACION_DIGITAL_IA = 'evaluacion_digital_ia';
 
     public const ALCANCE_GRUPOS = 'grupos';
 
@@ -53,6 +72,8 @@ class CalendarioEvento extends Model
         'es_importante',
         'notificar_el_dia',
         'aviso_enviado_at',
+        'origen_tipo',
+        'origen_id',
     ];
 
     protected $casts = [
@@ -84,6 +105,11 @@ class CalendarioEvento extends Model
             self::TIPO_INSTITUCIONAL => 'Institucional',
             self::TIPO_REUNION => 'Reunión',
             self::TIPO_TUTORIA => 'Tutoría',
+            self::TIPO_TALLER => 'Taller',
+            self::TIPO_PROYECTO => 'Proyecto',
+            self::TIPO_ACTIVIDAD => 'Actividad',
+            self::TIPO_QUIZ => 'Quiz',
+            self::TIPO_PARCIAL => 'Parcial',
             default => 'Evento',
         };
     }

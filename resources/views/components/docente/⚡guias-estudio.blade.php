@@ -285,320 +285,812 @@
                         </div>
                     </div>
 
-                    {{-- Lista Mis Guías de Estudio --}}
+                    {{-- Lista Mis Guías de Estudio / Vista de Temario de Guía --}}
                     <div class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-                        <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
-                            <h2 class="text-base font-bold text-slate-900">
-                                Mis Guías de Estudio
-                            </h2>
+                        @if ($guiaTemario !== null)
+                            @php
+                                $enlacesTemario = $guiaTemario->enlacesLista();
+                                $unidadesLista = is_array($temarioActual?->unidades) ? array_values($temarioActual->unidades) : [];
+                                $unidadesCount = (int) ($temarioActual?->unidades_count ?? count($unidadesLista));
+                                $temasCount = (int) ($temarioActual?->temas_count ?? 0);
+                                $horasEstimadas = $temarioActual?->horas_estimadas;
+                                $rutaRelativaTemario = "/docente/guias-estudio/{$guiaTemario->id}/temario";
+                                $promptGenerarTemario = "Genera y guarda el temario de la guía de estudio ({$guiaTemario->titulo})";
+                                $promptRegenerarTemario = "Regenera el temario de la guía de estudio ({$guiaTemario->titulo}): ";
+                                $promptCrearTaller = "Crea un borrador de taller basado en la guía de estudio ({$guiaTemario->titulo})";
+                                $promptCrearQuiz = "Crea un borrador de parcial o quiz basado en la guía de estudio ({$guiaTemario->titulo})";
+                            @endphp
 
-                            <div class="flex items-center gap-2">
-                                <span class="text-xs font-medium text-slate-500">Ordenar por:</span>
-                                <select
-                                    wire:model.live="ordenFecha"
-                                    aria-label="Ordenar por"
-                                    class="rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 focus:border-blue-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-100"
-                                >
-                                    <option value="mas_reciente">Más recientes</option>
-                                    <option value="esta_semana">Esta semana</option>
-                                    <option value="este_mes">Este mes</option>
-                                    <option value="todos">Todos</option>
-                                </select>
-                            </div>
-                        </div>
+                            {{-- Cabecera de la guía seleccionada --}}
+                            <div class="rounded-2xl border border-slate-200 bg-slate-50/70 p-4">
+                                <div class="flex flex-wrap items-center justify-between gap-2">
+                                    <button
+                                        type="button"
+                                        wire:click="cerrarVistaGuiaTemario"
+                                        class="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-100"
+                                    >
+                                        <span>← Volver a guías</span>
+                                    </button>
 
-                        @if ($grupos->isEmpty())
-                            <div class="py-12 text-center">
-                                <p class="text-sm font-semibold text-slate-700">No tienes materias asignadas</p>
-                                <p class="mt-1 text-xs text-slate-400">
-                                    Crea un grupo primero para comenzar a subir guías de estudio.
-                                </p>
-                            </div>
-                        @elseif ($guias->isEmpty())
-                            <div class="py-12 text-center">
-                                <div class="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-100 text-slate-400">
-                                    <svg class="h-6 w-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
-                                    </svg>
+                                    <span class="inline-flex items-center rounded-full border border-blue-200 bg-blue-50 px-2.5 py-0.5 text-[11px] font-semibold text-blue-700">
+                                        Temario de la guía
+                                    </span>
                                 </div>
-                                <p class="mt-3 text-sm font-semibold text-slate-700">No hay guías para este filtro</p>
-                                <p class="mt-1 text-xs text-slate-400">
-                                    Sube una nueva guía de estudio o cambia el filtro seleccionado.
+
+                                <div class="mt-3 flex flex-wrap items-center gap-2.5">
+                                    <h2 class="text-lg font-bold text-slate-900">
+                                        {{ $guiaTemario->titulo }}
+                                    </h2>
+
+                                    @if ($guiaTemario->estaPublicada())
+                                        <span class="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-700">
+                                            <span class="h-1.5 w-1.5 rounded-full bg-emerald-500"></span>
+                                            Publicada
+                                        </span>
+                                    @elseif ($guiaTemario->estaProgramada())
+                                        <span class="inline-flex items-center gap-1.5 rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-0.5 text-xs font-semibold text-indigo-700">
+                                            <span class="h-1.5 w-1.5 rounded-full bg-indigo-500"></span>
+                                            Programada
+                                        </span>
+                                    @elseif ($guiaTemario->esBorrador())
+                                        <span class="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-xs font-semibold text-amber-700">
+                                            <span class="h-1.5 w-1.5 rounded-full bg-amber-500"></span>
+                                            Borrador
+                                        </span>
+                                    @else
+                                        <span class="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-600">
+                                            <span class="h-1.5 w-1.5 rounded-full bg-slate-400"></span>
+                                            Archivada
+                                        </span>
+                                    @endif
+                                </div>
+
+                                <p class="mt-1 text-xs text-slate-600">
+                                    @if ($guiaTemario->descripcion)
+                                        <span>{{ $guiaTemario->descripcion }}</span>
+                                        <span class="mx-1 text-slate-400">·</span>
+                                    @endif
+                                    @if ($guiaTemario->grupo?->materia)
+                                        <span class="font-medium text-slate-700">
+                                            {{ $guiaTemario->grupo->materia->nombre }}, Semestre {{ $guiaTemario->grupo->semestre }}, {{ $guiaTemario->grupo->anio }}, {{ $guiaTemario->grupo->dia_clase ?: 'Sin día' }}
+                                        </span>
+                                    @endif
                                 </p>
+
+                                <div class="mt-3 flex flex-wrap items-center gap-2">
+                                    @if ($guiaTemario->tieneArchivo())
+                                        <a
+                                            href="{{ route('docente.guias-estudio.ver', $guiaTemario) }}"
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            class="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 transition hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700"
+                                        >
+                                            <svg class="h-3.5 w-3.5 text-red-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                                            </svg>
+                                            <span>{{ $guiaTemario->archivo_nombre ?: 'Documento adjunto' }}</span>
+                                        </a>
+                                    @endif
+
+                                    @foreach ($enlacesTemario as $enlaceUrl)
+                                        <a
+                                            href="{{ $enlaceUrl }}"
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            title="{{ $enlaceUrl }}"
+                                            class="inline-flex items-center gap-1 rounded-full border border-sky-200 bg-sky-50 px-2.5 py-1 text-xs font-medium text-sky-700 transition hover:bg-sky-100"
+                                        >
+                                            <svg class="h-3.5 w-3.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1" />
+                                            </svg>
+                                            <span>{{ \Illuminate\Support\Str::limit($enlaceUrl, 28, '...') }}</span>
+                                        </a>
+                                    @endforeach
+
+                                    <span class="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-600">
+                                        <svg class="h-3.5 w-3.5 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M7 7h.01M7 3h5a2 2 0 011.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A2 2 0 013 12V7a4 4 0 014-4z" />
+                                        </svg>
+                                        <span>{{ $guiaTemario->tema }}</span>
+                                    </span>
+                                </div>
                             </div>
-                        @else
-                            <div class="mt-4 space-y-3">
-                                @foreach ($guias as $guia)
-                                    @php
-                                        $ext = strtolower((string) $guia->archivo_extension);
-                                        $esPdf = $guia->esArchivo() && $ext === 'pdf';
-                                        $esWord = $guia->esArchivo() && in_array($ext, ['doc', 'docx'], true);
-                                        $diasRestantes = $guia->diasRestantesParaEliminacion();
-                                        $enlacesGuia = $guia->enlacesLista();
-                                    @endphp
+
+                            @error('temario')
+                                <div class="mt-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-medium text-red-700">
+                                    {{ $message }}
+                                </div>
+                            @enderror
+
+                            {{-- Encabezado Ruta del Temario fuera del grid para alinear ambas columnas --}}
+                            <div class="mt-5 mb-3 flex flex-wrap items-center justify-between gap-2">
+                                <div class="flex flex-wrap items-baseline gap-2">
+                                    <h3 class="text-base font-bold text-slate-900">Ruta del Temario</h3>
+                                    @if ($temarioActual !== null)
+                                        <span class="text-xs font-medium text-slate-500">
+                                            · {{ $unidadesCount }} {{ $unidadesCount === 1 ? 'Unidad' : 'Unidades' }} · {{ $temasCount }} {{ $temasCount === 1 ? 'Tema' : 'Temas' }}
+                                        </span>
+                                    @endif
+                                </div>
+                            </div>
+
+                            {{-- Grid 2 columnas: Ruta del Temario + Resumen del Temario --}}
+                            <div class="grid grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_280px]">
+
+                                {{-- Columna izquierda: Ruta del Temario --}}
+                                <div>
+                                    @if (! $tablaTemariosDisponible)
+                                        <div class="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-800">
+                                            La tabla de temarios aún requiere aplicar la migración pendiente en la base de datos.
+                                        </div>
+                                    @elseif ($editandoTemario)
+                                        <div class="space-y-4 rounded-2xl border border-blue-200 bg-blue-50/30 p-4">
+                                            <div>
+                                                <label class="block text-xs font-semibold text-slate-700">
+                                                    Resumen del temario (opcional)
+                                                    <textarea
+                                                        wire:model="formTemarioResumen"
+                                                        rows="2"
+                                                        maxlength="500"
+                                                        placeholder="Descripción breve de los objetivos o alcance del temario..."
+                                                        class="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-800 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
+                                                    ></textarea>
+                                                </label>
+                                            </div>
+
+                                            <div class="space-y-3">
+                                                @foreach ($formTemarioUnidades as $indiceUnidad => $unidadForm)
+                                                    <div
+                                                        wire:key="temario-edit-unidad-{{ $indiceUnidad }}"
+                                                        class="rounded-xl border border-slate-200 bg-white p-3.5"
+                                                    >
+                                                        <div class="mb-2.5 flex items-center justify-between gap-2">
+                                                            <span class="text-xs font-bold text-blue-700">
+                                                                Unidad {{ $indiceUnidad + 1 }}
+                                                            </span>
+
+                                                            @if (count($formTemarioUnidades) > 1)
+                                                                <button
+                                                                    type="button"
+                                                                    wire:click="eliminarUnidadTemario({{ $indiceUnidad }})"
+                                                                    class="text-xs font-semibold text-red-600 transition hover:text-red-700"
+                                                                >
+                                                                    Quitar unidad
+                                                                </button>
+                                                            @endif
+                                                        </div>
+
+                                                        <div class="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_120px]">
+                                                            <div>
+                                                                <label class="block text-[11px] font-semibold text-slate-600">
+                                                                    Título de la unidad
+                                                                    <input
+                                                                        type="text"
+                                                                        wire:model="formTemarioUnidades.{{ $indiceUnidad }}.titulo"
+                                                                        maxlength="180"
+                                                                        class="mt-1 w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs text-slate-800 focus:border-blue-500 focus:outline-none"
+                                                                    >
+                                                                </label>
+                                                            </div>
+
+                                                            <div>
+                                                                <label class="block text-[11px] font-semibold text-slate-600">
+                                                                    Horas (opcional)
+                                                                    <input
+                                                                        type="number"
+                                                                        min="1"
+                                                                        max="200"
+                                                                        wire:model="formTemarioUnidades.{{ $indiceUnidad }}.duracion_horas"
+                                                                        class="mt-1 w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs text-slate-800 focus:border-blue-500 focus:outline-none"
+                                                                    >
+                                                                </label>
+                                                            </div>
+                                                        </div>
+
+                                                        <div class="mt-2.5">
+                                                            <label class="block text-[11px] font-semibold text-slate-600">
+                                                                Temas (uno por línea)
+                                                                <textarea
+                                                                    wire:model="formTemarioUnidades.{{ $indiceUnidad }}.temas_texto"
+                                                                    rows="3"
+                                                                    placeholder="Tema 1&#10;Tema 2"
+                                                                    class="mt-1 w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs text-slate-800 focus:border-blue-500 focus:outline-none"
+                                                                ></textarea>
+                                                            </label>
+                                                        </div>
+                                                    </div>
+                                                @endforeach
+                                            </div>
+
+                                        </div>
+                                    @elseif ($temarioActual !== null)
+                                        @if ($temarioActual->resumen)
+                                            <p class="mb-4 rounded-xl border border-slate-100 bg-slate-50/70 px-3.5 py-2.5 text-xs leading-relaxed text-slate-600">
+                                                {{ $temarioActual->resumen }}
+                                            </p>
+                                        @endif
+
+                                        <div class="relative space-y-4 pl-9">
+                                            <div class="absolute bottom-4 left-3.5 top-4 w-0.5 bg-blue-100" aria-hidden="true"></div>
+
+                                            @foreach ($unidadesLista as $unidad)
+                                                @php
+                                                    $numeroUnidad = (int) ($unidad['numero'] ?? $loop->iteration);
+                                                    $completado = (bool) ($unidad['completado'] ?? false);
+                                                    $horasUnidad = $unidad['duracion_horas'] ?? null;
+                                                    $temasUnidad = is_array($unidad['temas'] ?? null) ? $unidad['temas'] : [];
+                                                @endphp
+
+                                                <div
+                                                    wire:key="temario-unidad-{{ $guiaTemario->id }}-{{ $numeroUnidad }}"
+                                                    class="relative"
+                                                >
+                                                    <span class="absolute -left-9 top-3.5 flex h-7 w-7 items-center justify-center rounded-full bg-blue-600 text-xs font-bold text-white shadow-sm ring-4 ring-white">
+                                                        {{ $numeroUnidad }}
+                                                    </span>
+
+                                                    <div class="rounded-2xl border {{ $completado ? 'border-emerald-200 bg-emerald-50/20' : 'border-slate-200 bg-white' }} p-4 shadow-sm">
+                                                        <h4 class="text-sm font-bold text-slate-900">
+                                                            {{ $unidad['titulo'] ?? "Unidad {$numeroUnidad}" }}
+                                                        </h4>
+
+                                                        @if ($temasUnidad !== [])
+                                                            <ul class="mt-2.5 space-y-1.5 text-xs text-slate-600">
+                                                                @foreach ($temasUnidad as $temaItem)
+                                                                    <li class="flex items-start gap-2">
+                                                                        <span class="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-blue-400"></span>
+                                                                        <span>{{ $temaItem }}</span>
+                                                                    </li>
+                                                                @endforeach
+                                                            </ul>
+                                                        @endif
+
+                                                        <div class="mt-3.5 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2.5">
+                                                            <div>
+                                                                @if ($horasUnidad !== null)
+                                                                    <span class="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 text-[11px] font-medium text-slate-600">
+                                                                        <svg class="h-3 w-3 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+                                                                        </svg>
+                                                                        <span>{{ $horasUnidad }} {{ (int) $horasUnidad === 1 ? 'hora' : 'horas' }}</span>
+                                                                    </span>
+                                                                @endif
+                                                            </div>
+
+                                                            <button
+                                                                type="button"
+                                                                wire:click="alternarUnidadCompletada({{ $numeroUnidad }})"
+                                                                wire:loading.attr="disabled"
+                                                                class="inline-flex items-center gap-1 rounded-xl px-2.5 py-1 text-xs font-semibold transition {{ $completado ? 'border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100' : 'border border-slate-200 bg-white text-slate-600 hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700' }}"
+                                                            >
+                                                                @if ($completado)
+                                                                    <span>✓ Completado</span>
+                                                                @else
+                                                                    <span>Marcar completado</span>
+                                                                @endif
+                                                            </button>
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            @endforeach
+                                        </div>
+                                    @else
+                                        <div class="rounded-2xl border border-dashed border-slate-200 bg-slate-50/50 p-6 text-center">
+                                            @if ($elegibilidadTemarioIa['elegible'])
+                                                <p class="text-sm font-semibold text-slate-800">
+                                                    Esta guía aún no tiene un temario generado
+                                                </p>
+                                                <p class="mt-1 text-xs text-slate-500">
+                                                    Puedes pedirle al Asistente IA que extraiga la estructura del documento y la guarde aquí automáticamente.
+                                                </p>
+
+                                                <div class="mt-4 flex flex-wrap items-center justify-center gap-2.5">
+                                                    <button
+                                                        type="button"
+                                                        data-prompt="{{ $promptGenerarTemario }}"
+                                                        data-grupo-id="{{ (int) $guiaTemario->grupo_id }}"
+                                                        @click="$dispatch('abrir-asistente-ia-prompt', { prompt: $el.dataset.prompt, grupoId: Number($el.dataset.grupoId) })"
+                                                        class="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-blue-700"
+                                                    >
+                                                        <span>Generar temario con IA</span>
+                                                    </button>
+
+                                                    <button
+                                                        type="button"
+                                                        wire:click="iniciarEdicionTemario"
+                                                        class="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
+                                                    >
+                                                        <span>Crear manualmente</span>
+                                                    </button>
+                                                </div>
+                                            @else
+                                                <div class="mx-auto max-w-md rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-800">
+                                                    <p class="font-semibold">Generación automática no disponible</p>
+                                                    <p class="mt-1 leading-relaxed">
+                                                        {{ $elegibilidadTemarioIa['motivo'] ?: 'La generación de temarios con el asistente solo está disponible para documentos (PDF, DOCX, PPTX o TXT), no para videos.' }}
+                                                    </p>
+                                                </div>
+                                            @endif
+                                        </div>
+                                    @endif
+                                </div>
+
+                                {{-- Columna derecha: Resumen del Temario --}}
+                                <aside class="space-y-4 rounded-2xl border border-slate-200 bg-slate-50/70 p-4 xl:sticky xl:top-6">
+                                    <div>
+                                        <h3 class="text-sm font-bold text-slate-900">Resumen del Temario</h3>
+                                        <p class="mt-1 text-xs font-medium text-slate-600">
+                                            @if ($temarioActual !== null)
+                                                {{ $unidadesCount }} {{ $unidadesCount === 1 ? 'Unidad' : 'Unidades' }} · {{ $temasCount }} {{ $temasCount === 1 ? 'Tema' : 'Temas' }}@if ($horasEstimadas !== null) · {{ $horasEstimadas }} {{ $horasEstimadas === 1 ? 'hora' : 'horas' }}@endif
+                                            @else
+                                                Sin temario generado
+                                            @endif
+                                        </p>
+                                    </div>
 
                                     <div
-                                        wire:key="guia-estudio-{{ $guia->id }}"
-                                        class="rounded-xl border border-slate-100 bg-white p-4 transition hover:border-slate-200 hover:bg-slate-50/60"
+                                        x-data="{ copiado: false }"
+                                        class="rounded-xl border border-slate-200 bg-white p-3"
                                     >
-                                        <div class="grid grid-cols-1 gap-3 md:grid-cols-[minmax(0,1fr)_188px_116px_112px] md:items-center">
-                                            {{-- Columna 1: Icono + Título + Descripción + URLs acortadas + Materia --}}
-                                            <div class="flex min-w-0 items-start gap-3.5 overflow-hidden">
-                                                @if ($guia->esEnlace())
-                                                    <div class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-sky-100 bg-sky-50 text-sky-600">
-                                                        <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1" />
-                                                        </svg>
-                                                    </div>
-                                                @elseif ($esPdf)
-                                                    <div class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-red-500 text-xs font-extrabold tracking-tight text-white shadow-sm">
-                                                        PDF
-                                                    </div>
-                                                @elseif ($esWord)
-                                                    <div class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-blue-600 text-sm font-extrabold text-white shadow-sm">
-                                                        W
-                                                    </div>
-                                                @else
-                                                    <div class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-indigo-600 text-white shadow-sm">
-                                                        <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-                                                        </svg>
-                                                    </div>
-                                                @endif
+                                        <p class="text-[11px] font-bold uppercase tracking-wide text-slate-500">
+                                            Enlace del Temario
+                                        </p>
+                                        <p class="mt-1 break-all font-mono text-[11px] text-slate-700">
+                                            {{ $rutaRelativaTemario }}
+                                        </p>
+                                        <button
+                                            type="button"
+                                            data-ruta="{{ $rutaRelativaTemario }}"
+                                            @click="
+                                                const urlCompleta = window.location.origin + $el.dataset.ruta;
+                                                if (navigator.clipboard && navigator.clipboard.writeText) {
+                                                    navigator.clipboard.writeText(urlCompleta).catch(() => {});
+                                                }
+                                                copiado = true;
+                                                setTimeout(() => { copiado = false; }, 2000);
+                                            "
+                                            class="mt-2 inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-700 transition hover:bg-slate-100"
+                                        >
+                                            <span x-show="!copiado">Copiar enlace</span>
+                                            <span x-show="copiado" x-cloak class="text-emerald-700">Copiado</span>
+                                        </button>
+                                    </div>
 
-                                                <div class="min-w-0 flex-1 overflow-hidden">
-                                                    <div class="flex flex-wrap items-center gap-2">
-                                                        <h3 class="truncate text-sm font-bold text-slate-900" title="{{ $guia->titulo }}">
-                                                            {{ $guia->titulo }}
-                                                        </h3>
+                                    <div class="space-y-2">
+                                        <p class="text-[11px] font-bold uppercase tracking-wide text-slate-500">
+                                            Acciones rápidas
+                                        </p>
 
-                                                        @if ($guia->es_individual)
-                                                            <span class="inline-flex shrink-0 items-center rounded-full border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-700">
-                                                                Individual · {{ $guia->estudiantes_count }} est.
-                                                            </span>
-                                                        @endif
-                                                    </div>
+                                        <button
+                                            type="button"
+                                            @disabled($editandoTemario)
+                                            @if ($editandoTemario) title="Guarda o cancela la edición del temario para usar esta acción." @endif
+                                            data-prompt="{{ $promptCrearTaller }}"
+                                            data-grupo-id="{{ (int) $guiaTemario->grupo_id }}"
+                                            @click="if (!$el.disabled) { $dispatch('abrir-asistente-ia-prompt', { prompt: $el.dataset.prompt, grupoId: Number($el.dataset.grupoId) }) }"
+                                            class="flex w-full items-center justify-between rounded-xl border border-slate-200 bg-white px-3 py-2 text-left text-xs font-semibold text-slate-700 transition hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700 disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-100 disabled:text-slate-400 disabled:hover:border-slate-200 disabled:hover:bg-slate-100 disabled:hover:text-slate-400"
+                                        >
+                                            <span>Crear taller desde temario</span>
+                                            <span class="text-slate-400">→</span>
+                                        </button>
 
-                                                    @if ($guia->descripcion)
-                                                        <p class="mt-0.5 line-clamp-1 text-xs text-slate-500" title="{{ $guia->descripcion }}">
-                                                            {{ $guia->descripcion }}
-                                                        </p>
-                                                    @endif
+                                        <button
+                                            type="button"
+                                            @disabled($editandoTemario)
+                                            @if ($editandoTemario) title="Guarda o cancela la edición del temario para usar esta acción." @endif
+                                            data-prompt="{{ $promptCrearQuiz }}"
+                                            data-grupo-id="{{ (int) $guiaTemario->grupo_id }}"
+                                            @click="if (!$el.disabled) { $dispatch('abrir-asistente-ia-prompt', { prompt: $el.dataset.prompt, grupoId: Number($el.dataset.grupoId) }) }"
+                                            class="flex w-full items-center justify-between rounded-xl border border-slate-200 bg-white px-3 py-2 text-left text-xs font-semibold text-slate-700 transition hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700 disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-100 disabled:text-slate-400 disabled:hover:border-slate-200 disabled:hover:bg-slate-100 disabled:hover:text-slate-400"
+                                        >
+                                            <span>Crear parcial / quiz</span>
+                                            <span class="text-slate-400">→</span>
+                                        </button>
 
-                                                    @if ($enlacesGuia !== [])
-                                                        <div class="mt-1.5 flex max-w-full flex-wrap items-center gap-1.5">
-                                                            @foreach ($enlacesGuia as $enlaceUrl)
-                                                                <a
-                                                                    href="{{ $enlaceUrl }}"
-                                                                    target="_blank"
-                                                                    rel="noopener noreferrer"
-                                                                    title="{{ $enlaceUrl }}"
-                                                                    class="inline-flex max-w-full min-w-0 items-center gap-1 rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[11px] font-medium text-sky-700 transition hover:bg-sky-100"
-                                                                >
-                                                                    <svg class="h-3 w-3 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1" />
-                                                                    </svg>
-                                                                    <span class="truncate">{{ \Illuminate\Support\Str::limit($enlaceUrl, 22, '...') }}</span>
-                                                                </a>
-                                                            @endforeach
+                                        @if ($elegibilidadTemarioIa['elegible'])
+                                            <button
+                                                type="button"
+                                                data-prompt="{{ $promptRegenerarTemario }}"
+                                                data-grupo-id="{{ (int) $guiaTemario->grupo_id }}"
+                                                @click="$dispatch('abrir-asistente-ia-prompt', { prompt: $el.dataset.prompt, grupoId: Number($el.dataset.grupoId) })"
+                                                class="flex w-full items-center justify-between rounded-xl border border-blue-200 bg-blue-50/70 px-3 py-2 text-left text-xs font-semibold text-blue-700 transition hover:bg-blue-100"
+                                            >
+                                                <span>Regenerar con IA</span>
+                                                <span>↻</span>
+                                            </button>
+                                        @else
+                                            <button
+                                                type="button"
+                                                disabled
+                                                title="{{ $elegibilidadTemarioIa['motivo'] }}"
+                                                class="flex w-full cursor-not-allowed items-center justify-between rounded-xl border border-slate-200 bg-slate-100 px-3 py-2 text-left text-xs font-semibold text-slate-400"
+                                            >
+                                                <span>Regenerar con IA</span>
+                                                <span>—</span>
+                                            </button>
+                                            <p class="text-[11px] leading-snug text-amber-700">
+                                                Solo disponible para documentos (PDF, DOCX, PPTX o TXT), no para videos.
+                                            </p>
+                                        @endif
+                                    </div>
+
+                                    <div class="border-t border-slate-200 pt-3">
+                                        <p class="text-[11px] leading-relaxed text-slate-500">
+                                            Generado por el Asistente IA · Se puede editar y actualizar en cualquier momento.
+                                        </p>
+
+                                        @if ($temarioActual !== null && ! $editandoTemario && $tablaTemariosDisponible)
+                                            <button
+                                                type="button"
+                                                wire:click="iniciarEdicionTemario"
+                                                class="mt-2.5 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-100"
+                                            >
+                                                Editar temario
+                                            </button>
+                                        @endif
+                                    </div>
+
+                                    @if ($editandoTemario)
+                                        <div class="space-y-2 border-t border-slate-200 pt-3">
+                                            <p class="text-[11px] font-bold uppercase tracking-wide text-slate-500">
+                                                Edición del temario
+                                            </p>
+
+                                            <button
+                                                type="button"
+                                                wire:click="agregarUnidadTemario"
+                                                class="inline-flex w-full items-center justify-center gap-1 rounded-xl border border-blue-200 bg-white px-3 py-2 text-xs font-semibold text-blue-700 transition hover:bg-blue-50"
+                                            >
+                                                + Agregar unidad
+                                            </button>
+
+                                            <button
+                                                type="button"
+                                                wire:click="guardarEdicionTemario"
+                                                wire:loading.attr="disabled"
+                                                class="w-full rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-blue-700 disabled:opacity-50"
+                                            >
+                                                Guardar cambios
+                                            </button>
+
+                                            <button
+                                                type="button"
+                                                wire:click="cancelarEdicionTemario"
+                                                class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-100"
+                                            >
+                                                Cancelar
+                                            </button>
+                                        </div>
+                                    @endif
+                                </aside>
+                            </div>
+                        @else
+                            <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
+                                <h2 class="text-base font-bold text-slate-900">
+                                    Mis Guías de Estudio
+                                </h2>
+
+                                <div class="flex items-center gap-2">
+                                    <span class="text-xs font-medium text-slate-500">Ordenar por:</span>
+                                    <select
+                                        wire:model.live="ordenFecha"
+                                        aria-label="Ordenar por"
+                                        class="rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 focus:border-blue-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-100"
+                                    >
+                                        <option value="mas_reciente">Más recientes</option>
+                                        <option value="esta_semana">Esta semana</option>
+                                        <option value="este_mes">Este mes</option>
+                                        <option value="todos">Todos</option>
+                                    </select>
+                                </div>
+                            </div>
+
+                            @if ($grupos->isEmpty())
+                                <div class="py-12 text-center">
+                                    <p class="text-sm font-semibold text-slate-700">No tienes materias asignadas</p>
+                                    <p class="mt-1 text-xs text-slate-400">
+                                        Crea un grupo primero para comenzar a subir guías de estudio.
+                                    </p>
+                                </div>
+                            @elseif ($guias->isEmpty())
+                                <div class="py-12 text-center">
+                                    <div class="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-100 text-slate-400">
+                                        <svg class="h-6 w-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
+                                        </svg>
+                                    </div>
+                                    <p class="mt-3 text-sm font-semibold text-slate-700">No hay guías para este filtro</p>
+                                    <p class="mt-1 text-xs text-slate-400">
+                                        Sube una nueva guía de estudio o cambia el filtro seleccionado.
+                                    </p>
+                                </div>
+                            @else
+                                <div class="mt-4 space-y-3">
+                                    @foreach ($guias as $guia)
+                                        @php
+                                            $ext = strtolower((string) $guia->archivo_extension);
+                                            $esPdf = $guia->esArchivo() && $ext === 'pdf';
+                                            $esWord = $guia->esArchivo() && in_array($ext, ['doc', 'docx'], true);
+                                            $diasRestantes = $guia->diasRestantesParaEliminacion();
+                                            $enlacesGuia = $guia->enlacesLista();
+                                        @endphp
+
+                                        <div
+                                            wire:key="guia-estudio-{{ $guia->id }}"
+                                            class="rounded-xl border border-slate-100 bg-white p-4 transition hover:border-slate-200 hover:bg-slate-50/60"
+                                        >
+                                            <div class="grid grid-cols-1 gap-3 md:grid-cols-[minmax(0,1fr)_180px_112px_auto] md:items-center">
+                                                {{-- Columna 1: Icono + Título + Descripción + URLs acortadas + Materia --}}
+                                                <div class="flex min-w-0 items-start gap-3.5 overflow-hidden">
+                                                    @if ($guia->esEnlace())
+                                                        <div class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-sky-100 bg-sky-50 text-sky-600">
+                                                            <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1" />
+                                                            </svg>
+                                                        </div>
+                                                    @elseif ($esPdf)
+                                                        <div class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-red-500 text-xs font-extrabold tracking-tight text-white shadow-sm">
+                                                            PDF
+                                                        </div>
+                                                    @elseif ($esWord)
+                                                        <div class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-blue-600 text-sm font-extrabold text-white shadow-sm">
+                                                            W
+                                                        </div>
+                                                    @else
+                                                        <div class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-indigo-600 text-white shadow-sm">
+                                                            <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                                                            </svg>
                                                         </div>
                                                     @endif
 
-                                                    @if ($grupoFiltroId === null && $guia->grupo?->materia)
-                                                        <p class="mt-1 truncate text-[11px] font-medium text-slate-400">
-                                                            {{ $guia->grupo->materia->nombre }}, Semestre {{ $guia->grupo->semestre }}, {{ $guia->grupo->anio }}, {{ $guia->grupo->dia_clase ?: 'Sin día' }}
-                                                        </p>
-                                                    @endif
-                                                </div>
-                                            </div>
+                                                    <div class="min-w-0 flex-1 overflow-hidden">
+                                                        <div class="flex flex-wrap items-center gap-2">
+                                                            <h3 class="truncate text-sm font-bold text-slate-900" title="{{ $guia->titulo }}">
+                                                                {{ $guia->titulo }}
+                                                            </h3>
 
-                                            {{-- Columna 2: Fecha + Tema --}}
-                                            <div class="flex min-w-0 flex-col gap-1 text-xs text-slate-500">
-                                                <div class="flex items-center gap-1.5">
-                                                    <svg class="h-3.5 w-3.5 shrink-0 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
-                                                    </svg>
-                                                    @if ($guia->estaProgramada() && $guia->programada_at !== null)
-                                                        <span class="truncate font-medium text-indigo-700">Programada: {{ $guia->programada_at->copy()->timezone('America/Bogota')->format('d/m/Y H:i') }}</span>
-                                                    @elseif ($guia->estaPublicada() && $guia->publicada_at !== null)
-                                                        <span class="truncate">Publicada: {{ $guia->publicada_at->copy()->timezone('America/Bogota')->format('d/m/Y H:i') }}</span>
-                                                    @else
-                                                        <span class="truncate">Creada: {{ $guia->created_at?->copy()->timezone('America/Bogota')->format('d/m/Y') }}</span>
-                                                    @endif
-                                                </div>
+                                                            @if ($guia->es_individual)
+                                                                <span class="inline-flex shrink-0 items-center rounded-full border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-700">
+                                                                    Individual · {{ $guia->estudiantes_count }} est.
+                                                                </span>
+                                                            @endif
+                                                        </div>
 
-                                                <div class="flex items-center gap-1.5">
-                                                    <svg class="h-3.5 w-3.5 shrink-0 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M7 7h.01M7 3h5a2 2 0 011.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A2 2 0 013 12V7a4 4 0 014-4z" />
-                                                    </svg>
-                                                    <span class="truncate" title="{{ $guia->tema }}">{{ $guia->tema }}</span>
-                                                </div>
-
-                                                @if ($guia->estaArchivada() && $diasRestantes !== null)
-                                                    <span class="text-[11px] font-medium text-amber-600">
-                                                        @if ($diasRestantes === 0)
-                                                            Pendiente de purga automática
-                                                        @else
-                                                            Se elimina en {{ $diasRestantes }} {{ $diasRestantes === 1 ? 'día' : 'días' }}
+                                                        @if ($guia->descripcion)
+                                                            <p class="mt-0.5 line-clamp-1 text-xs text-slate-500" title="{{ $guia->descripcion }}">
+                                                                {{ $guia->descripcion }}
+                                                            </p>
                                                         @endif
-                                                    </span>
-                                                @endif
-                                            </div>
 
-                                            {{-- Columna 3: Pill de estado --}}
-                                            <div class="flex items-center md:justify-center">
-                                                @if ($guia->estaPublicada())
-                                                    <span class="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700">
-                                                        <span class="h-1.5 w-1.5 rounded-full bg-emerald-500"></span>
-                                                        Publicada
-                                                    </span>
-                                                @elseif ($guia->estaProgramada())
-                                                    <span class="inline-flex items-center gap-1.5 rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-xs font-semibold text-indigo-700">
-                                                        <span class="h-1.5 w-1.5 rounded-full bg-indigo-500"></span>
-                                                        Programada
-                                                    </span>
-                                                @elseif ($guia->esBorrador())
-                                                    <span class="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-700">
-                                                        <span class="h-1.5 w-1.5 rounded-full bg-amber-500"></span>
-                                                        Borrador
-                                                    </span>
-                                                @else
-                                                    <span class="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-600">
-                                                        <span class="h-1.5 w-1.5 rounded-full bg-slate-400"></span>
-                                                        Archivada
-                                                    </span>
-                                                @endif
-                                            </div>
+                                                        @if ($enlacesGuia !== [])
+                                                            <div class="mt-1.5 flex max-w-full flex-wrap items-center gap-1.5">
+                                                                @foreach ($enlacesGuia as $enlaceUrl)
+                                                                    <a
+                                                                        href="{{ $enlaceUrl }}"
+                                                                        target="_blank"
+                                                                        rel="noopener noreferrer"
+                                                                        title="{{ $enlaceUrl }}"
+                                                                        class="inline-flex max-w-full min-w-0 items-center gap-1 rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[11px] font-medium text-sky-700 transition hover:bg-sky-100"
+                                                                    >
+                                                                        <svg class="h-3 w-3 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1" />
+                                                                        </svg>
+                                                                        <span class="truncate">{{ \Illuminate\Support\Str::limit($enlaceUrl, 22, '...') }}</span>
+                                                                    </a>
+                                                                @endforeach
+                                                            </div>
+                                                        @endif
 
-                                            {{-- Columna 4: Acciones visibles (Ver [+ Editar en borrador/programada] + Más opciones ⋮) --}}
-                                            <div class="flex items-center justify-end gap-1.5">
-                                                <a
-                                                    href="{{ route('docente.guias-estudio.ver', $guia) }}"
-                                                    target="_blank"
-                                                    rel="noopener noreferrer"
-                                                    title="Ver guía"
-                                                    aria-label="Ver guía"
-                                                    class="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition hover:border-blue-200 hover:bg-blue-50 hover:text-blue-600"
-                                                >
-                                                    <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-                                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
-                                                    </svg>
-                                                </a>
+                                                        @if ($grupoFiltroId === null && $guia->grupo?->materia)
+                                                            <p class="mt-1 truncate text-[11px] font-medium text-slate-400">
+                                                                {{ $guia->grupo->materia->nombre }}, Semestre {{ $guia->grupo->semestre }}, {{ $guia->grupo->anio }}, {{ $guia->grupo->dia_clase ?: 'Sin día' }}
+                                                            </p>
+                                                        @endif
+                                                    </div>
+                                                </div>
 
-                                                @if ($guia->esBorrador())
-                                                    <button
-                                                        type="button"
-                                                        wire:click="abrirEditarGuia({{ $guia->id }})"
-                                                        title="Editar borrador"
-                                                        aria-label="Editar borrador"
-                                                        class="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition hover:border-amber-200 hover:bg-amber-50 hover:text-amber-600"
+                                                {{-- Columna 2: Fecha + Tema --}}
+                                                <div class="flex min-w-0 flex-col gap-1 text-xs text-slate-500">
+                                                    <div class="flex items-center gap-1.5">
+                                                        <svg class="h-3.5 w-3.5 shrink-0 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                                                        </svg>
+                                                        @if ($guia->estaProgramada() && $guia->programada_at !== null)
+                                                            <span class="truncate font-medium text-indigo-700">Programada: {{ $guia->programada_at->copy()->timezone('America/Bogota')->format('d/m/Y H:i') }}</span>
+                                                        @elseif ($guia->estaPublicada() && $guia->publicada_at !== null)
+                                                            <span class="truncate">Publicada: {{ $guia->publicada_at->copy()->timezone('America/Bogota')->format('d/m/Y H:i') }}</span>
+                                                        @else
+                                                            <span class="truncate">Creada: {{ $guia->created_at?->copy()->timezone('America/Bogota')->format('d/m/Y') }}</span>
+                                                        @endif
+                                                    </div>
+
+                                                    <div class="flex items-center gap-1.5">
+                                                        <svg class="h-3.5 w-3.5 shrink-0 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M7 7h.01M7 3h5a2 2 0 011.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A2 2 0 013 12V7a4 4 0 014-4z" />
+                                                        </svg>
+                                                        <span class="truncate" title="{{ $guia->tema }}">{{ $guia->tema }}</span>
+                                                    </div>
+
+                                                    @if ($guia->estaArchivada() && $diasRestantes !== null)
+                                                        <span class="text-[11px] font-medium text-amber-600">
+                                                            @if ($diasRestantes === 0)
+                                                                Pendiente de purga automática
+                                                            @else
+                                                                Se elimina en {{ $diasRestantes }} {{ $diasRestantes === 1 ? 'día' : 'días' }}
+                                                            @endif
+                                                        </span>
+                                                    @endif
+                                                </div>
+
+                                                {{-- Columna 3: Pill de estado --}}
+                                                <div class="flex items-center md:justify-center">
+                                                    @if ($guia->estaPublicada())
+                                                        <span class="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700">
+                                                            <span class="h-1.5 w-1.5 rounded-full bg-emerald-500"></span>
+                                                            Publicada
+                                                        </span>
+                                                    @elseif ($guia->estaProgramada())
+                                                        <span class="inline-flex items-center gap-1.5 rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-xs font-semibold text-indigo-700">
+                                                            <span class="h-1.5 w-1.5 rounded-full bg-indigo-500"></span>
+                                                            Programada
+                                                        </span>
+                                                    @elseif ($guia->esBorrador())
+                                                        <span class="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-700">
+                                                            <span class="h-1.5 w-1.5 rounded-full bg-amber-500"></span>
+                                                            Borrador
+                                                        </span>
+                                                    @else
+                                                        <span class="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-600">
+                                                            <span class="h-1.5 w-1.5 rounded-full bg-slate-400"></span>
+                                                            Archivada
+                                                        </span>
+                                                    @endif
+                                                </div>
+
+                                                {{-- Columna 4: Acciones visibles (Ver guía + Ver temas [+ Editar en borrador] + Más opciones ⋮) --}}
+                                                <div class="flex flex-wrap items-center justify-end gap-1.5 md:flex-nowrap">
+                                                    <a
+                                                        href="{{ route('docente.guias-estudio.ver', $guia) }}"
+                                                        target="_blank"
+                                                        rel="noopener noreferrer"
+                                                        title="Ver guía"
+                                                        aria-label="Ver guía"
+                                                        class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition hover:border-blue-200 hover:bg-blue-50 hover:text-blue-600"
                                                     >
                                                         <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
+                                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
                                                         </svg>
-                                                    </button>
-                                                @endif
+                                                    </a>
 
-                                                {{-- Menú Más opciones (⋮) --}}
-                                                <div class="relative" x-data="{ open: false }" @click.outside="open = false">
                                                     <button
                                                         type="button"
-                                                        @click="open = !open"
-                                                        title="Más opciones"
-                                                        aria-label="Más opciones"
-                                                        class="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 transition hover:bg-slate-100 hover:text-slate-700"
+                                                        wire:click="abrirVistaGuiaTemario({{ $guia->id }})"
+                                                        title="Ver temas"
+                                                        aria-label="Ver temas"
+                                                        class="inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-blue-200 bg-blue-50/70 px-2.5 text-xs font-semibold text-blue-700 transition hover:bg-blue-100"
                                                     >
-                                                        <svg class="h-4 w-4" fill="currentColor" viewBox="0 0 20 20">
-                                                            <path d="M10 6a1.5 1.5 0 110-3 1.5 1.5 0 010 3zm0 5.5a1.5 1.5 0 110-3 1.5 1.5 0 010 3zm0 5.5a1.5 1.5 0 110-3 1.5 1.5 0 010 3z" />
+                                                        <svg class="h-3.5 w-3.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M4 6h16M4 12h16M4 18h10" />
                                                         </svg>
+                                                        <span>Ver temas</span>
                                                     </button>
 
-                                                    <div
-                                                        x-cloak
-                                                        x-show="open"
-                                                        x-transition
-                                                        class="absolute right-0 z-20 mt-1.5 w-44 rounded-xl border border-slate-200 bg-white py-1.5 shadow-lg"
-                                                    >
-                                                        @if ($guia->esArchivo())
-                                                            <a
-                                                                href="{{ route('docente.guias-estudio.descargar', $guia) }}"
-                                                                @click="open = false"
-                                                                title="Descargar archivo"
-                                                                aria-label="Descargar archivo"
-                                                                class="flex w-full items-center gap-2 px-3.5 py-2 text-left text-xs font-medium text-slate-700 hover:bg-slate-50"
-                                                            >
-                                                                <svg class="h-3.5 w-3.5 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
-                                                                </svg>
-                                                                <span>Descargar</span>
-                                                            </a>
-                                                        @endif
-
-                                                        @if ($guia->esBorrador())
-                                                            <button
-                                                                type="button"
-                                                                wire:click="publicarGuia({{ $guia->id }})"
-                                                                @click="open = false"
-                                                                class="flex w-full items-center gap-2 px-3.5 py-2 text-left text-xs font-medium text-emerald-700 hover:bg-emerald-50"
-                                                            >
-                                                                <svg class="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7" />
-                                                                </svg>
-                                                                <span>Publicar</span>
-                                                            </button>
-                                                        @endif
-
-                                                        @if (! $guia->estaArchivada())
-                                                            <button
-                                                                type="button"
-                                                                wire:click="solicitarArchivar({{ $guia->id }})"
-                                                                @click="open = false"
-                                                                class="flex w-full items-center gap-2 px-3.5 py-2 text-left text-xs font-medium text-slate-700 hover:bg-slate-50"
-                                                            >
-                                                                <svg class="h-3.5 w-3.5 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M5 8h14M5 8a2 2 0 110-4h14a2 2 0 110 4M5 8v10a2 2 0 002 2h10a2 2 0 002-2V8m-9 4h4" />
-                                                                </svg>
-                                                                <span>Archivar</span>
-                                                            </button>
-                                                        @endif
-
-                                                        @if ($guia->estaArchivada())
-                                                            <button
-                                                                type="button"
-                                                                wire:click="restaurarGuia({{ $guia->id }})"
-                                                                @click="open = false"
-                                                                title="Restaurar guía"
-                                                                aria-label="Restaurar guía"
-                                                                class="flex w-full items-center gap-2 px-3.5 py-2 text-left text-xs font-medium text-emerald-700 hover:bg-emerald-50"
-                                                            >
-                                                                <svg class="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M3 10h10a8 8 0 018 8v2M3 10l6 6m-6-6l6-6" />
-                                                                </svg>
-                                                                <span>Restaurar</span>
-                                                            </button>
-                                                        @endif
-
+                                                    @if ($guia->esBorrador())
                                                         <button
                                                             type="button"
-                                                            wire:click="solicitarEliminar({{ $guia->id }})"
-                                                            @click="open = false"
-                                                            title="Eliminar guía"
-                                                            aria-label="Eliminar guía"
-                                                            class="flex w-full items-center gap-2 px-3.5 py-2 text-left text-xs font-medium text-red-600 hover:bg-red-50"
+                                                            wire:click="abrirEditarGuia({{ $guia->id }})"
+                                                            title="Editar borrador"
+                                                            aria-label="Editar borrador"
+                                                            class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition hover:border-amber-200 hover:bg-amber-50 hover:text-amber-600"
                                                         >
-                                                            <svg class="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                                                            <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
                                                             </svg>
-                                                            <span>Eliminar</span>
                                                         </button>
+                                                    @endif
+
+                                                    {{-- Menú Más opciones (⋮) --}}
+                                                    <div class="relative shrink-0" x-data="{ open: false }" @click.outside="open = false">
+                                                        <button
+                                                            type="button"
+                                                            @click="open = !open"
+                                                            title="Más opciones"
+                                                            aria-label="Más opciones"
+                                                            class="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 transition hover:bg-slate-100 hover:text-slate-700"
+                                                        >
+                                                            <svg class="h-4 w-4" fill="currentColor" viewBox="0 0 20 20">
+                                                                <path d="M10 6a1.5 1.5 0 110-3 1.5 1.5 0 010 3zm0 5.5a1.5 1.5 0 110-3 1.5 1.5 0 010 3zm0 5.5a1.5 1.5 0 110-3 1.5 1.5 0 010 3z" />
+                                                            </svg>
+                                                        </button>
+
+                                                        <div
+                                                            x-cloak
+                                                            x-show="open"
+                                                            x-transition
+                                                            class="absolute right-0 z-20 mt-1.5 w-44 rounded-xl border border-slate-200 bg-white py-1.5 shadow-lg"
+                                                        >
+                                                            @if ($guia->esArchivo())
+                                                                <a
+                                                                    href="{{ route('docente.guias-estudio.descargar', $guia) }}"
+                                                                    @click="open = false"
+                                                                    title="Descargar archivo"
+                                                                    aria-label="Descargar archivo"
+                                                                    class="flex w-full items-center gap-2 px-3.5 py-2 text-left text-xs font-medium text-slate-700 hover:bg-slate-50"
+                                                                >
+                                                                    <svg class="h-3.5 w-3.5 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+                                                                    </svg>
+                                                                    <span>Descargar</span>
+                                                                </a>
+                                                            @endif
+
+                                                            @if ($guia->esBorrador())
+                                                                <button
+                                                                    type="button"
+                                                                    wire:click="publicarGuia({{ $guia->id }})"
+                                                                    @click="open = false"
+                                                                    class="flex w-full items-center gap-2 px-3.5 py-2 text-left text-xs font-medium text-emerald-700 hover:bg-emerald-50"
+                                                                >
+                                                                    <svg class="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7" />
+                                                                    </svg>
+                                                                    <span>Publicar</span>
+                                                                </button>
+                                                            @endif
+
+                                                            @if (! $guia->estaArchivada())
+                                                                <button
+                                                                    type="button"
+                                                                    wire:click="solicitarArchivar({{ $guia->id }})"
+                                                                    @click="open = false"
+                                                                    class="flex w-full items-center gap-2 px-3.5 py-2 text-left text-xs font-medium text-slate-700 hover:bg-slate-50"
+                                                                >
+                                                                    <svg class="h-3.5 w-3.5 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M5 8h14M5 8a2 2 0 110-4h14a2 2 0 110 4M5 8v10a2 2 0 002 2h10a2 2 0 002-2V8m-9 4h4" />
+                                                                    </svg>
+                                                                    <span>Archivar</span>
+                                                                </button>
+                                                            @endif
+
+                                                            @if ($guia->estaArchivada())
+                                                                <button
+                                                                    type="button"
+                                                                    wire:click="restaurarGuia({{ $guia->id }})"
+                                                                    @click="open = false"
+                                                                    title="Restaurar guía"
+                                                                    aria-label="Restaurar guía"
+                                                                    class="flex w-full items-center gap-2 px-3.5 py-2 text-left text-xs font-medium text-emerald-700 hover:bg-emerald-50"
+                                                                >
+                                                                    <svg class="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M3 10h10a8 8 0 018 8v2M3 10l6 6m-6-6l6-6" />
+                                                                    </svg>
+                                                                    <span>Restaurar</span>
+                                                                </button>
+                                                            @endif
+
+                                                            <button
+                                                                type="button"
+                                                                wire:click="solicitarEliminar({{ $guia->id }})"
+                                                                @click="open = false"
+                                                                title="Eliminar guía"
+                                                                aria-label="Eliminar guía"
+                                                                class="flex w-full items-center gap-2 px-3.5 py-2 text-left text-xs font-medium text-red-600 hover:bg-red-50"
+                                                            >
+                                                                <svg class="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                                                                </svg>
+                                                                <span>Eliminar</span>
+                                                            </button>
+                                                        </div>
                                                     </div>
                                                 </div>
                                             </div>
                                         </div>
-                                    </div>
-                                @endforeach
-                            </div>
+                                    @endforeach
+                                </div>
+                            @endif
                         @endif
                     </div>
                 </section>

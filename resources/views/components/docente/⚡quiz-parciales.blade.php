@@ -366,6 +366,24 @@
                                     · {{ $grupoSeleccionado?->anio ?? '—' }}
                                     · Último guardado: {{ $ultimoGuardado ?? '—' }}
                                 </p>
+                                <div class="mt-2.5 flex flex-wrap items-center gap-2">
+                                    <a
+                                        href="{{ route('docente.quizzes.pdf.ver', $borradorId) }}"
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        class="inline-flex items-center rounded-lg border border-indigo-200 bg-white px-2.5 py-1 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-50"
+                                    >
+                                        Ver PDF
+                                    </a>
+                                    <a
+                                        href="{{ route('docente.quizzes.pdf.descargar', $borradorId) }}"
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        class="inline-flex items-center rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
+                                    >
+                                        Descargar PDF
+                                    </a>
+                                </div>
                             </div>
                         @endif
 
@@ -665,9 +683,29 @@
                         </div>
 
                         @if ($vistaPreviaPublicada !== null)
-                            <span class="rounded-lg bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700">
-                                Publicada
-                            </span>
+                            <div class="flex flex-wrap items-center gap-2">
+                                @if (! empty($vistaPreviaPublicada['id']))
+                                    <a
+                                        href="{{ route('docente.quizzes.pdf.ver', $vistaPreviaPublicada['id']) }}"
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        class="rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100"
+                                    >
+                                        Ver PDF
+                                    </a>
+                                    <a
+                                        href="{{ route('docente.quizzes.pdf.descargar', $vistaPreviaPublicada['id']) }}"
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        class="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
+                                    >
+                                        Descargar PDF
+                                    </a>
+                                @endif
+                                <span class="rounded-lg bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700">
+                                    Publicada
+                                </span>
+                            </div>
                         @elseif ($pasoDos)
                             <span class="rounded-lg bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700">
                                 Configuración completa
@@ -790,6 +828,24 @@
                                             <p class="mt-1 text-sm font-semibold text-slate-800">
                                                 {{ $pregunta['enunciado'] }}
                                             </p>
+
+                                            @if (! empty($pregunta['visual']['data_uri']))
+                                                <figure class="mt-3 rounded-xl border border-slate-200 bg-slate-50 p-3 text-center">
+                                                    <img
+                                                        src="{{ $pregunta['visual']['data_uri'] }}"
+                                                        alt="{{ $pregunta['visual']['titulo'] ?? 'Recurso visual' }}"
+                                                        class="mx-auto max-h-72 w-auto max-w-full rounded-lg bg-white"
+                                                    >
+                                                    @if (! empty($pregunta['visual']['titulo']) || ! empty($pregunta['visual']['descripcion']))
+                                                        <figcaption class="mt-2 text-xs text-slate-600">
+                                                            <span class="font-semibold text-slate-700">{{ $pregunta['visual']['titulo'] ?? '' }}</span>
+                                                            @if (! empty($pregunta['visual']['descripcion']))
+                                                                — {{ $pregunta['visual']['descripcion'] }}
+                                                            @endif
+                                                        </figcaption>
+                                                    @endif
+                                                </figure>
+                                            @endif
 
                                             @if ($pregunta['tipo'] === 'oracion')
                                                 <p class="mt-3 rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-500">
@@ -1087,6 +1143,24 @@
                                                 </div>
                                             </div>
 
+                                            @if (! empty($visualesPreguntas[$indice]['data_uri']))
+                                                <figure class="mt-3 rounded-xl border border-slate-200 bg-slate-50 p-3 text-center">
+                                                    <img
+                                                        src="{{ $visualesPreguntas[$indice]['data_uri'] }}"
+                                                        alt="{{ $visualesPreguntas[$indice]['titulo'] ?? 'Recurso visual' }}"
+                                                        class="mx-auto max-h-72 w-auto max-w-full rounded-lg bg-white"
+                                                    >
+                                                    @if (! empty($visualesPreguntas[$indice]['titulo']) || ! empty($visualesPreguntas[$indice]['descripcion']))
+                                                        <figcaption class="mt-2 text-xs text-slate-600">
+                                                            <span class="font-semibold text-slate-700">{{ $visualesPreguntas[$indice]['titulo'] ?? '' }}</span>
+                                                            @if (! empty($visualesPreguntas[$indice]['descripcion']))
+                                                                — {{ $visualesPreguntas[$indice]['descripcion'] }}
+                                                            @endif
+                                                        </figcaption>
+                                                    @endif
+                                                </figure>
+                                            @endif
+
                                             @if ($pregunta['tipo'] === 'oracion')
                                                 <p class="mt-3 rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-500">
                                                     Respuesta abierta · revisión manual
@@ -1223,6 +1297,24 @@
                             </div>
 
                             <div class="flex shrink-0 flex-wrap items-center gap-2">
+                                <a
+                                    href="{{ route('docente.quizzes.pdf.ver', $borrador->id) }}"
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    class="rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2 text-sm font-semibold text-indigo-700 transition hover:bg-indigo-100"
+                                >
+                                    Ver PDF
+                                </a>
+
+                                <a
+                                    href="{{ route('docente.quizzes.pdf.descargar', $borrador->id) }}"
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    class="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
+                                >
+                                    Descargar PDF
+                                </a>
+
                                 <button
                                     type="button"
                                     wire:click="solicitarEditarBorrador({{ $borrador->id }})"
@@ -1307,6 +1399,24 @@
                                         Monitoreo
                                     </a>
                                 @endif
+
+                                <a
+                                    href="{{ route('docente.quizzes.pdf.ver', $publicacion->id) }}"
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    class="rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2 text-sm font-semibold text-indigo-700 transition hover:bg-indigo-100"
+                                >
+                                    Ver PDF
+                                </a>
+
+                                <a
+                                    href="{{ route('docente.quizzes.pdf.descargar', $publicacion->id) }}"
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    class="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
+                                >
+                                    Descargar PDF
+                                </a>
 
                                 <button
                                     type="button"
@@ -1505,6 +1615,28 @@
                     Una vez publicada, la evaluación no podrá editarse.
                 </p>
 
+                @if ($borradorGeneradaPorIa)
+                    <div class="mt-4">
+                        <label for="tipo-evento-calendario-publicacion" class="mb-1 block text-xs font-semibold text-slate-700">
+                            Tipo de evento en el calendario <span class="font-normal text-slate-400">(opcional)</span>
+                        </label>
+                        <select
+                            id="tipo-evento-calendario-publicacion"
+                            wire:model="tipoEventoCalendarioPublicacion"
+                            class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-100"
+                        >
+                            <option value="">Sin seleccionar (Evento por defecto)</option>
+                            <option value="{{ \App\Models\CalendarioEvento::TIPO_QUIZ }}">Quiz</option>
+                            <option value="{{ \App\Models\CalendarioEvento::TIPO_PARCIAL }}">Parcial</option>
+                            <option value="{{ \App\Models\CalendarioEvento::TIPO_EVENTO }}">Evento</option>
+                            <option value="{{ \App\Models\CalendarioEvento::TIPO_IMPORTANTE }}">Importante</option>
+                        </select>
+                        <p class="mt-1 text-[11px] text-slate-500">
+                            Al publicar, se añadirá automáticamente al calendario del grupo sin duplicados.
+                        </p>
+                    </div>
+                @endif
+
                 @if ($publicacionConCambios)
                     <p class="mt-2 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs text-blue-700">
                         Se guardarán los cambios del formulario antes de publicar.
@@ -1653,13 +1785,33 @@
                         </h3>
                     </div>
 
-                    <button
-                        type="button"
-                        wire:click="cerrarPublicacion"
-                        class="shrink-0 rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
-                    >
-                        Cerrar
-                    </button>
+                    <div class="flex shrink-0 flex-wrap items-center gap-2">
+                        <a
+                            href="{{ route('docente.quizzes.pdf.ver', $publicacionSeleccionada->id) }}"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            class="rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2 text-sm font-semibold text-indigo-700 transition hover:bg-indigo-100"
+                        >
+                            Ver PDF
+                        </a>
+
+                        <a
+                            href="{{ route('docente.quizzes.pdf.descargar', $publicacionSeleccionada->id) }}"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            class="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
+                        >
+                            Descargar PDF
+                        </a>
+
+                        <button
+                            type="button"
+                            wire:click="cerrarPublicacion"
+                            class="shrink-0 rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
+                        >
+                            Cerrar
+                        </button>
+                    </div>
                 </div>
 
                 <div class="mt-5 grid gap-4 rounded-xl bg-slate-50 p-4 text-sm sm:grid-cols-2">
@@ -1763,6 +1915,24 @@
                                     <p class="mt-1 text-sm font-semibold text-slate-800">
                                         {{ $pregunta->enunciado }}
                                     </p>
+
+                                    @if (! empty($visualesPublicacion[$pregunta->id]['data_uri']))
+                                        <figure class="mt-3 rounded-xl border border-slate-200 bg-slate-50 p-3 text-center">
+                                            <img
+                                                src="{{ $visualesPublicacion[$pregunta->id]['data_uri'] }}"
+                                                alt="{{ $visualesPublicacion[$pregunta->id]['titulo'] ?? 'Recurso visual' }}"
+                                                class="mx-auto max-h-72 w-auto max-w-full rounded-lg bg-white"
+                                            >
+                                            @if (! empty($visualesPublicacion[$pregunta->id]['titulo']) || ! empty($visualesPublicacion[$pregunta->id]['descripcion']))
+                                                <figcaption class="mt-2 text-xs text-slate-600">
+                                                    <span class="font-semibold text-slate-700">{{ $visualesPublicacion[$pregunta->id]['titulo'] ?? '' }}</span>
+                                                    @if (! empty($visualesPublicacion[$pregunta->id]['descripcion']))
+                                                        — {{ $visualesPublicacion[$pregunta->id]['descripcion'] }}
+                                                    @endif
+                                                </figcaption>
+                                            @endif
+                                        </figure>
+                                    @endif
 
                                     @if ($pregunta->tipo === 'oracion')
                                         <p class="mt-3 rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-500">

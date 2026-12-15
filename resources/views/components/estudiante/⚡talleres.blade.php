@@ -152,7 +152,7 @@
 
                                         {{-- Ver taller o archivo adjunto --}}
                                         @if ($actividad->archivo)
-                                            <a href="{{ asset('storage/' . ltrim($actividad->archivo, '/')) }}"
+                                            <a href="{{ route('estudiante.actividad.archivo.ver', $actividad) }}"
                                                target="_blank"
                                                rel="noopener noreferrer"
                                                @if ($revisada) aria-disabled="true" tabindex="-1" @endif
@@ -167,6 +167,22 @@
                                                           d="M2.036 12.322a1.012 1.012 0 010-.639C3.423 7.51 7.36 4.5 12 4.5c4.638 0 8.573 3.007 9.963 7.178.07.207.07.431 0 .639C20.577 16.49 16.64 19.5 12 19.5c-4.638 0-8.573-3.007-9.963-7.178z"/>
                                                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"
                                                           d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/>
+                                                </svg>
+                                            </a>
+
+                                            <a href="{{ route('estudiante.actividad.archivo.descargar', $actividad) }}"
+                                               @if ($revisada) aria-disabled="true" tabindex="-1" @endif
+                                               @class([
+                                                   'flex h-9 w-9 items-center justify-center rounded-lg border transition',
+                                                   'pointer-events-none cursor-not-allowed border-slate-200 bg-slate-100 text-slate-300' => $revisada,
+                                                   'border-slate-200 bg-white text-slate-500 hover:bg-slate-50 hover:text-slate-700' => !$revisada,
+                                               ])
+                                               aria-label="Descargar archivo / PDF"
+                                               title="{{ $revisada ? 'Taller revisado: descarga bloqueada' : 'Descargar archivo / PDF' }}">
+                                                <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M12 3v12"/>
+                                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M7 10l5 5 5-5"/>
+                                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M5 21h14"/>
                                                 </svg>
                                             </a>
                                         @else

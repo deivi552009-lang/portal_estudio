@@ -2,21 +2,70 @@
 
 namespace App\Services;
 
+use App\Models\CalendarioEvento;
 use App\Models\Evaluacion;
 use App\Models\EvaluacionDigital;
 use App\Models\EvaluacionDigitalOpcion;
 use App\Models\EvaluacionDigitalPregunta;
 use App\Models\Grupo;
+use App\Services\Ia\VisualizacionPdfIaService;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\ValidationException;
 use JsonException;
 
 class EvaluacionesDigitalesService
 {
+    /**
+     * @var array<string, bool>
+     */
+    private static array $columnasCache = [];
+
+    public static function columnaGeneradaPorIaDisponible(): bool
+    {
+        return self::tieneColumna('evaluaciones_digitales', 'generada_por_ia');
+    }
+
+    public static function columnaRecursoVisualDisponible(): bool
+    {
+        return self::tieneColumna('evaluacion_digital_preguntas', 'recurso_visual');
+    }
+
+    private static function tieneColumna(string $tabla, string $columna): bool
+    {
+        if (app()->runningUnitTests()) {
+            return Schema::hasTable($tabla) && Schema::hasColumn($tabla, $columna);
+        }
+
+        $connection = (string) config('database.default', 'pgsql');
+        $schema = (string) config("database.connections.{$connection}.search_path", 'public');
+        $clave = "schema_has_col:{$connection}:{$schema}:{$tabla}.{$columna}";
+
+        if (self::$columnasCache[$clave] ?? false) {
+            return true;
+        }
+
+        if (Cache::get($clave) === true) {
+            self::$columnasCache[$clave] = true;
+
+            return true;
+        }
+
+        $existe = Schema::hasTable($tabla) && Schema::hasColumn($tabla, $columna);
+
+        if ($existe) {
+            Cache::put($clave, true, now()->addHours(12));
+            self::$columnasCache[$clave] = true;
+        }
+
+        return $existe;
+    }
+
     public function crearBorrador(Grupo $grupo, array $datos): EvaluacionDigital
     {
         $this->autorizarGrupo($grupo);
@@ -29,9 +78,10 @@ class EvaluacionesDigitalesService
 
         $preguntas = $datos['preguntas'] ?? [];
         $this->validarPreguntasBorrador($preguntas);
+        $generadaPorIa = (bool) ($datos['generada_por_ia'] ?? false);
 
         try {
-            return DB::transaction(function () use ($grupo, $configuracion, $preguntas) {
+            return DB::transaction(function () use ($grupo, $configuracion, $preguntas, $generadaPorIa) {
                 /*
                  * Se relee el grupo y su docente dentro de la transacción
                  * para que la autorización use el estado actual y no una
@@ -56,14 +106,20 @@ class EvaluacionesDigitalesService
                     );
                 }
 
-                $digital = EvaluacionDigital::create(array_merge(
+                $atributosCreacion = array_merge(
                     $configuracion,
                     [
                         'grupo_id' => $grupoActual->id,
                         'estado' => EvaluacionDigital::ESTADO_BORRADOR,
                         'publicada_at' => null,
                     ]
-                ));
+                );
+
+                if (self::columnaGeneradaPorIaDisponible()) {
+                    $atributosCreacion['generada_por_ia'] = $generadaPorIa;
+                }
+
+                $digital = EvaluacionDigital::create($atributosCreacion);
 
                 $this->sincronizarPreguntas($digital, $preguntas);
 
@@ -152,7 +208,8 @@ class EvaluacionesDigitalesService
      */
     public function publicar(
         EvaluacionDigital $borrador,
-        string $huellaEsperada
+        string $huellaEsperada,
+        ?string $tipoEventoCalendario = null
     ): EvaluacionDigital {
         if (trim($huellaEsperada) === '') {
             throw ValidationException::withMessages([
@@ -162,9 +219,10 @@ class EvaluacionesDigitalesService
 
         $borrador->loadMissing('grupo.docente');
         $this->autorizarGrupo($borrador->grupo);
+        $recienPublicada = false;
 
         try {
-            return DB::transaction(function () use ($borrador, $huellaEsperada) {
+            $publicada = DB::transaction(function () use ($borrador, $huellaEsperada, &$recienPublicada) {
                 $digital = EvaluacionDigital::query()
                     ->with('grupo.docente')
                     ->whereKey($borrador->id)
@@ -316,6 +374,7 @@ class EvaluacionesDigitalesService
                 $digital->estado = EvaluacionDigital::ESTADO_PUBLICADA;
                 $digital->publicada_at = now();
                 $digital->save();
+                $recienPublicada = true;
 
                 return $digital->fresh([
                     'preguntas.opciones',
@@ -325,6 +384,46 @@ class EvaluacionesDigitalesService
         } catch (QueryException $e) {
             $this->convertirConflictoDeIntegridad($e);
         }
+
+        if (
+            $recienPublicada
+            && self::columnaGeneradaPorIaDisponible()
+            && (bool) $publicada->generada_por_ia
+            && CalendarioService::tablasDisponibles()
+        ) {
+            $publicada->loadMissing(['grupo.docente', 'grupo.materia']);
+
+            if ($publicada->grupo !== null && $publicada->grupo->docente !== null) {
+                $registro = app(CalendarioService::class)->registrarEventoDesdePublicacionIa(
+                    $publicada->grupo->docente,
+                    $publicada->grupo,
+                    [
+                        'origen_tipo' => CalendarioEvento::ORIGEN_EVALUACION_DIGITAL_IA,
+                        'origen_id' => (int) $publicada->id,
+                        'tipo_seleccionado' => $tipoEventoCalendario,
+                        'tipo_origen' => (string) $publicada->tipo,
+                        'titulo' => (string) $publicada->titulo,
+                        'descripcion' => null,
+                        'fecha' => $publicada->fecha?->format('Y-m-d'),
+                        'hora_inicio' => $publicada->hora_inicio
+                            ? substr((string) $publicada->hora_inicio, 0, 5)
+                            : '08:00',
+                        'hora_fin' => $publicada->hora_fin
+                            ? substr((string) $publicada->hora_fin, 0, 5)
+                            : null,
+                    ]
+                );
+
+                if ($registro['creado']) {
+                    app(CalendarioNotificacionService::class)->notificarNuevoEventoCalendarioDocente(
+                        $registro['evento'],
+                        $publicada->grupo->docente
+                    );
+                }
+            }
+        }
+
+        return $publicada;
     }
 
     /**
@@ -348,12 +447,22 @@ class EvaluacionesDigitalesService
                     fn ($opcion) => (bool) $opcion->es_correcta
                 );
 
-                return [
+                $item = [
                     'enunciado' => $pregunta->enunciado,
                     'tipo' => $pregunta->tipo,
                     'opciones' => $opciones->pluck('texto')->all(),
                     'correcta' => $correcta === false ? null : $correcta,
                 ];
+
+                if (
+                    self::columnaRecursoVisualDisponible()
+                    && is_array($pregunta->recurso_visual)
+                    && $pregunta->recurso_visual !== []
+                ) {
+                    $item['recurso_visual'] = $pregunta->recurso_visual;
+                }
+
+                return $item;
             })
             ->values()
             ->all();
@@ -534,6 +643,10 @@ class EvaluacionesDigitalesService
             $normalizados['archivo'] = $archivo === '' ? null : $archivo;
         }
 
+        if (array_key_exists('generada_por_ia', $datos)) {
+            $normalizados['generada_por_ia'] = (bool) $datos['generada_por_ia'];
+        }
+
         if (array_key_exists('preguntas', $datos)) {
             if (! is_array($datos['preguntas'])) {
                 throw ValidationException::withMessages([
@@ -566,6 +679,27 @@ class EvaluacionesDigitalesService
                 : '',
             'opciones' => [],
         ];
+
+        if (array_key_exists('recurso_visual', $pregunta)) {
+            if ($pregunta['recurso_visual'] === null || $pregunta['recurso_visual'] === '') {
+                $normalizada['recurso_visual'] = null;
+            } elseif (is_array($pregunta['recurso_visual'])) {
+                $visualNormalizado = app(VisualizacionPdfIaService::class)
+                    ->normalizarEspecificacion($pregunta['recurso_visual']);
+
+                if ($visualNormalizado === null) {
+                    throw ValidationException::withMessages([
+                        'preguntas' => 'El recurso visual de una pregunta no es válido o contiene elementos no permitidos.',
+                    ]);
+                }
+
+                $normalizada['recurso_visual'] = $visualNormalizado;
+            } else {
+                throw ValidationException::withMessages([
+                    'preguntas' => 'El recurso visual de cada pregunta debe tener una estructura válida.',
+                ]);
+            }
+        }
 
         if (! array_key_exists('opciones', $pregunta)) {
             return $normalizada;
@@ -1118,13 +1252,20 @@ class EvaluacionesDigitalesService
         array $preguntas
     ): void {
         $digital->preguntas()->delete();
+        $guardarVisual = self::columnaRecursoVisualDisponible();
 
         foreach ($preguntas as $indice => $datosPregunta) {
-            $pregunta = $digital->preguntas()->create([
+            $atributosPregunta = [
                 'orden' => $indice + 1,
                 'enunciado' => $datosPregunta['enunciado'],
                 'tipo' => $datosPregunta['tipo'],
-            ]);
+            ];
+
+            if ($guardarVisual) {
+                $atributosPregunta['recurso_visual'] = $datosPregunta['recurso_visual'] ?? null;
+            }
+
+            $pregunta = $digital->preguntas()->create($atributosPregunta);
 
             $opcionCorrectaId = null;
 

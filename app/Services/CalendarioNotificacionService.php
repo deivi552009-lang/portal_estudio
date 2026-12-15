@@ -286,6 +286,100 @@ class CalendarioNotificacionService
     }
 
     /**
+     * Notifica al docente de forma idempotente cuando se añade un nuevo evento al calendario tras publicar desde IA.
+     */
+    public function notificarNuevoEventoCalendarioDocente(CalendarioEvento $evento, Docente $docente): int
+    {
+        if (! self::tablaDisponible() || $docente->user_id === null) {
+            return 0;
+        }
+
+        $evento->loadMissing(['grupos.materia']);
+
+        $fechaStr = $evento->fecha?->format('Y-m-d')
+            ?? Carbon::now(CalendarioService::ZONA_HORARIA)->toDateString();
+
+        $fechaCarbon = Carbon::createFromFormat('Y-m-d', $fechaStr, CalendarioService::ZONA_HORARIA);
+        $fechaBonita = $fechaCarbon instanceof Carbon ? $fechaCarbon->format('d/m/Y') : $fechaStr;
+
+        $horaTexto = $this->formatearHorarioEvento($evento->hora_inicio, $evento->hora_fin);
+        $horaCorta = $this->formatearHora12($evento->hora_inicio);
+        $horaEvento = $horaCorta !== null ? mb_substr($horaCorta, 0, 30, 'UTF-8') : null;
+        $subtitulo = $this->resolverSubtituloEventoManual($evento);
+        $etiqueta = $evento->etiquetaTipo();
+
+        $mensajeBase = "Se añadió \"{$evento->titulo}\" ({$etiqueta}) al calendario para el {$fechaBonita}";
+        $detalles = array_filter([
+            $horaTexto !== '' ? $horaTexto : null,
+            $subtitulo !== '' ? $subtitulo : null,
+        ], fn (?string $parte): bool => is_string($parte) && $parte !== '');
+
+        $mensaje = $detalles !== []
+            ? $mensajeBase.' · '.implode(' · ', $detalles)
+            : $mensajeBase.'.';
+
+        $esDestacadoRose = (bool) $evento->es_importante
+            || in_array($evento->tipo, [
+                CalendarioEvento::TIPO_IMPORTANTE,
+                CalendarioEvento::TIPO_PARCIAL,
+            ], true);
+
+        $color = match (true) {
+            $esDestacadoRose => 'rose',
+            $evento->tipo === CalendarioEvento::TIPO_QUIZ => 'violet',
+            in_array($evento->tipo, [
+                CalendarioEvento::TIPO_INSTITUCIONAL,
+                CalendarioEvento::TIPO_REUNION,
+                CalendarioEvento::TIPO_TUTORIA,
+            ], true) => 'amber',
+            default => 'blue',
+        };
+
+        $grupoIds = $evento->grupos
+            ->pluck('id')
+            ->map(fn ($id): int => (int) $id)
+            ->values()
+            ->all();
+
+        $meta = [
+            'clave' => "evento-{$evento->id}",
+            'color' => $color,
+            'etiqueta' => $etiqueta,
+            'subtitulo' => $subtitulo,
+            'hora_texto' => $horaTexto,
+            'es_importante' => (bool) $evento->es_importante,
+            'grupo_ids' => $grupoIds,
+            'evento_id' => (int) $evento->id,
+        ];
+
+        $modelo = new CalendarioNotificacion;
+        $ahora = now();
+        $fechaEventoDb = $modelo->fromDateTime($fechaStr);
+        $timestampDb = $modelo->fromDateTime($ahora);
+
+        $insertadas = CalendarioNotificacion::query()->insertOrIgnore([
+            'user_id' => (int) $docente->user_id,
+            'origen_tipo' => CalendarioNotificacion::ORIGEN_EVENTO_CREADO,
+            'origen_id' => (int) $evento->id,
+            'fecha_evento' => $fechaEventoDb,
+            'hora_evento' => $horaEvento,
+            'titulo' => 'Nuevo evento añadido al calendario',
+            'mensaje' => $mensaje,
+            'meta' => json_encode($meta, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
+            'leida_at' => null,
+            'mostrada_toast_at' => null,
+            'created_at' => $timestampDb,
+            'updated_at' => $timestampDb,
+        ]);
+
+        if ($insertadas > 0 && $fechaStr === Carbon::now(CalendarioService::ZONA_HORARIA)->toDateString()) {
+            self::invalidarCacheSyncGlobal();
+        }
+
+        return $insertadas;
+    }
+
+    /**
      * Genera las notificaciones del día para todos los docentes y estudiantes en bloques de 100.
      */
     public function generarNotificacionesDelDiaGlobal(?CarbonInterface $hoy = null): int
