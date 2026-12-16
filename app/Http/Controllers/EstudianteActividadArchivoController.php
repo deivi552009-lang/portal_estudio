@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Actividad;
+use App\Services\ActividadesService;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -47,6 +48,14 @@ class EstudianteActividadArchivoController extends Controller
             ->exists();
 
         abort_unless($inscrito, 403);
+
+        if (
+            ActividadesService::columnasIndividualesDisponibles()
+            && (bool) $actividad->es_individual
+            && ! $actividad->estudiantes()->where('estudiantes.id', $estudiante->id)->exists()
+        ) {
+            abort(403);
+        }
 
         $ruta = (string) ($actividad->archivo ?? '');
 

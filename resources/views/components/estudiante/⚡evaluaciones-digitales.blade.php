@@ -425,9 +425,27 @@
                                                 {{ $tipoPregunta($pregunta['tipo']) }}
                                             </p>
 
-                                            <p class="mt-1 text-sm font-semibold text-slate-800">
-                                                {{ $pregunta['enunciado'] }}
-                                            </p>
+                                            @if (! empty($pregunta['segmentos_enunciado']))
+                                                <div class="mt-1 space-y-2">
+                                                    @foreach ($pregunta['segmentos_enunciado'] as $seg)
+                                                        @if (($seg['tipo'] ?? '') === 'imagen')
+                                                            <figure class="rounded-xl border border-slate-200 bg-slate-50 p-3 text-center">
+                                                                <img
+                                                                    src="{{ $seg['data_uri'] }}"
+                                                                    alt="{{ $seg['alt'] }}"
+                                                                    class="mx-auto max-h-80 w-auto max-w-full rounded-lg bg-white"
+                                                                >
+                                                            </figure>
+                                                        @else
+                                                            <p class="whitespace-pre-line text-sm font-semibold text-slate-800">{{ $seg['contenido'] }}</p>
+                                                        @endif
+                                                    @endforeach
+                                                </div>
+                                            @else
+                                                <p class="mt-1 text-sm font-semibold text-slate-800">
+                                                    {{ $pregunta['enunciado'] }}
+                                                </p>
+                                            @endif
 
                                             @if (! empty($pregunta['visual']['data_uri']))
                                                 <figure class="mt-3 rounded-xl border border-slate-200 bg-slate-50 p-3 text-center">

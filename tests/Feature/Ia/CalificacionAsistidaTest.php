@@ -1296,6 +1296,10 @@ class CalificacionAsistidaTest extends TestCase
                     '2026_12_13_000003_create_guia_estudio_temarios_table.php',
                     '2026_12_14_000001_add_documento_pdf_columns_to_ia_borradores_talleres_table.php',
                     '2026_12_14_000002_add_ia_visuales_y_calendario_origen_columns.php',
+                    '2026_12_15_000001_add_contenido_documento_to_guias_estudio_table.php',
+                    '2026_12_16_000001_add_imagenes_adjuntas_to_guias_estudio_table.php',
+                    '2026_12_16_000002_add_imagenes_adjuntas_to_evaluaciones_digitales_table.php',
+                    '2026_12_16_000003_add_imagenes_e_individuales_to_actividades_y_borradores_tables.php',
                 ], true)
         ));
         $this->assertSame([], $migracionesPostFase8);
@@ -1325,6 +1329,9 @@ class CalificacionAsistidaTest extends TestCase
             'publicacion_programada',
             'programada_at',
             'enlaces',
+            'contenido_documento',
+            'generada_por_ia',
+            'imagenes_adjuntas',
         ], Schema::getColumnListing('guias_estudio'));
 
         $this->assertSame([

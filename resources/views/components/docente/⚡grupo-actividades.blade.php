@@ -46,13 +46,11 @@
 
                         <div>
                             <h2 class="text-lg font-bold text-slate-800">
-                                {{ $actividadEditandoId ? 'Editar actividad' : 'Nueva actividad' }}
+                                Nueva actividad
                             </h2>
 
                             <p class="mt-1 text-sm text-slate-500">
-                                {{ $actividadEditandoId
-                                    ? 'Modifica la información de la actividad.'
-                                    : 'Publica una actividad para tus estudiantes.' }}
+                                Publica una actividad para tus estudiantes.
                             </p>
                         </div>
 
@@ -60,7 +58,7 @@
 
 
                     <form
-                        wire:submit="{{ $actividadEditandoId ? 'actualizarActividad' : 'crearActividad' }}"
+                        wire:submit="crearActividad"
                         class="mt-6 space-y-5"
                     >
 
@@ -374,31 +372,17 @@
                             <button
                                 type="submit"
                                 wire:loading.attr="disabled"
+                                wire:target="crearActividad,archivo"
                                 class="flex-1 rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-emerald-700 disabled:opacity-50"
                             >
-                                <span wire:loading.remove>
-                                    {{ $actividadEditandoId
-                                        ? 'Guardar cambios'
-                                        : 'Publicar actividad' }}
+                                <span wire:loading.remove wire:target="crearActividad">
+                                    Publicar actividad
                                 </span>
 
-                                <span wire:loading>
+                                <span wire:loading wire:target="crearActividad">
                                     Guardando...
                                 </span>
                             </button>
-
-
-                            @if ($actividadEditandoId)
-
-                                <button
-                                    type="button"
-                                    wire:click="limpiarFormulario"
-                                    class="rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm font-medium text-slate-600 hover:bg-slate-50"
-                                >
-                                    Cancelar
-                                </button>
-
-                            @endif
 
                         </div>
 
@@ -1402,250 +1386,893 @@
 @endif
 
 @if ($mostrarModalPublicarBorrador)
-    <div class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
-            <div
-                class="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white p-6 shadow-xl"
-                role="dialog"
-                aria-modal="true"
-                aria-labelledby="titulo-modal-publicar-borrador"
-            >
-                <div class="flex items-start justify-between gap-3">
-                    <div>
-                        <span class="inline-flex items-center rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-semibold text-amber-800">
-                            Solo borrador · No visible para estudiantes
-                        </span>
-                        <h2 id="titulo-modal-publicar-borrador" class="mt-2 text-lg font-bold text-slate-800">
-                            Revisar, editar PDF y publicar en Actividades
-                        </h2>
-                        <p class="mt-1 text-sm text-slate-500">
-                            Puedes editar el documento PDF y guardarlo como borrador cuantas veces necesites. Solo será visible para tus estudiantes cuando confirmes su publicación en Actividades.
-                        </p>
-                    </div>
-
-                    <button
-                        type="button"
-                        wire:click="cancelarPublicacionBorradorIa"
-                        class="rounded-lg px-2 py-1 text-sm font-semibold text-slate-500 hover:bg-slate-100"
-                    >
-                        ×
-                    </button>
+    <div class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-[1px]">
+        <div
+            class="flex max-h-[92vh] w-full max-w-5xl flex-col rounded-2xl bg-white shadow-2xl"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="titulo-modal-publicar-borrador"
+        >
+            {{-- Cabecera --}}
+            <div class="flex items-start justify-between gap-4 border-b border-slate-100 px-6 py-4">
+                <div>
+                    <span class="inline-flex items-center rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-semibold text-amber-800">
+                        Solo borrador · No visible para estudiantes
+                    </span>
+                    <h2 id="titulo-modal-publicar-borrador" class="mt-1.5 text-lg font-bold text-slate-900">
+                        Editar actividad borrador (IA)
+                    </h2>
+                    <p class="mt-0.5 text-xs text-slate-500">
+                        Edita los datos, inserta imágenes en el documento PDF y elige los destinatarios antes de publicar.
+                    </p>
                 </div>
 
-                @if ($borradorTienePdf && $borradorPublicarId)
-                    <div class="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-indigo-200 bg-indigo-50/70 px-4 py-3">
-                        <div class="text-xs font-medium text-indigo-900">
-                            Documento PDF del borrador listo para revisión privada.
-                        </div>
-                        <div class="flex flex-wrap items-center gap-2">
-                            <a
-                                href="{{ route('docente.borradores-talleres.ver', $borradorPublicarId) }}"
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                class="inline-flex items-center rounded-lg border border-indigo-300 bg-white px-3 py-1.5 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100"
-                            >
-                                Ver PDF actual
-                            </a>
-                            <a
-                                href="{{ route('docente.borradores-talleres.descargar', $borradorPublicarId) }}"
-                                class="inline-flex items-center rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
-                            >
-                                Descargar PDF
-                            </a>
-                        </div>
-                    </div>
-                @endif
+                <button
+                    type="button"
+                    wire:click="cancelarPublicacionBorradorIa"
+                    aria-label="Cerrar panel"
+                    class="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-600"
+                >
+                    <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+                    </svg>
+                </button>
+            </div>
 
+            {{-- Cuerpo en 2 columnas (estilo Guías de Estudio) --}}
+            <div class="flex-1 overflow-y-auto px-6 py-5">
                 @if (session('mensaje_borrador'))
-                    <div class="mt-4 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-800">
+                    <div class="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-medium text-emerald-800">
                         {{ session('mensaje_borrador') }}
                     </div>
                 @endif
 
                 @error('borradorPublicar')
-                    <div class="mt-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+                    <div class="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-xs font-medium text-red-700">
                         {{ $message }}
                     </div>
                 @enderror
 
-                <div class="mt-5 space-y-4">
-                    @if ($borradorTipo === 'otro')
+                <div class="grid grid-cols-1 gap-6 lg:grid-cols-12">
+                    {{-- COLUMNA IZQUIERDA: INFORMACIÓN Y EDITOR PDF CON IMÁGENES --}}
+                    <div class="space-y-4 rounded-2xl border border-slate-200 bg-slate-50/40 p-5 lg:col-span-7">
+                        @if ($borradorTienePdf && $borradorPublicarId)
+                            <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-indigo-200 bg-indigo-50/70 px-3.5 py-2.5">
+                                <span class="text-xs font-semibold text-indigo-900">
+                                    PDF privado listo para revisión
+                                </span>
+                                <div class="flex flex-wrap items-center gap-2">
+                                    <a
+                                        href="{{ route('docente.borradores-talleres.ver', $borradorPublicarId) }}"
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        class="inline-flex items-center rounded-lg border border-indigo-300 bg-white px-2.5 py-1 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100"
+                                    >
+                                        Ver PDF
+                                    </a>
+                                    <a
+                                        href="{{ route('docente.borradores-talleres.descargar', $borradorPublicarId) }}"
+                                        class="inline-flex items-center rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
+                                    >
+                                        Descargar PDF
+                                    </a>
+                                </div>
+                            </div>
+                        @endif
+
+                        {{-- Tipo de actividad + Porcentaje --}}
+                        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                            <div>
+                                <label for="borrador-tipo" class="block text-xs font-semibold text-slate-700">
+                                    Tipo de actividad
+                                    <select
+                                        id="borrador-tipo"
+                                        wire:model.live="borradorTipo"
+                                        class="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
+                                    >
+                                        <option value="taller">Taller</option>
+                                        <option value="proyecto">Proyecto</option>
+                                        <option value="actividad">Actividad</option>
+                                        <option value="otro">Otro</option>
+                                    </select>
+                                </label>
+                                @error('borradorTipo')
+                                    <p class="mt-1 text-xs text-red-600">{{ $message }}</p>
+                                @enderror
+                            </div>
+
+                            <div>
+                                <div class="flex items-center justify-between gap-2">
+                                    <label for="borrador-porcentaje" class="block text-xs font-semibold text-slate-700">
+                                        Porcentaje (%)
+                                    </label>
+                                    <span class="rounded-md bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
+                                        Disponible: {{ number_format((float) $disponibleBorrador, 0) }} %
+                                    </span>
+                                </div>
+                                <input
+                                    id="borrador-porcentaje"
+                                    type="number"
+                                    min="0"
+                                    max="100"
+                                    step="0.01"
+                                    wire:model="borradorPorcentaje"
+                                    class="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
+                                >
+                                @error('borradorPorcentaje')
+                                    <p class="mt-1 text-xs text-red-600">{{ $message }}</p>
+                                @enderror
+                            </div>
+                        </div>
+
+                        @if ($borradorTipo === 'otro')
+                            <div>
+                                <label for="borrador-tipo-personalizado" class="block text-xs font-semibold text-slate-700">
+                                    Especificar tipo de actividad
+                                    <input
+                                        id="borrador-tipo-personalizado"
+                                        type="text"
+                                        maxlength="30"
+                                        wire:model="borradorTipoPersonalizado"
+                                        placeholder="Ej. Laboratorio, Exposición..."
+                                        class="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
+                                    >
+                                </label>
+                                @error('borradorTipoPersonalizado')
+                                    <p class="mt-1 text-xs text-red-600">{{ $message }}</p>
+                                @enderror
+                            </div>
+                        @endif
+
+                        {{-- Título --}}
                         <div>
-                            <label for="borrador-tipo-personalizado" class="mb-1 block text-sm font-medium text-slate-700">
-                                Tipo personalizado
+                            <label for="borrador-titulo" class="block text-xs font-semibold text-slate-700">
+                                Título
+                                <input
+                                    id="borrador-titulo"
+                                    type="text"
+                                    maxlength="255"
+                                    wire:model="borradorTitulo"
+                                    class="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm text-slate-800 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
+                                >
                             </label>
-                            <input
-                                id="borrador-tipo-personalizado"
-                                type="text"
-                                maxlength="30"
-                                wire:model="borradorTipoPersonalizado"
-                                class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-700 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-100"
-                            >
-                            @error('borradorTipoPersonalizado')
-                                <p class="mt-1 text-xs text-red-500">{{ $message }}</p>
+                            @error('borradorTitulo')
+                                <p class="mt-1 text-xs text-red-600">{{ $message }}</p>
                             @enderror
                         </div>
-                    @endif
 
-                    <div>
-                        <label for="borrador-titulo" class="mb-1 block text-sm font-medium text-slate-700">
-                            Título
-                        </label>
-                        <input
-                            id="borrador-titulo"
-                            type="text"
-                            maxlength="255"
-                            wire:model="borradorTitulo"
-                            class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-700 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-100"
-                        >
-                        @error('borradorTitulo')
-                            <p class="mt-1 text-xs text-red-500">{{ $message }}</p>
-                        @enderror
-                    </div>
-
-                    <div>
-                        <label for="borrador-descripcion" class="mb-1 block text-sm font-medium text-slate-700">
-                            Descripción / instrucciones de la actividad (breve)
-                        </label>
-                        <textarea
-                            id="borrador-descripcion"
-                            rows="3"
-                            wire:model="borradorDescripcion"
-                            placeholder="Instrucciones breves de entrega que se mostrarán en la tarjeta de Actividades."
-                            class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-700 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-100"
-                        ></textarea>
-                        @error('borradorDescripcion')
-                            <p class="mt-1 text-xs text-red-500">{{ $message }}</p>
-                        @enderror
-                    </div>
-
-                    <div>
-                        <label for="borrador-contenido-documento" class="mb-1 block text-sm font-medium text-slate-700">
-                            Contenido del documento PDF del taller
-                        </label>
-                        <textarea
-                            id="borrador-contenido-documento"
-                            rows="10"
-                            wire:model="borradorContenidoDocumento"
-                            placeholder="Objetivos, consignas, preguntas, ejercicios y criterios que irán en el archivo PDF."
-                            class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm leading-relaxed text-slate-700 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-100"
-                        ></textarea>
-                        <p class="mt-1 text-[11px] text-slate-400">
-                            Puedes usar encabezados con #, listas numeradas (1., 2.) y viñetas (-). Este contenido alimenta el PDF adjunto y no se pega en la descripción breve de Actividades.
-                        </p>
-                        @error('borradorContenidoDocumento')
-                            <p class="mt-1 text-xs text-red-500">{{ $message }}</p>
-                        @enderror
-                    </div>
-
-                <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                    <div>
-                        <label for="borrador-fecha-limite" class="mb-1 block text-sm font-medium text-slate-700">
-                            Fecha límite
-                        </label>
-                        <input
-                            id="borrador-fecha-limite"
-                            type="date"
-                            wire:model="borradorFechaLimite"
-                            class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-700 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-100"
-                        >
-                        @error('borradorFechaLimite')
-                            <p class="mt-1 text-xs text-red-500">{{ $message }}</p>
-                        @enderror
-                    </div>
-
-                    <div>
-                        <label for="borrador-hora-limite" class="mb-1 block text-sm font-medium text-slate-700">
-                            Hora límite
-                        </label>
-                        <input
-                            id="borrador-hora-limite"
-                            type="time"
-                            wire:model="borradorHoraLimite"
-                            class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-700 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-100"
-                        >
-                        @error('borradorHoraLimite')
-                            <p class="mt-1 text-xs text-red-500">{{ $message }}</p>
-                        @enderror
-                    </div>
-
-                    <div>
-                        <div class="mb-1 flex items-center justify-between gap-1">
-                            <label for="borrador-porcentaje" class="block text-sm font-medium text-slate-700">
-                                Porcentaje (%)
+                        {{-- Descripción breve --}}
+                        <div>
+                            <label for="borrador-descripcion" class="block text-xs font-semibold text-slate-700">
+                                Descripción breve
+                                <textarea
+                                    id="borrador-descripcion"
+                                    rows="2"
+                                    wire:model="borradorDescripcion"
+                                    placeholder="Instrucciones breves que verán los estudiantes en Actividades."
+                                    class="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm text-slate-800 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
+                                ></textarea>
                             </label>
-                            <span class="text-[11px] font-semibold text-emerald-700">
-                                Disp.: {{ number_format((float) $disponibleBorrador, 0) }} %
+                            @error('borradorDescripcion')
+                                <p class="mt-1 text-xs text-red-600">{{ $message }}</p>
+                            @enderror
+                        </div>
+
+                        {{-- Fecha límite + Hora límite --}}
+                        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                            <div>
+                                <label for="borrador-fecha-limite" class="block text-xs font-semibold text-slate-700">
+                                    Fecha límite
+                                    <input
+                                        id="borrador-fecha-limite"
+                                        type="date"
+                                        wire:model="borradorFechaLimite"
+                                        class="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
+                                    >
+                                </label>
+                                @error('borradorFechaLimite')
+                                    <p class="mt-1 text-xs text-red-600">{{ $message }}</p>
+                                @enderror
+                            </div>
+
+                            <div>
+                                <label for="borrador-hora-limite" class="block text-xs font-semibold text-slate-700">
+                                    Hora límite
+                                    <input
+                                        id="borrador-hora-limite"
+                                        type="time"
+                                        wire:model="borradorHoraLimite"
+                                        class="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
+                                    >
+                                </label>
+                                @error('borradorHoraLimite')
+                                    <p class="mt-1 text-xs text-red-600">{{ $message }}</p>
+                                @enderror
+                            </div>
+                        </div>
+
+                        {{-- Tipo de evento en calendario --}}
+                        <div>
+                            <label for="borrador-tipo-evento-calendario" class="block text-xs font-semibold text-slate-700">
+                                Tipo de evento en el calendario <span class="font-normal text-slate-400">(opcional)</span>
+                                <select
+                                    id="borrador-tipo-evento-calendario"
+                                    wire:model="borradorTipoEventoCalendario"
+                                    class="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
+                                >
+                                    <option value="">Sin seleccionar (Evento por defecto)</option>
+                                    <option value="{{ \App\Models\CalendarioEvento::TIPO_TALLER }}">Taller</option>
+                                    <option value="{{ \App\Models\CalendarioEvento::TIPO_PROYECTO }}">Proyecto</option>
+                                    <option value="{{ \App\Models\CalendarioEvento::TIPO_ACTIVIDAD }}">Actividad</option>
+                                    <option value="{{ \App\Models\CalendarioEvento::TIPO_EVENTO }}">Evento</option>
+                                    <option value="{{ \App\Models\CalendarioEvento::TIPO_IMPORTANTE }}">Importante</option>
+                                </select>
+                            </label>
+                            @error('borradorTipoEventoCalendario')
+                                <p class="mt-1 text-xs text-red-600">{{ $message }}</p>
+                            @enderror
+                        </div>
+
+                        {{-- Editor visual del contenido PDF con imágenes (estilo Guías de Estudio) --}}
+                        <div class="space-y-2.5 rounded-xl border border-slate-200 bg-white p-3.5">
+                            <div>
+                                <p class="text-sm font-semibold text-slate-800">Contenido del documento PDF</p>
+                                <p class="text-xs text-slate-500">Edita el contenido e inserta imágenes para regenerar el PDF automáticamente.</p>
+                            </div>
+
+                            <div
+                                wire:key="editor-borrador-taller-{{ $borradorPublicarId ?? 'nuevo' }}-{{ $borradorEditorVersion }}"
+                                x-data="window.crearEditorConImagenes($wire, { campoTexto: 'borradorContenidoDocumento', campoImagenes: 'borradorImagenes', campoSubida: 'borradorImagenNueva' })"
+                                @borrador-taller-editor-quitar-imagen.window="quitarTodosChipsDeClave($event.detail.clave)"
+                                class="space-y-2.5"
+                            >
+                                <div class="flex flex-wrap items-center justify-between gap-2">
+                                    <div class="flex items-center gap-2">
+                                        <button
+                                            type="button"
+                                            @click="abrirSelectorImagenes()"
+                                            :disabled="subiendoImagen"
+                                            class="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1.5 text-xs font-semibold text-blue-700 transition hover:bg-blue-100 disabled:cursor-not-allowed disabled:opacity-50"
+                                        >
+                                            <svg class="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                                            </svg>
+                                            <span>Insertar imagen</span>
+                                        </button>
+
+                                        <input
+                                            x-ref="inputImagen"
+                                            type="file"
+                                            accept="image/jpeg,image/png,image/webp"
+                                            multiple
+                                            @change="procesarArchivosImagen($event)"
+                                            class="sr-only"
+                                        >
+
+                                        <span
+                                            x-show="subiendoImagen"
+                                            x-cloak
+                                            x-text="progresoSubidaTexto || 'Cargando imagen...'"
+                                            class="text-xs font-medium text-blue-600"
+                                        ></span>
+                                    </div>
+
+                                    @if ($borradorImagenes !== [])
+                                        <span class="text-[11px] font-medium text-slate-500">
+                                            {{ count($borradorImagenes) }}/{{ \App\Services\ActividadesService::MAX_IMAGENES_BORRADOR }}
+                                            {{ count($borradorImagenes) === 1 ? 'imagen' : 'imágenes' }}
+                                        </span>
+                                    @endif
+                                </div>
+
+                                <div wire:ignore>
+                                    <div
+                                        id="borrador-contenido-documento"
+                                        x-ref="editorContenido"
+                                        contenteditable="true"
+                                        role="textbox"
+                                        aria-multiline="true"
+                                        aria-label="Contenido del documento PDF del taller"
+                                        data-placeholder="# Título de la sección&#10;Escribe las consignas, ejercicios o preguntas del documento PDF..."
+                                        @input="sincronizarConWire(); guardarSeleccion();"
+                                        @keydown="manejarTecla($event)"
+                                        @keyup="guardarSeleccion()"
+                                        @mouseup="guardarSeleccion()"
+                                        @click="manejarClickEditor($event)"
+                                        @blur="guardarSeleccion(); convertirTokensSueltosEnChips();"
+                                        @paste="manejarPegado($event)"
+                                        class="guia-editor-contenido min-h-[190px] max-h-[340px] w-full overflow-y-auto rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2.5 text-xs text-slate-800 focus:border-blue-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-100"
+                                    ></div>
+                                </div>
+
+                                <p
+                                    x-show="errorSubidaCliente !== ''"
+                                    x-cloak
+                                    x-text="errorSubidaCliente"
+                                    class="text-xs text-red-600"
+                                ></p>
+
+                                @error('borradorImagenNueva')
+                                    <p class="text-xs text-red-600">{{ $message }}</p>
+                                @enderror
+
+                                @error('borradorContenidoDocumento')
+                                    <p class="text-xs text-red-600">{{ $message }}</p>
+                                @enderror
+
+                                @if ($borradorImagenes !== [])
+                                    <div class="rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+                                        <div class="mb-2 flex items-center justify-between gap-2">
+                                            <p class="text-xs font-semibold text-slate-700">
+                                                Imágenes disponibles en el documento
+                                            </p>
+                                            <span class="text-[11px] text-slate-500">
+                                                Haz clic en una miniatura para ubicarla
+                                            </span>
+                                        </div>
+
+                                        <div class="grid grid-cols-3 gap-2.5 sm:grid-cols-4">
+                                            @foreach ($borradorImagenes as $imgBorrador)
+                                                @php
+                                                    $imgClave = (string) ($imgBorrador['clave'] ?? '');
+                                                    $imgEsIa = ($imgBorrador['origen'] ?? '') === 'visual_ia';
+                                                    $imgDesc = trim((string) (($imgBorrador['titulo'] ?? '') ?: ($imgBorrador['nombre'] ?? $imgClave)));
+                                                @endphp
+                                                <div
+                                                    wire:key="borrador-miniatura-{{ $imgClave }}"
+                                                    class="group relative rounded-xl border border-slate-200 bg-white p-1.5 shadow-sm transition hover:border-blue-300 hover:shadow"
+                                                >
+                                                    <button
+                                                        type="button"
+                                                        wire:click="eliminarImagenBorradorIa('{{ $imgClave }}')"
+                                                        @click.stop
+                                                        title="Quitar imagen del taller"
+                                                        aria-label="Quitar {{ $imgClave }} del taller"
+                                                        class="absolute -right-1.5 -top-1.5 z-10 inline-flex h-5 w-5 items-center justify-center rounded-full border border-slate-200 bg-white text-xs font-bold leading-none text-slate-500 shadow-sm transition hover:border-red-300 hover:bg-red-50 hover:text-red-600"
+                                                    >
+                                                        ×
+                                                    </button>
+
+                                                    <button
+                                                        type="button"
+                                                        @click="insertarImagenEnCursor('{{ $imgClave }}')"
+                                                        title="Insertar {{ $imgClave }} en el texto{{ $imgDesc !== '' ? ' · '.$imgDesc : '' }}"
+                                                        class="block w-full text-left"
+                                                    >
+                                                        <div class="flex h-16 w-full items-center justify-center overflow-hidden rounded-lg bg-slate-100/80">
+                                                            @if (! empty($imgBorrador['preview_data_uri']))
+                                                                <img
+                                                                    src="{{ $imgBorrador['preview_data_uri'] }}"
+                                                                    alt="{{ $imgDesc }}"
+                                                                    class="h-full w-full object-contain"
+                                                                >
+                                                            @else
+                                                                <svg class="h-6 w-6 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                                                                </svg>
+                                                            @endif
+                                                        </div>
+
+                                                        <div class="mt-1.5 flex items-center justify-between gap-1 px-0.5">
+                                                            <span class="truncate text-[11px] font-bold text-blue-700 group-hover:text-blue-800">
+                                                                {{ $imgClave }}
+                                                            </span>
+                                                            <span class="shrink-0 rounded px-1 py-0.5 text-[9px] font-semibold {{ $imgEsIa ? 'bg-violet-50 text-violet-700' : 'bg-slate-100 text-slate-600' }}">
+                                                                {{ $imgEsIa ? 'IA' : 'Img' }}
+                                                            </span>
+                                                        </div>
+                                                    </button>
+                                                </div>
+                                            @endforeach
+                                        </div>
+
+                                        <p class="mt-2.5 text-[11px] leading-relaxed text-slate-500">
+                                            Escribe el nombre (ej. <span class="font-semibold text-slate-700">img1</span>) o haz clic en una miniatura para ubicar la imagen en el texto. Pulsa <span class="font-semibold text-slate-700">×</span> en la ficha del texto para quitarla de esa posición, o <span class="font-semibold text-slate-700">×</span> en la miniatura para eliminarla.
+                                        </p>
+                                    </div>
+                                @endif
+                            </div>
+                        </div>
+                    </div>
+
+                    {{-- COLUMNA DERECHA: DESTINATARIOS (ESTILO GUÍAS DE ESTUDIO) --}}
+                    <div class="flex flex-col rounded-2xl border border-slate-200 bg-white p-5 lg:col-span-5">
+                        <div class="flex items-start gap-2.5">
+                            <svg class="mt-0.5 h-5 w-5 shrink-0 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z" />
+                            </svg>
+                            <div>
+                                <h4 class="text-base font-bold text-slate-900">Destinatarios</h4>
+                                <p class="text-xs text-slate-500">Estudiantes del grupo seleccionado</p>
+                            </div>
+                        </div>
+
+                        <label class="mt-4 flex cursor-pointer items-center gap-2.5 text-sm font-semibold text-slate-800">
+                            <input
+                                type="checkbox"
+                                wire:model.live="borradorEsIndividual"
+                                class="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                            >
+                            <span>Seleccionar estudiantes individualmente</span>
+                        </label>
+
+                        <div class="relative mt-3">
+                            <input
+                                type="text"
+                                wire:model.live.debounce.200ms="borradorBusquedaEstudiante"
+                                placeholder="Buscar estudiante..."
+                                class="w-full rounded-xl border border-slate-200 bg-white py-2 pl-3.5 pr-9 text-sm text-slate-700 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
+                            >
+                            <span class="pointer-events-none absolute inset-y-0 right-3 flex items-center text-slate-400">
+                                <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                                </svg>
                             </span>
                         </div>
-                        <input
-                            id="borrador-porcentaje"
-                            type="number"
-                            min="0"
-                            max="100"
-                            step="0.01"
-                            wire:model="borradorPorcentaje"
-                            class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-700 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-100"
-                        >
-                        @error('borradorPorcentaje')
-                            <p class="mt-1 text-xs text-red-500">{{ $message }}</p>
+
+                        <div class="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs font-semibold">
+                            @if ($borradorEsIndividual)
+                                <p class="text-blue-600" x-data>
+                                    <span x-text="($wire.borradorEstudianteIds || []).length">{{ count($borradorEstudianteIds) }}</span> de {{ $estudiantesGrupoBorradorTotal }} seleccionados
+                                </p>
+                                @if ($estudiantesGrupoBorradorTotal > 0)
+                                    <div class="flex items-center gap-2">
+                                        <button
+                                            type="button"
+                                            wire:click="seleccionarTodosEstudiantesBorrador"
+                                            class="text-[11px] font-semibold text-blue-600 hover:underline"
+                                        >
+                                            Seleccionar todos
+                                        </button>
+                                        <span class="text-slate-300">·</span>
+                                        <button
+                                            type="button"
+                                            wire:click="limpiarEstudiantesBorrador"
+                                            class="text-[11px] font-semibold text-slate-500 hover:underline"
+                                        >
+                                            Limpiar
+                                        </button>
+                                    </div>
+                                @endif
+                            @else
+                                <p class="text-blue-600">
+                                    Todos los estudiantes del grupo ({{ $estudiantesGrupoBorradorTotal }})
+                                </p>
+                            @endif
+                        </div>
+
+                        @error('borradorEstudianteIds')
+                            <p class="mt-1 text-xs text-red-600">{{ $message }}</p>
                         @enderror
+
+                        <div class="mt-2.5 max-h-[380px] flex-1 space-y-2 overflow-y-auto pr-1">
+                            @if ($estudiantesGrupoBorradorTotal === 0)
+                                <div class="rounded-xl border border-dashed border-slate-200 p-4 text-center text-xs text-slate-500">
+                                    Este grupo no tiene estudiantes inscritos aún.
+                                </div>
+                            @elseif ($estudiantesGrupoBorrador->isEmpty())
+                                <div class="rounded-xl border border-dashed border-slate-200 p-4 text-center text-xs text-slate-500">
+                                    No se encontraron estudiantes con ese criterio.
+                                </div>
+                            @else
+                                @php
+                                    $paletaAvataresBorrador = [
+                                        'bg-blue-600',
+                                        'bg-purple-600',
+                                        'bg-emerald-500',
+                                        'bg-amber-500',
+                                        'bg-indigo-600',
+                                        'bg-pink-600',
+                                    ];
+                                @endphp
+
+                                @foreach ($estudiantesGrupoBorrador as $estBorrador)
+                                    @php
+                                        $nombreEst = trim((string) ($estBorrador->user?->name ?? 'Estudiante'));
+                                        $partesNombre = preg_split('/\s+/u', $nombreEst, -1, PREG_SPLIT_NO_EMPTY) ?: ['E'];
+                                        $inicialesEst = count($partesNombre) >= 2
+                                            ? mb_strtoupper(mb_substr($partesNombre[0], 0, 1, 'UTF-8').mb_substr($partesNombre[1], 0, 1, 'UTF-8'), 'UTF-8')
+                                            : mb_strtoupper(mb_substr($partesNombre[0], 0, 2, 'UTF-8'), 'UTF-8');
+                                        $colorAvatar = $paletaAvataresBorrador[$estBorrador->id % count($paletaAvataresBorrador)];
+                                    @endphp
+
+                                    @if ($borradorEsIndividual)
+                                        <label
+                                            wire:key="est-borrador-{{ $estBorrador->id }}"
+                                            class="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-slate-100 bg-slate-50/50 px-3 py-2.5 transition hover:border-blue-200 hover:bg-blue-50/30"
+                                        >
+                                            <div class="flex min-w-0 items-center gap-3">
+                                                <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white {{ $colorAvatar }}">
+                                                    {{ $inicialesEst }}
+                                                </div>
+                                                <div class="min-w-0">
+                                                    <p class="truncate text-sm font-bold text-slate-900">{{ $nombreEst }}</p>
+                                                    <p class="truncate text-xs text-slate-500">{{ $estBorrador->user?->email ?? '' }}</p>
+                                                </div>
+                                            </div>
+
+                                            <input
+                                                type="checkbox"
+                                                wire:model="borradorEstudianteIds"
+                                                value="{{ $estBorrador->id }}"
+                                                class="h-4 w-4 shrink-0 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                                            >
+                                        </label>
+                                    @else
+                                        <div
+                                            wire:key="est-borrador-{{ $estBorrador->id }}"
+                                            class="flex items-center justify-between gap-3 rounded-xl border border-slate-100 bg-slate-50/50 px-3 py-2.5"
+                                        >
+                                            <div class="flex min-w-0 items-center gap-3">
+                                                <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white {{ $colorAvatar }}">
+                                                    {{ $inicialesEst }}
+                                                </div>
+                                                <div class="min-w-0">
+                                                    <p class="truncate text-sm font-bold text-slate-900">{{ $nombreEst }}</p>
+                                                    <p class="truncate text-xs text-slate-500">{{ $estBorrador->user?->email ?? '' }}</p>
+                                                </div>
+                                            </div>
+
+                                            <span
+                                                title="Incluido en el grupo"
+                                                class="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded bg-blue-100 text-blue-600"
+                                            >
+                                                <svg class="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7" />
+                                                </svg>
+                                            </span>
+                                        </div>
+                                    @endif
+                                @endforeach
+                            @endif
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            {{-- Pie del modal --}}
+            <div class="flex flex-wrap items-center justify-between gap-3 rounded-b-2xl border-t border-slate-100 bg-white px-6 py-4">
+                <p class="text-xs text-slate-500">
+                    @if ($borradorEsIndividual)
+                        La actividad estará disponible solo para los estudiantes seleccionados.
+                    @else
+                        La actividad estará disponible para todos los estudiantes del grupo.
+                    @endif
+                </p>
+
+                <div class="flex flex-wrap items-center gap-2.5">
+                    <button
+                        type="button"
+                        wire:click="cancelarPublicacionBorradorIa"
+                        class="rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
+                    >
+                        Cancelar
+                    </button>
+
+                    <button
+                        type="button"
+                        wire:click="guardarCambiosBorradorIa"
+                        wire:loading.attr="disabled"
+                        wire:target="guardarCambiosBorradorIa,confirmarPublicacionBorradorIa,borradorImagenNueva"
+                        class="rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-2 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100 disabled:opacity-50"
+                    >
+                        <span wire:loading.remove wire:target="guardarCambiosBorradorIa">Guardar borrador y actualizar PDF</span>
+                        <span wire:loading wire:target="guardarCambiosBorradorIa">Guardando...</span>
+                    </button>
+
+                    <button
+                        type="button"
+                        wire:click="confirmarPublicacionBorradorIa"
+                        wire:loading.attr="disabled"
+                        wire:target="guardarCambiosBorradorIa,confirmarPublicacionBorradorIa,borradorImagenNueva"
+                        class="rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-emerald-700 disabled:opacity-50"
+                    >
+                        <span wire:loading.remove wire:target="confirmarPublicacionBorradorIa">Publicar actividad</span>
+                        <span wire:loading wire:target="confirmarPublicacionBorradorIa">Publicando...</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+@endif
+
+{{-- PANEL FLOTANTE PARA EDITAR ACTIVIDAD PUBLICADA (PDF Y FECHA EN SOLO LECTURA) --}}
+@if ($mostrarModalEditarActividad && $actividadEditandoId)
+    <div class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-[1px]">
+        <div
+            class="flex max-h-[92vh] w-full max-w-5xl flex-col rounded-2xl bg-white shadow-2xl"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="titulo-modal-editar-actividad"
+        >
+            <div class="flex items-start justify-between gap-4 border-b border-slate-100 px-6 py-4">
+                <div>
+                    <span class="inline-flex items-center rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-700">
+                        Actividad publicada · Modo solo lectura para PDF
+                    </span>
+                    <h2 id="titulo-modal-editar-actividad" class="mt-1.5 text-lg font-bold text-slate-900">
+                        Editar actividad publicada
+                    </h2>
+                    <p class="mt-0.5 text-xs text-slate-500">
+                        Solo puedes cambiar la materia, tipo de actividad, porcentaje, título y descripción. El documento PDF y la fecha límite están en modo solo lectura.
+                    </p>
+                </div>
+
+                <button
+                    type="button"
+                    wire:click="cerrarModalEditarActividad"
+                    aria-label="Cerrar panel"
+                    class="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-600"
+                >
+                    <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+                    </svg>
+                </button>
+            </div>
+
+            <form wire:submit="actualizarActividad" class="flex min-h-0 flex-1 flex-col">
+                <div class="flex-1 overflow-y-auto px-6 py-5">
+                    <div class="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs font-medium text-amber-800">
+                        Actividad publicada · El documento PDF y la fecha límite están en modo solo lectura y no pueden modificarse.
+                    </div>
+
+                    <div class="grid grid-cols-1 gap-6 lg:grid-cols-12">
+                        {{-- Columna izquierda: campos permitidos + PDF solo lectura --}}
+                        <div class="space-y-4 rounded-2xl border border-slate-200 bg-slate-50/40 p-5 lg:col-span-7">
+                            {{-- Materia / grupo --}}
+                            <div>
+                                <label for="modal-editar-grupo" class="block text-xs font-semibold text-slate-700">
+                                    Materia / grupo
+                                    <select
+                                        id="modal-editar-grupo"
+                                        wire:model.live="grupoSeleccionadoId"
+                                        class="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
+                                    >
+                                        <option value="">Seleccionar materia...</option>
+                                        @foreach ($grupos as $grupo)
+                                            <option value="{{ $grupo->id }}">
+                                                {{ $grupo->materia->nombre }} · Sem. {{ $grupo->semestre }} - {{ $grupo->anio }}
+                                            </option>
+                                        @endforeach
+                                    </select>
+                                </label>
+                                @error('grupoSeleccionadoId')
+                                    <p class="mt-1 text-xs text-red-600">{{ $message }}</p>
+                                @enderror
+                            </div>
+
+                            {{-- Tipo + Porcentaje --}}
+                            <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                                <div>
+                                    <label for="modal-editar-tipo" class="block text-xs font-semibold text-slate-700">
+                                        Tipo de actividad
+                                        <select
+                                            id="modal-editar-tipo"
+                                            wire:model.live="tipo"
+                                            class="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
+                                        >
+                                            <option value="">Seleccionar tipo...</option>
+                                            <option value="taller">Taller</option>
+                                            <option value="proyecto">Proyecto</option>
+                                            <option value="actividad">Actividad</option>
+                                            <option value="otro">Otro</option>
+                                        </select>
+                                    </label>
+                                    @error('tipo')
+                                        <p class="mt-1 text-xs text-red-600">{{ $message }}</p>
+                                    @enderror
+                                </div>
+
+                                <div>
+                                    <div class="flex items-center justify-between gap-2">
+                                        <label for="modal-editar-porcentaje" class="block text-xs font-semibold text-slate-700">
+                                            Porcentaje (%)
+                                        </label>
+                                        <span class="rounded-md bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
+                                            Disponible: {{ number_format((float) $disponibleTaller, 0) }} %
+                                        </span>
+                                    </div>
+                                    @php
+                                        $maxEditarPct = max(0, (int) floor($disponibleTaller));
+                                    @endphp
+                                    <select
+                                        id="modal-editar-porcentaje"
+                                        wire:key="modal-porcentaje-{{ $actividadEditandoId }}-{{ $grupoSeleccionadoId }}-{{ $maxEditarPct }}"
+                                        wire:model="porcentajeTaller"
+                                        class="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
+                                    >
+                                        @for ($p = 0; $p <= $maxEditarPct; $p++)
+                                            <option value="{{ $p }}">{{ $p }} %</option>
+                                        @endfor
+                                    </select>
+                                    @error('porcentaje')
+                                        <p class="mt-1 text-xs text-red-600">{{ $message }}</p>
+                                    @enderror
+                                </div>
+                            </div>
+
+                            @if ($tipo === 'otro')
+                                <div>
+                                    <label for="modal-editar-tipo-personalizado" class="block text-xs font-semibold text-slate-700">
+                                        Especificar tipo de actividad
+                                        <input
+                                            id="modal-editar-tipo-personalizado"
+                                            type="text"
+                                            maxlength="30"
+                                            wire:model="tipoPersonalizado"
+                                            placeholder="Ej. Laboratorio, Exposición..."
+                                            class="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
+                                        >
+                                    </label>
+                                    @error('tipoPersonalizado')
+                                        <p class="mt-1 text-xs text-red-600">{{ $message }}</p>
+                                    @enderror
+                                </div>
+                            @endif
+
+                            {{-- Título --}}
+                            <div>
+                                <label for="modal-editar-titulo" class="block text-xs font-semibold text-slate-700">
+                                    Título
+                                    <input
+                                        id="modal-editar-titulo"
+                                        type="text"
+                                        maxlength="255"
+                                        wire:model="titulo"
+                                        class="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm text-slate-800 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
+                                    >
+                                </label>
+                                @error('titulo')
+                                    <p class="mt-1 text-xs text-red-600">{{ $message }}</p>
+                                @enderror
+                            </div>
+
+                            {{-- Descripción --}}
+                            <div>
+                                <label for="modal-editar-descripcion" class="block text-xs font-semibold text-slate-700">
+                                    Descripción
+                                    <textarea
+                                        id="modal-editar-descripcion"
+                                        rows="4"
+                                        wire:model="descripcion"
+                                        class="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm text-slate-800 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
+                                    ></textarea>
+                                </label>
+                                @error('descripcion')
+                                    <p class="mt-1 text-xs text-red-600">{{ $message }}</p>
+                                @enderror
+                            </div>
+
+                            {{-- Fecha y hora límite (solo lectura) --}}
+                            <div class="grid grid-cols-1 gap-3 border-t border-slate-200 pt-3 sm:grid-cols-2">
+                                <div>
+                                    <label class="block text-xs font-semibold text-slate-500">
+                                        Fecha límite (solo lectura)
+                                        <input
+                                            type="date"
+                                            value="{{ $actividadEditandoFechaOriginal }}"
+                                            disabled
+                                            class="mt-1.5 w-full cursor-not-allowed rounded-xl border border-slate-200 bg-slate-100 px-3 py-2 text-sm text-slate-500"
+                                        >
+                                    </label>
+                                </div>
+
+                                <div>
+                                    <label class="block text-xs font-semibold text-slate-500">
+                                        Hora límite (solo lectura)
+                                        <input
+                                            type="time"
+                                            value="{{ $actividadEditandoHoraOriginal }}"
+                                            disabled
+                                            class="mt-1.5 w-full cursor-not-allowed rounded-xl border border-slate-200 bg-slate-100 px-3 py-2 text-sm text-slate-500"
+                                        >
+                                    </label>
+                                </div>
+                            </div>
+
+                            {{-- Documento PDF adjunto (solo lectura) --}}
+                            <div class="rounded-xl border border-slate-200 bg-white p-3.5">
+                                <div class="flex flex-wrap items-center justify-between gap-2">
+                                    <div>
+                                        <p class="text-xs font-bold text-slate-700">Documento PDF / Archivo adjunto (solo lectura)</p>
+                                        <p class="mt-0.5 text-[11px] text-slate-500">
+                                            No es posible editar ni reemplazar el PDF de una actividad publicada.
+                                        </p>
+                                    </div>
+
+                                    @if ($actividadEditandoArchivo)
+                                        <div class="flex items-center gap-2">
+                                            <a
+                                                href="{{ asset('storage/' . $actividadEditandoArchivo) }}"
+                                                target="_blank"
+                                                rel="noopener noreferrer"
+                                                class="inline-flex items-center rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100"
+                                            >
+                                                Ver PDF
+                                            </a>
+                                            <a
+                                                href="{{ asset('storage/' . $actividadEditandoArchivo) }}"
+                                                download
+                                                class="inline-flex items-center rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
+                                            >
+                                                Descargar PDF
+                                            </a>
+                                        </div>
+                                    @else
+                                        <span class="rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-500">
+                                            Sin archivo adjunto
+                                        </span>
+                                    @endif
+                                </div>
+                            </div>
+                        </div>
+
+                        {{-- Columna derecha: Destinatarios (solo lectura) --}}
+                        <div class="flex flex-col rounded-2xl border border-slate-200 bg-white p-5 lg:col-span-5">
+                            <div class="flex items-start gap-2.5">
+                                <svg class="mt-0.5 h-5 w-5 shrink-0 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z" />
+                                </svg>
+                                <div>
+                                    <h4 class="text-base font-bold text-slate-900">Destinatarios</h4>
+                                    <p class="text-xs text-slate-500">Solo lectura en actividades publicadas</p>
+                                </div>
+                            </div>
+
+                            @if ($actividadEditandoEsIndividual)
+                                <p class="mt-4 text-xs font-semibold text-blue-600">
+                                    Actividad individual ({{ count($actividadEditandoEstudiantes) }} {{ count($actividadEditandoEstudiantes) === 1 ? 'estudiante' : 'estudiantes' }})
+                                </p>
+
+                                <div class="mt-3 max-h-[360px] flex-1 space-y-2 overflow-y-auto pr-1">
+                                    @forelse ($actividadEditandoEstudiantes as $estAsignado)
+                                        <div class="flex items-center justify-between gap-3 rounded-xl border border-slate-100 bg-slate-50/70 px-3 py-2.5">
+                                            <div class="min-w-0">
+                                                <p class="truncate text-sm font-semibold text-slate-800">{{ $estAsignado['nombre'] }}</p>
+                                                <p class="truncate text-xs text-slate-500">{{ $estAsignado['email'] }}</p>
+                                            </div>
+                                            <span class="rounded-full bg-blue-50 px-2 py-0.5 text-[10px] font-semibold text-blue-700">
+                                                Asignado
+                                            </span>
+                                        </div>
+                                    @empty
+                                        <div class="rounded-xl border border-dashed border-slate-200 p-4 text-center text-xs text-slate-500">
+                                            Sin estudiantes asignados.
+                                        </div>
+                                    @endforelse
+                                </div>
+                            @else
+                                <div class="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-4 text-xs text-slate-600">
+                                    <p class="font-semibold text-slate-800">Todos los estudiantes del grupo</p>
+                                    <p class="mt-1">
+                                        Esta actividad fue publicada para todo el grupo seleccionado.
+                                    </p>
+                                </div>
+                            @endif
+                        </div>
                     </div>
                 </div>
 
-                <div>
-                    <label for="borrador-tipo-evento-calendario" class="mb-1 block text-sm font-medium text-slate-700">
-                        Tipo de evento en el calendario <span class="text-xs font-normal text-slate-400">(opcional)</span>
-                    </label>
-                    <select
-                        id="borrador-tipo-evento-calendario"
-                        wire:model="borradorTipoEventoCalendario"
-                        class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-100"
+                <div class="flex flex-wrap items-center justify-end gap-2.5 rounded-b-2xl border-t border-slate-100 bg-white px-6 py-4">
+                    <button
+                        type="button"
+                        wire:click="cerrarModalEditarActividad"
+                        class="rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
                     >
-                        <option value="">Sin seleccionar (Evento por defecto)</option>
-                        <option value="{{ \App\Models\CalendarioEvento::TIPO_TALLER }}">Taller</option>
-                        <option value="{{ \App\Models\CalendarioEvento::TIPO_PROYECTO }}">Proyecto</option>
-                        <option value="{{ \App\Models\CalendarioEvento::TIPO_ACTIVIDAD }}">Actividad</option>
-                        <option value="{{ \App\Models\CalendarioEvento::TIPO_EVENTO }}">Evento</option>
-                        <option value="{{ \App\Models\CalendarioEvento::TIPO_IMPORTANTE }}">Importante</option>
-                    </select>
-                    <p class="mt-1 text-[11px] text-slate-400">
-                        Al publicar, se añadirá automáticamente al calendario del grupo sin duplicados.
-                    </p>
-                    @error('borradorTipoEventoCalendario')
-                        <p class="mt-1 text-xs text-red-500">{{ $message }}</p>
-                    @enderror
+                        Cancelar
+                    </button>
+
+                    <button
+                        type="submit"
+                        wire:loading.attr="disabled"
+                        wire:target="actualizarActividad"
+                        class="rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-emerald-700 disabled:opacity-50"
+                    >
+                        <span wire:loading.remove wire:target="actualizarActividad">Guardar cambios</span>
+                        <span wire:loading wire:target="actualizarActividad">Guardando...</span>
+                    </button>
                 </div>
-            </div>
-
-            <div class="mt-6 flex flex-wrap justify-end gap-2.5">
-                <button
-                    type="button"
-                    wire:click="cancelarPublicacionBorradorIa"
-                    class="rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50"
-                >
-                    Cancelar
-                </button>
-
-                <button
-                    type="button"
-                    wire:click="guardarCambiosBorradorIa"
-                    wire:loading.attr="disabled"
-                    wire:target="guardarCambiosBorradorIa,confirmarPublicacionBorradorIa"
-                    class="rounded-lg border border-indigo-200 bg-indigo-50 px-4 py-2 text-sm font-semibold text-indigo-700 transition hover:bg-indigo-100 disabled:opacity-50"
-                >
-                    Guardar borrador y actualizar PDF
-                </button>
-
-                <button
-                    type="button"
-                    wire:click="confirmarPublicacionBorradorIa"
-                    wire:loading.attr="disabled"
-                    wire:target="guardarCambiosBorradorIa,confirmarPublicacionBorradorIa"
-                    class="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
-                >
-                    Confirmar y publicar en Actividades
-                </button>
-            </div>
+            </form>
         </div>
     </div>
 @endif

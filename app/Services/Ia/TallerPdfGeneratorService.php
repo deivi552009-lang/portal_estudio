@@ -3,6 +3,7 @@
 namespace App\Services\Ia;
 
 use App\Models\IaBorradorTaller;
+use App\Services\ActividadesService;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -168,7 +169,10 @@ class TallerPdfGeneratorService
                 ? rtrim(rtrim(number_format((float) $borrador->porcentaje, 2, '.', ''), '0'), '.').' %'
                 : null,
             'instruccionesLineas' => $mostrarInstrucciones ? $this->dividirLineas($instrucciones) : [],
-            'bloques' => $this->parsearContenidoEnBloques($contenidoDocumento),
+            'bloques' => $this->parsearContenidoEnBloques(
+                $contenidoDocumento,
+                ActividadesService::columnaImagenesBorradorDisponible() ? $borrador->imagenesAdjuntasLista() : []
+            ),
             'generadoEn' => now('America/Bogota')->format('d/m/Y H:i'),
         ])
             ->setPaper('letter', 'portrait')
@@ -223,16 +227,32 @@ class TallerPdfGeneratorService
     }
 
     /**
-     * Convierte texto plano/Markdown ligero (y bloques cercados `visual-ia`) en bloques estructurados seguros para Blade.
+     * Convierte texto plano/Markdown ligero, bloques cercados `visual-ia` y marcadores `[[IMAGEN:imgN]]`
+     * en bloques estructurados seguros para Blade.
      *
+     * @param  array<int, array<string, mixed>>  $imagenesAdjuntas
      * @return array<int, array<string, mixed>>
      */
-    private function parsearContenidoEnBloques(string $contenido): array
+    private function parsearContenidoEnBloques(string $contenido, array $imagenesAdjuntas = []): array
     {
         $segmentos = $this->visualizacionService->extraerBloquesConVisuales($contenido);
 
         if ($segmentos === []) {
             return [];
+        }
+
+        $mapaImagenes = [];
+
+        foreach ($imagenesAdjuntas as $imagen) {
+            if (! is_array($imagen)) {
+                continue;
+            }
+
+            $clave = mb_strtolower(trim((string) ($imagen['clave'] ?? '')), 'UTF-8');
+
+            if (preg_match('/^img\d+$/', $clave) === 1 && ! isset($mapaImagenes[$clave])) {
+                $mapaImagenes[$clave] = $imagen;
+            }
         }
 
         $bloques = [];
@@ -244,14 +264,94 @@ class TallerPdfGeneratorService
                 continue;
             }
 
-            $bloquesTexto = $this->parsearTextoEnBloques((string) ($segmento['contenido'] ?? ''));
+            $textoSegmento = (string) ($segmento['contenido'] ?? '');
+            $partes = preg_split(
+                '/(\[\[\s*IMAGEN\s*:\s*img\d+\s*\]\])/iu',
+                $textoSegmento,
+                -1,
+                PREG_SPLIT_DELIM_CAPTURE
+            );
 
-            foreach ($bloquesTexto as $bloqueTexto) {
-                $bloques[] = $bloqueTexto;
+            if (! is_array($partes)) {
+                $partes = [$textoSegmento];
+            }
+
+            foreach ($partes as $parte) {
+                if (preg_match('/^\[\[\s*IMAGEN\s*:\s*(img\d+)\s*\]\]$/iu', $parte, $coincidencia) === 1) {
+                    $clave = mb_strtolower($coincidencia[1], 'UTF-8');
+
+                    if (isset($mapaImagenes[$clave])) {
+                        $bloqueImagen = $this->construirBloqueImagenAdjunta($mapaImagenes[$clave]);
+
+                        if ($bloqueImagen !== null) {
+                            $bloques[] = $bloqueImagen;
+                        }
+                    }
+
+                    continue;
+                }
+
+                $bloquesTexto = $this->parsearTextoEnBloques($parte);
+
+                foreach ($bloquesTexto as $bloqueTexto) {
+                    $bloques[] = $bloqueTexto;
+                }
             }
         }
 
         return $bloques;
+    }
+
+    /**
+     * @param  array<string, mixed>  $imagen
+     * @return array{tipo: string, clave: string, titulo: string, alt: string, data_uri: string}|null
+     */
+    private function construirBloqueImagenAdjunta(array $imagen): ?array
+    {
+        $clave = mb_strtolower(trim((string) ($imagen['clave'] ?? '')), 'UTF-8');
+        $ruta = trim((string) ($imagen['ruta'] ?? ''));
+
+        if (! ActividadesService::esRutaImagenBorradorValida($ruta)) {
+            return null;
+        }
+
+        if (! Storage::disk('local')->exists($ruta)) {
+            return null;
+        }
+
+        $bytes = Storage::disk('local')->get($ruta);
+
+        if (! is_string($bytes) || $bytes === '') {
+            return null;
+        }
+
+        $infoImagen = @getimagesizefromstring($bytes);
+
+        if (! is_array($infoImagen) || ! isset($infoImagen[2])) {
+            return null;
+        }
+
+        $mime = match ($infoImagen[2]) {
+            IMAGETYPE_JPEG => 'image/jpeg',
+            IMAGETYPE_PNG => extension_loaded('gd') ? 'image/png' : null,
+            default => null,
+        };
+
+        if ($mime === null) {
+            return null;
+        }
+
+        $titulo = trim((string) ($imagen['titulo'] ?? ''));
+        $nombre = trim((string) ($imagen['nombre'] ?? ''));
+        $alt = $titulo !== '' ? $titulo : ($nombre !== '' ? $nombre : $clave);
+
+        return [
+            'tipo' => 'imagen_adjunta',
+            'clave' => $clave,
+            'titulo' => $titulo,
+            'alt' => $alt,
+            'data_uri' => 'data:'.$mime.';base64,'.base64_encode($bytes),
+        ];
     }
 
     /**

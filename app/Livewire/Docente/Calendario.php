@@ -631,6 +631,18 @@ class Calendario extends Component
         $this->cargarNotificaciones($this->tabActiva === 'notificaciones');
     }
 
+    #[On('ia-calendario-actualizado')]
+    public function sincronizarDesdeAsistenteIa(CalendarioService $calendarioService): void
+    {
+        if ($this->tablasDisponibles) {
+            $this->recargarDatosTrasMutacion($calendarioService);
+        }
+
+        if ($this->tablaNotificacionesDisponible) {
+            $this->cargarNotificaciones($this->tabActiva === 'notificaciones');
+        }
+    }
+
     public function render()
     {
         $hoyStr = Carbon::now(CalendarioService::ZONA_HORARIA)->toDateString();

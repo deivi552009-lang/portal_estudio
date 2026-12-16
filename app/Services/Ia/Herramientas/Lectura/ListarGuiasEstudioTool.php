@@ -5,6 +5,7 @@ namespace App\Services\Ia\Herramientas\Lectura;
 use App\Models\Docente;
 use App\Models\GuiaEstudio;
 use App\Models\IaConversacion;
+use App\Services\GuiaEstudioService;
 
 class ListarGuiasEstudioTool extends HerramientaLecturaBase
 {
@@ -69,6 +70,8 @@ class ListarGuiasEstudioTool extends HerramientaLecturaBase
             ->orderByDesc('id')
             ->get();
 
+        $columnasIaDisponibles = GuiaEstudioService::columnasContenidoIaDisponibles();
+
         return [
             'total' => $guias->count(),
             'guias' => $guias->map(static fn (GuiaEstudio $guia): array => [
@@ -86,6 +89,8 @@ class ListarGuiasEstudioTool extends HerramientaLecturaBase
                 'archivo_nombre' => $guia->archivo_nombre,
                 'archivo_extension' => $guia->archivo_extension,
                 'enlaces_count' => count($guia->enlacesLista()),
+                'generada_por_ia' => $columnasIaDisponibles ? $guia->esGeneradaPorIa() : false,
+                'tiene_contenido_editable' => $columnasIaDisponibles ? $guia->tieneContenidoDocumento() : false,
             ])->values()->all(),
         ];
     }

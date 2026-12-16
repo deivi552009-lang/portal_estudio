@@ -14,6 +14,9 @@
         modo: 'minimizado',
         mostrarHistorial: false,
         cargandoInicial: false,
+        enviandoMensaje: false,
+        mensajePendienteTexto: '',
+        mensajePendienteHora: '',
         posX: null,
         posY: null,
         arrastrando: false,
@@ -178,22 +181,159 @@
             }
         },
 
+        horaActualCorta() {
+            const ahora = new Date();
+            let horas = ahora.getHours();
+            const minutos = String(ahora.getMinutes()).padStart(2, '0');
+            const sufijo = horas >= 12 ? 'PM' : 'AM';
+            horas = horas % 12;
+            if (horas === 0) {
+                horas = 12;
+            }
+
+            return horas + ':' + minutos + ' ' + sufijo;
+        },
+
         ajustarAlturaInput() {
             const el = this.$refs.inputMensajeIa;
             if (!el) {
                 return;
             }
-            const maxAltura = 168;
+
+            const panel = this.$refs.panelAsistenteIa;
+            const altoPanel = panel ? panel.clientHeight : 0;
+            const esMaximizado = this.modo === 'maximizado';
+            const topeBase = esMaximizado ? 168 : 140;
+            const piso = esMaximizado ? 96 : 84;
+            const proporcion = esMaximizado ? 0.28 : 0.26;
+            const maxAltura = altoPanel > 0
+                ? Math.min(topeBase, Math.max(piso, Math.floor(altoPanel * proporcion)))
+                : topeBase;
+
+            const cont = this.$refs.mensajesContenedor;
+            const scrollTopAnterior = cont ? cont.scrollTop : 0;
+            const alturaAnterior = el.offsetHeight;
+            const estabaCercaDelFinal = cont
+                ? (cont.scrollHeight - cont.scrollTop - cont.clientHeight) <= 48
+                : false;
+
+            el.style.maxHeight = maxAltura + 'px';
             el.style.height = 'auto';
+
             if (el.scrollHeight === 0) {
                 el.style.overflowY = 'hidden';
                 return;
             }
+
             const borde = Math.max(0, el.offsetHeight - el.clientHeight);
             const alturaNecesaria = el.scrollHeight + borde;
             const altura = Math.min(alturaNecesaria, maxAltura);
             el.style.height = altura + 'px';
             el.style.overflowY = alturaNecesaria > maxAltura ? 'auto' : 'hidden';
+
+            if (cont) {
+                const delta = el.offsetHeight - alturaAnterior;
+                if (estabaCercaDelFinal) {
+                    cont.scrollTop = cont.scrollHeight;
+                    this.$nextTick(() => this.scrollAbajo());
+                } else {
+                    cont.scrollTop = Math.max(0, scrollTopAnterior + (delta > 0 ? delta : 0));
+                }
+            }
+        },
+
+        enviarFormulario() {
+            if (this.enviandoMensaje) {
+                return;
+            }
+
+            const el = this.$refs.inputMensajeIa;
+            if (el && el.disabled) {
+                return;
+            }
+
+            const texto = String((el ? el.value : this.$wire.mensajeInput) ?? '').trim();
+            if (texto === '') {
+                return;
+            }
+
+            this.enviandoMensaje = true;
+            this.mensajePendienteTexto = texto;
+            this.mensajePendienteHora = this.horaActualCorta();
+
+            if (el) {
+                el.value = '';
+            }
+            if (this.$wire && typeof this.$wire.set === 'function') {
+                this.$wire.set('mensajeInput', '', false);
+            }
+
+            this.ajustarAlturaInput();
+            this.$nextTick(() => this.scrollAbajo());
+
+            Promise.resolve(this.$wire.enviarMensaje(texto))
+                .catch(() => {})
+                .finally(() => {
+                    this.enviandoMensaje = false;
+                    this.mensajePendienteTexto = '';
+                    this.mensajePendienteHora = '';
+                    this.$nextTick(() => {
+                        const input = this.$refs.inputMensajeIa;
+                        if (
+                            input
+                            && typeof this.$wire.mensajeInput === 'string'
+                            && this.$wire.mensajeInput !== ''
+                            && input.value.trim() === ''
+                        ) {
+                            input.value = this.$wire.mensajeInput;
+                        }
+                        this.ajustarAlturaInput();
+                        this.scrollAbajo();
+                    });
+                });
+        },
+
+        enviarSugerencia(texto) {
+            const limpio = typeof texto === 'string' ? texto.trim() : '';
+            if (limpio === '' || this.enviandoMensaje) {
+                return;
+            }
+
+            this.enviandoMensaje = true;
+            this.mensajePendienteTexto = limpio;
+            this.mensajePendienteHora = this.horaActualCorta();
+
+            const el = this.$refs.inputMensajeIa;
+            if (el) {
+                el.value = '';
+            }
+            if (this.$wire && typeof this.$wire.set === 'function') {
+                this.$wire.set('mensajeInput', '', false);
+            }
+
+            this.ajustarAlturaInput();
+            this.$nextTick(() => this.scrollAbajo());
+
+            Promise.resolve(this.$wire.usarSugerencia(limpio))
+                .catch(() => {})
+                .finally(() => {
+                    this.enviandoMensaje = false;
+                    this.mensajePendienteTexto = '';
+                    this.mensajePendienteHora = '';
+                    this.$nextTick(() => {
+                        const input = this.$refs.inputMensajeIa;
+                        if (
+                            input
+                            && typeof this.$wire.mensajeInput === 'string'
+                            && this.$wire.mensajeInput !== ''
+                            && input.value.trim() === ''
+                        ) {
+                            input.value = this.$wire.mensajeInput;
+                        }
+                        this.ajustarAlturaInput();
+                        this.scrollAbajo();
+                    });
+                });
         },
 
         manejarEnterInput(event) {
@@ -201,18 +341,14 @@
                 return;
             }
             event.preventDefault();
+            if (this.enviandoMensaje) {
+                return;
+            }
             const el = event.currentTarget;
             if (!el || el.disabled || el.value.trim() === '') {
                 return;
             }
-            const form = el.closest('form');
-            const botonEnviar = form ? form.querySelector('button[type=\'submit\']') : null;
-            if (botonEnviar && botonEnviar.disabled) {
-                return;
-            }
-            if (form) {
-                form.requestSubmit();
-            }
+            this.enviarFormulario();
         },
 
         iniciarArrastre(event) {
@@ -408,6 +544,7 @@
          MODO 2 (FLOTANTE) Y MODO 3 (MAXIMIZADO A LA DERECHA)
     ========================================================== --}}
     <section
+        x-ref="panelAsistenteIa"
         x-cloak
         x-show="modo !== 'minimizado'"
         aria-label="Asistente de Portal Estudio"
@@ -679,7 +816,7 @@
         {{-- Área de mensajes --}}
         <div
             x-ref="mensajesContenedor"
-            class="flex-1 space-y-4 overflow-y-auto bg-white px-4 py-4"
+            class="flex-1 min-h-0 space-y-4 overflow-y-auto bg-white px-4 py-4"
         >
             {{-- Estado de carga inicial --}}
             <div
@@ -693,7 +830,7 @@
 
             @if ($mensajes === [])
                 {{-- Estado vacío / bienvenida --}}
-                <div wire:loading.remove wire:target="cargarSiNecesario" class="flex flex-col items-center px-2 pt-4 text-center">
+                <div x-show="!enviandoMensaje" wire:loading.remove wire:target="cargarSiNecesario" class="flex flex-col items-center px-2 pt-4 text-center">
                     <div class="flex h-14 w-14 items-center justify-center rounded-full bg-blue-600 text-white shadow-md ring-4 ring-blue-50">
                         <svg class="h-7 w-7" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true">
                             <path stroke-linecap="round" stroke-linejoin="round" d="M12 3v2m-4 4h8a4 4 0 014 4v3a4 4 0 01-4 4H8a4 4 0 01-4-4v-3a4 4 0 014-4z" />
@@ -711,7 +848,8 @@
                         @foreach ($sugerenciasRapidas as $sugerencia)
                             <button
                                 type="button"
-                                wire:click="usarSugerencia(@js($sugerencia))"
+                                @click="enviarSugerencia(@js($sugerencia))"
+                                :disabled="enviandoMensaje || {{ (! $iaHabilitada || ! $tablasDisponibles) ? 'true' : 'false' }}"
                                 wire:loading.attr="disabled"
                                 wire:target="enviarMensaje,usarSugerencia"
                                 @disabled(! $iaHabilitada || ! $tablasDisponibles)
@@ -773,13 +911,37 @@
                 <div class="flex items-start justify-between gap-2 rounded-2xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs text-emerald-800">
                     <div class="space-y-1">
                         <p class="font-medium leading-relaxed">{{ $avisoAccion }}</p>
-                        @if ($urlAccionConfirmada)
-                            <a
-                                href="{{ $urlAccionConfirmada }}"
-                                class="inline-flex items-center gap-1 font-semibold text-emerald-700 underline transition hover:text-emerald-900"
-                            >
-                                {{ $textoUrlAccionConfirmada ?: 'Ir a Mis borradores' }}
-                            </a>
+                        @if ($urlAccionConfirmada || $urlSecundariaAccionConfirmada || $urlTerciariaAccionConfirmada)
+                            <div class="flex flex-wrap items-center gap-3">
+                                @if ($urlAccionConfirmada)
+                                    <a
+                                        href="{{ $urlAccionConfirmada }}"
+                                        @if (str_contains((string) $urlAccionConfirmada, '/ver'))
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                        @endif
+                                        class="inline-flex items-center gap-1 font-semibold text-emerald-700 underline transition hover:text-emerald-900"
+                                    >
+                                        {{ $textoUrlAccionConfirmada ?: 'Ir a Mis borradores' }}
+                                    </a>
+                                @endif
+                                @if ($urlSecundariaAccionConfirmada)
+                                    <a
+                                        href="{{ $urlSecundariaAccionConfirmada }}"
+                                        class="inline-flex items-center gap-1 font-semibold text-emerald-700 underline transition hover:text-emerald-900"
+                                    >
+                                        {{ $textoUrlSecundariaAccionConfirmada ?: 'Ir a Guías de Estudio' }}
+                                    </a>
+                                @endif
+                                @if ($urlTerciariaAccionConfirmada)
+                                    <a
+                                        href="{{ $urlTerciariaAccionConfirmada }}"
+                                        class="inline-flex items-center gap-1 font-semibold text-emerald-700 underline transition hover:text-emerald-900"
+                                    >
+                                        {{ $textoUrlTerciariaAccionConfirmada ?: 'Ir a Guías de Estudio' }}
+                                    </a>
+                                @endif
+                            </div>
                         @endif
                     </div>
                     <button
@@ -799,9 +961,15 @@
                     $resumen = is_array($accion['resumen'] ?? null) ? $accion['resumen'] : [];
                     $muestra = is_array($resumen['muestra_preguntas'] ?? null) ? $resumen['muestra_preguntas'] : [];
                     $editandoEsta = $accionEditandoId === (int) $accion['id'];
-                    $esTaller = ($accion['herramienta'] ?? '') === 'crear_borrador_taller';
-                    $esValoracion = ($accion['herramienta'] ?? '') === 'aplicar_valoracion_abierta_confirmada';
+                    $herramientaAccion = (string) ($accion['herramienta'] ?? '');
+                    $esTaller = $herramientaAccion === 'crear_borrador_taller';
+                    $esValoracion = $herramientaAccion === 'aplicar_valoracion_abierta_confirmada';
+                    $esCrearGuia = $herramientaAccion === 'crear_borrador_guia_estudio';
+                    $esEditarGuia = $herramientaAccion === 'editar_borrador_guia_estudio';
+                    $esEliminarContenidoGuia = $herramientaAccion === 'eliminar_contenido_guia_estudio';
+                    $esGuiaEstudio = $esCrearGuia || $esEditarGuia || $esEliminarContenidoGuia;
                     $valoracionesResumen = is_array($resumen['valoraciones'] ?? null) ? $resumen['valoraciones'] : [];
+                    $elementosEliminadosResumen = is_array($resumen['elementos_eliminados'] ?? null) ? $resumen['elementos_eliminados'] : [];
                     $tipoEtiqueta = $esTaller
                         ? (string) ($resumen['tipo_etiqueta'] ?? ucfirst((string) ($resumen['tipo'] ?? 'Taller')))
                         : (($resumen['tipo'] ?? '') === 'parcial' ? 'Parcial' : 'Quiz');
@@ -812,15 +980,21 @@
 
                 <div
                     wire:key="ia-accion-{{ $accion['id'] }}"
-                    class="rounded-2xl border border-blue-200 bg-blue-50/60 p-3.5 text-xs text-slate-700 shadow-sm"
+                    class="rounded-2xl border {{ $esEliminarContenidoGuia ? 'border-rose-200 bg-rose-50/50' : 'border-blue-200 bg-blue-50/60' }} p-3.5 text-xs text-slate-700 shadow-sm"
                 >
                     <div class="flex flex-wrap items-center justify-between gap-2">
                         <span class="inline-flex items-center rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-amber-800">
                             Pendiente de confirmación
                         </span>
-                        <span class="inline-flex items-center rounded-full bg-white px-2 py-0.5 text-[10px] font-semibold text-blue-700 ring-1 ring-blue-200">
+                        <span class="inline-flex items-center rounded-full bg-white px-2 py-0.5 text-[10px] font-semibold {{ $esEliminarContenidoGuia ? 'text-rose-700 ring-rose-200' : 'text-blue-700 ring-blue-200' }} ring-1">
                             @if ($esValoracion)
                                 Solo evaluación digital · Sin traslado oficial
+                            @elseif ($esCrearGuia)
+                                Solo borrador · Guía PDF + Temario
+                            @elseif ($esEditarGuia)
+                                {{ ($resumen['estado_destino'] ?? '') === 'publicada' ? 'Edición de guía publicada · PDF' : 'Edición de borrador · Guía PDF' }}
+                            @elseif ($esEliminarContenidoGuia)
+                                {{ ($resumen['estado_destino'] ?? '') === 'publicada' ? 'Eliminar contenido · Guía publicada' : 'Eliminar contenido · Borrador' }}
                             @elseif ($esTaller)
                                 Solo borrador · PDF independiente
                             @else
@@ -898,6 +1072,101 @@
                                         </li>
                                     @endforeach
                                 </ul>
+                            </div>
+                        @endif
+                    @elseif ($esEliminarContenidoGuia)
+                        <dl class="mt-2.5 grid grid-cols-2 gap-x-3 gap-y-1.5 rounded-xl bg-white/85 p-2.5 text-[11px] ring-1 ring-rose-100">
+                            <div>
+                                <dt class="font-medium text-slate-400">Guía / Estado</dt>
+                                <dd class="font-semibold text-slate-800">{{ ($resumen['estado_destino'] ?? '') === 'publicada' ? 'Publicada' : 'Borrador' }} · #{{ $resumen['guia_estudio_id'] ?? '—' }}</dd>
+                            </div>
+                            <div>
+                                <dt class="font-medium text-slate-400">Extensión</dt>
+                                <dd class="font-semibold text-slate-800">
+                                    {{ $resumen['caracteres_antes'] ?? 0 }} → {{ $resumen['caracteres_despues'] ?? 0 }} caract.
+                                </dd>
+                            </div>
+                        </dl>
+
+                        @if ($elementosEliminadosResumen !== [])
+                            <div class="mt-2.5 space-y-1">
+                                <p class="text-[10px] font-bold uppercase tracking-wider text-rose-700">
+                                    Elementos que se eliminarán de la guía
+                                </p>
+                                <ul class="space-y-1">
+                                    @foreach ($elementosEliminadosResumen as $itemEliminado)
+                                        <li class="rounded-lg bg-white/90 px-2.5 py-1.5 text-[11px] text-slate-700 ring-1 ring-rose-200/80">
+                                            {{ $itemEliminado }}
+                                        </li>
+                                    @endforeach
+                                </ul>
+                            </div>
+                        @endif
+                    @elseif ($esCrearGuia || $esEditarGuia)
+                        <dl class="mt-2.5 grid grid-cols-2 gap-x-3 gap-y-1.5 rounded-xl bg-white/80 p-2.5 text-[11px] ring-1 ring-blue-100">
+                            <div>
+                                <dt class="font-medium text-slate-400">Tema</dt>
+                                <dd class="font-semibold text-slate-800">{{ $resumen['tema'] ?? 'General' }}</dd>
+                            </div>
+                            <div>
+                                <dt class="font-medium text-slate-400">Estado / Formato</dt>
+                                <dd class="font-semibold text-slate-800">
+                                    @if ($esEditarGuia)
+                                        {{ ($resumen['estado_destino'] ?? '') === 'publicada' ? 'Publicada' : 'Borrador' }} · {{ ($resumen['modo_edicion'] ?? 'reemplazar') === 'agregar' ? 'Agregar contenido' : 'Reemplazar' }}
+                                    @elseif (! empty($resumen['genera_temario']))
+                                        Borrador · PDF + Temario
+                                    @else
+                                        Borrador · PDF
+                                    @endif
+                                </dd>
+                            </div>
+                            @if ($esCrearGuia && ! empty($resumen['temario_unidades_count']))
+                                <div class="col-span-2">
+                                    <dt class="font-medium text-slate-400">Temario incluido</dt>
+                                    <dd class="font-semibold text-slate-800">
+                                        {{ (int) $resumen['temario_unidades_count'] }} {{ (int) $resumen['temario_unidades_count'] === 1 ? 'unidad' : 'unidades' }} · {{ (int) ($resumen['temario_temas_count'] ?? 0) }} {{ (int) ($resumen['temario_temas_count'] ?? 0) === 1 ? 'tema' : 'temas' }}
+                                        @if (! empty($resumen['temario_horas_estimadas']))
+                                            · {{ (int) $resumen['temario_horas_estimadas'] }} h
+                                        @endif
+                                    </dd>
+                                </div>
+                            @endif
+                            @if (! empty($resumen['visuales_count']) || ! empty($resumen['enlaces_count']))
+                                <div>
+                                    <dt class="font-medium text-slate-400">Visuales SVG</dt>
+                                    <dd class="font-semibold text-slate-800">{{ $resumen['visuales_count'] ?? 0 }}</dd>
+                                </div>
+                                <div>
+                                    <dt class="font-medium text-slate-400">Enlaces</dt>
+                                    <dd class="font-semibold text-slate-800">{{ $resumen['enlaces_count'] ?? 0 }}</dd>
+                                </div>
+                            @endif
+                        </dl>
+
+                        @if (! empty($resumen['descripcion_resumen']))
+                            <div class="mt-2.5 space-y-1">
+                                <p class="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                                    Descripción breve
+                                </p>
+                                <p class="whitespace-pre-line rounded-lg bg-white/75 px-2.5 py-2 text-[11px] leading-relaxed text-slate-700 ring-1 ring-slate-200/70">
+                                    {{ $resumen['descripcion_resumen'] }}
+                                </p>
+                            </div>
+                        @endif
+
+                        @if (! empty($resumen['contenido_documento_resumen']))
+                            <div class="mt-2.5 space-y-1">
+                                <div class="flex items-center justify-between gap-2">
+                                    <p class="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                                        Vista previa del contenido (PDF)
+                                    </p>
+                                    <span class="rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-semibold text-indigo-700 ring-1 ring-indigo-200">
+                                        Guía PDF
+                                    </span>
+                                </div>
+                                <p class="whitespace-pre-line rounded-lg bg-white/85 px-2.5 py-2 text-[11px] leading-relaxed text-slate-700 ring-1 ring-indigo-200/80">
+                                    {{ $resumen['contenido_documento_resumen'] }}
+                                </p>
                             </div>
                         @endif
                     @elseif ($esTaller)
@@ -1058,7 +1327,37 @@
                                     />
                                 </div>
 
-                                @if ($esTaller)
+                                @if ($esCrearGuia || $esEditarGuia)
+                                    <div>
+                                        <label class="block text-[10px] font-semibold text-slate-600">Tema</label>
+                                        <input
+                                            type="text"
+                                            wire:model="edicionAccion.tema"
+                                            maxlength="120"
+                                            class="mt-0.5 w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs text-slate-800 focus:border-blue-500 focus:outline-none"
+                                        />
+                                    </div>
+
+                                    <div>
+                                        <label class="block text-[10px] font-semibold text-slate-600">Descripción breve</label>
+                                        <textarea
+                                            rows="2"
+                                            maxlength="400"
+                                            wire:model="edicionAccion.descripcion"
+                                            placeholder="Resumen breve opcional de la guía..."
+                                            class="mt-0.5 w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs text-slate-800 focus:border-blue-500 focus:outline-none"
+                                        ></textarea>
+                                    </div>
+
+                                    <div>
+                                        <label class="block text-[10px] font-semibold text-slate-600">Contenido de la guía (PDF)</label>
+                                        <textarea
+                                            rows="6"
+                                            wire:model="edicionAccion.contenido_documento"
+                                            class="mt-0.5 w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs text-slate-800 focus:border-blue-500 focus:outline-none"
+                                        ></textarea>
+                                    </div>
+                                @elseif ($esTaller)
                                     <div>
                                         <label class="block text-[10px] font-semibold text-slate-600">Resumen breve de entrega (tarjeta de Actividades)</label>
                                         <textarea
@@ -1158,7 +1457,7 @@
                                 @endif
                             @endif
                         </div>
-                    @else
+                    @elseif (! $esEliminarContenidoGuia)
                         <div class="mt-2.5">
                             <button
                                 type="button"
@@ -1178,9 +1477,17 @@
                             wire:click="confirmarAccionPendiente({{ $accion['id'] }})"
                             wire:loading.attr="disabled"
                             wire:target="confirmarAccionPendiente,rechazarAccionPendiente"
-                            class="inline-flex flex-1 items-center justify-center rounded-xl bg-blue-600 px-3 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+                            class="inline-flex flex-1 items-center justify-center rounded-xl {{ $esEliminarContenidoGuia ? 'bg-rose-600 hover:bg-rose-700' : 'bg-blue-600 hover:bg-blue-700' }} px-3 py-2 text-xs font-semibold text-white shadow-sm transition disabled:cursor-not-allowed disabled:opacity-50"
                         >
-                            {{ $esValoracion ? 'Confirmar valoración' : 'Confirmar y crear borrador' }}
+                            @if ($esValoracion)
+                                Confirmar valoración
+                            @elseif ($esEliminarContenidoGuia)
+                                Confirmar eliminación
+                            @elseif ($esEditarGuia)
+                                Confirmar cambios
+                            @else
+                                Confirmar y crear borrador
+                            @endif
                         </button>
 
                         <button
@@ -1196,12 +1503,31 @@
                 </div>
             @endforeach
 
+            {{-- Burbuja optimista inmediata del docente mientras responde la IA --}}
+            <div
+                x-cloak
+                x-show="enviandoMensaje && mensajePendienteTexto !== ''"
+                class="flex items-end justify-end gap-2"
+            >
+                <div class="max-w-[82%] rounded-2xl rounded-br-sm bg-blue-100 px-3.5 py-2.5 text-sm leading-relaxed text-slate-800">
+                    <p class="whitespace-pre-wrap break-words" x-text="mensajePendienteTexto"></p>
+                    <p
+                        x-show="mensajePendienteHora !== ''"
+                        x-text="mensajePendienteHora"
+                        class="mt-1 text-right text-[10px] font-medium text-slate-500"
+                    ></p>
+                </div>
+
+                <div class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-blue-600 text-xs font-bold text-white shadow-sm">
+                    {{ $inicialesDocente }}
+                </div>
+            </div>
+
             {{-- Indicador de carga al enviar mensaje --}}
             <div
-                style="display: none;"
-                wire:loading.flex
-                wire:target="enviarMensaje,usarSugerencia"
-                class="items-end justify-start gap-2"
+                x-cloak
+                x-show="enviandoMensaje"
+                class="flex items-end justify-start gap-2"
             >
                 <div class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-blue-600 text-white shadow-sm">
                     <svg class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true">
@@ -1236,7 +1562,7 @@
                 </div>
             @endif
 
-            <form wire:submit="enviarMensaje" class="flex items-end gap-2">
+            <form @submit.prevent="enviarFormulario()" class="flex items-end gap-2">
                 <textarea
                     rows="1"
                     x-ref="inputMensajeIa"
@@ -1252,6 +1578,7 @@
 
                 <button
                     type="submit"
+                    :disabled="enviandoMensaje || {{ (! $iaHabilitada || ! $tablasDisponibles || $conversacionActivaArchivada) ? 'true' : 'false' }}"
                     wire:loading.attr="disabled"
                     wire:target="enviarMensaje,usarSugerencia"
                     @disabled(! $iaHabilitada || ! $tablasDisponibles || $conversacionActivaArchivada)
@@ -1259,10 +1586,10 @@
                     title="Enviar mensaje"
                     class="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-600 text-white transition hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-200 disabled:cursor-not-allowed disabled:opacity-50"
                 >
-                    <svg wire:loading.remove wire:target="enviarMensaje,usarSugerencia" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+                    <svg x-show="!enviandoMensaje" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
                         <path stroke-linecap="round" stroke-linejoin="round" d="M5 12h14M13 6l6 6-6 6" />
                     </svg>
-                    <svg wire:loading wire:target="enviarMensaje,usarSugerencia" class="h-4 w-4 animate-spin" fill="none" viewBox="0 0 24 24" aria-hidden="true">
+                    <svg x-cloak x-show="enviandoMensaje" class="h-4 w-4 animate-spin" fill="none" viewBox="0 0 24 24" aria-hidden="true">
                         <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="3"></circle>
                         <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v3a5 5 0 00-5 5H4z"></path>
                     </svg>

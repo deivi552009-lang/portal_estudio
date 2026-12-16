@@ -850,6 +850,12 @@
                                                                 {{ $guia->titulo }}
                                                             </h3>
 
+                                                            @if (($columnasContenidoIaDisponibles ?? false) && $guia->esGeneradaPorIa())
+                                                                <span class="inline-flex shrink-0 items-center rounded-full border border-violet-200 bg-violet-50 px-2 py-0.5 text-[11px] font-semibold text-violet-700">
+                                                                    Generada con IA
+                                                                </span>
+                                                            @endif
+
                                                             @if ($guia->es_individual)
                                                                 <span class="inline-flex shrink-0 items-center rounded-full border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-700">
                                                                     Individual · {{ $guia->estudiantes_count }} est.
@@ -977,12 +983,12 @@
                                                         <span>Ver temas</span>
                                                     </button>
 
-                                                    @if ($guia->esBorrador())
+                                                    @if ($guia->esBorrador() || $guia->estaPublicada())
                                                         <button
                                                             type="button"
                                                             wire:click="abrirEditarGuia({{ $guia->id }})"
-                                                            title="Editar borrador"
-                                                            aria-label="Editar borrador"
+                                                            title="{{ $guia->estaPublicada() ? 'Editar guía publicada' : 'Editar borrador' }}"
+                                                            aria-label="{{ $guia->estaPublicada() ? 'Editar guía publicada' : 'Editar borrador' }}"
                                                             class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition hover:border-amber-200 hover:bg-amber-50 hover:text-amber-600"
                                                         >
                                                             <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -1113,7 +1119,7 @@
                             </svg>
                         </div>
                         <h3 class="text-xl font-bold text-slate-900">
-                            {{ $guiaEditandoId !== null ? 'Editar guía de estudio' : 'Subir guía de estudio' }}
+                            {{ $guiaEditandoId !== null ? ($guiaEditandoEstaPublicada ? 'Editar guía publicada' : 'Editar guía de estudio') : 'Subir guía de estudio' }}
                         </h3>
                     </div>
 
@@ -1251,66 +1257,68 @@
                                 </div>
                             </div>
 
-                            {{-- Toggle switch Programar publicación --}}
-                            <div class="pt-0.5">
-                                <label class="flex cursor-pointer items-start gap-3">
-                                    <div class="relative mt-0.5 shrink-0">
-                                        <input
-                                            type="checkbox"
-                                            wire:model.live="formProgramarPublicacion"
-                                            class="peer sr-only"
-                                        >
-                                        <div class="h-6 w-11 rounded-full bg-slate-300 transition peer-checked:bg-blue-600"></div>
-                                        <div class="absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-white shadow transition peer-checked:translate-x-5"></div>
-                                    </div>
-                                    <div>
-                                        <span class="block text-sm font-semibold text-slate-800">Programar publicación</span>
-                                        <span class="block text-xs text-slate-500">La guía se publicará automáticamente en la fecha seleccionada.</span>
-                                    </div>
-                                </label>
-                            </div>
-
-                            {{-- Fecha y hora de publicación programada --}}
-                            @if ($formProgramarPublicacion)
-                                <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                                    <div>
-                                        <label class="block text-xs font-semibold text-slate-700">
-                                            <span class="inline-flex items-center gap-1.5">
-                                                <svg class="h-3.5 w-3.5 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
-                                                </svg>
-                                                <span>Fecha de publicación</span>
-                                            </span>
+                            @if (! $guiaEditandoEstaPublicada)
+                                {{-- Toggle switch Programar publicación --}}
+                                <div class="pt-0.5">
+                                    <label class="flex cursor-pointer items-start gap-3">
+                                        <div class="relative mt-0.5 shrink-0">
                                             <input
-                                                type="date"
-                                                wire:model="formFechaPublicacion"
-                                                class="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
+                                                type="checkbox"
+                                                wire:model.live="formProgramarPublicacion"
+                                                class="peer sr-only"
                                             >
-                                        </label>
-                                        @error('formFechaPublicacion')
-                                            <p class="mt-1 text-xs text-red-600">{{ $message }}</p>
-                                        @enderror
-                                    </div>
-
-                                    <div>
-                                        <label class="block text-xs font-semibold text-slate-700">
-                                            <span class="inline-flex items-center gap-1.5">
-                                                <svg class="h-3.5 w-3.5 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
-                                                </svg>
-                                                <span>Hora de publicación</span>
-                                            </span>
-                                            <input
-                                                type="time"
-                                                wire:model="formHoraPublicacion"
-                                                class="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
-                                            >
-                                        </label>
-                                        @error('formHoraPublicacion')
-                                            <p class="mt-1 text-xs text-red-600">{{ $message }}</p>
-                                        @enderror
-                                    </div>
+                                            <div class="h-6 w-11 rounded-full bg-slate-300 transition peer-checked:bg-blue-600"></div>
+                                            <div class="absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-white shadow transition peer-checked:translate-x-5"></div>
+                                        </div>
+                                        <div>
+                                            <span class="block text-sm font-semibold text-slate-800">Programar publicación</span>
+                                            <span class="block text-xs text-slate-500">La guía se publicará automáticamente en la fecha seleccionada.</span>
+                                        </div>
+                                    </label>
                                 </div>
+
+                                {{-- Fecha y hora de publicación programada --}}
+                                @if ($formProgramarPublicacion)
+                                    <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                                        <div>
+                                            <label class="block text-xs font-semibold text-slate-700">
+                                                <span class="inline-flex items-center gap-1.5">
+                                                    <svg class="h-3.5 w-3.5 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                                                    </svg>
+                                                    <span>Fecha de publicación</span>
+                                                </span>
+                                                <input
+                                                    type="date"
+                                                    wire:model="formFechaPublicacion"
+                                                    class="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
+                                                >
+                                            </label>
+                                            @error('formFechaPublicacion')
+                                                <p class="mt-1 text-xs text-red-600">{{ $message }}</p>
+                                            @enderror
+                                        </div>
+
+                                        <div>
+                                            <label class="block text-xs font-semibold text-slate-700">
+                                                <span class="inline-flex items-center gap-1.5">
+                                                    <svg class="h-3.5 w-3.5 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+                                                    </svg>
+                                                    <span>Hora de publicación</span>
+                                                </span>
+                                                <input
+                                                    type="time"
+                                                    wire:model="formHoraPublicacion"
+                                                    class="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
+                                                >
+                                            </label>
+                                            @error('formHoraPublicacion')
+                                                <p class="mt-1 text-xs text-red-600">{{ $message }}</p>
+                                            @enderror
+                                        </div>
+                                    </div>
+                                @endif
                             @endif
 
                             {{-- Descripción --}}
@@ -1405,6 +1413,190 @@
                                         <p class="mt-1.5 text-xs text-red-600">{{ $message }}</p>
                                     @enderror
                                 </div>
+
+                                {{-- Tarjeta opcional: Redactar / editar contenido de la guía (PDF) --}}
+                                @if ($columnasContenidoIaDisponibles ?? false)
+                                    <div class="space-y-2.5 rounded-xl border border-slate-200 bg-white p-3.5">
+                                        <div class="flex flex-wrap items-center justify-between gap-2">
+                                            <div class="flex items-center gap-2.5">
+                                                <div class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-violet-50 text-violet-600">
+                                                    <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
+                                                    </svg>
+                                                </div>
+                                                <div>
+                                                    <p class="text-sm font-semibold text-slate-800">Contenido de la guía (PDF)</p>
+                                                    <p class="text-xs text-slate-500">Edita o redacta el texto para regenerar el PDF automáticamente.</p>
+                                                </div>
+                                            </div>
+
+                                            <button
+                                                type="button"
+                                                wire:click="alternarEditorContenido"
+                                                class="inline-flex items-center gap-1 rounded-xl border border-violet-200 bg-violet-50 px-3 py-1.5 text-xs font-semibold text-violet-700 transition hover:bg-violet-100"
+                                            >
+                                                {{ $formTieneContenidoEditable ? 'Ocultar editor' : 'Redactar / editar contenido de la guía (PDF)' }}
+                                            </button>
+                                        </div>
+
+                                        @if ($formTieneContenidoEditable)
+                                            <div
+                                                wire:key="editor-guia-{{ $guiaEditandoId ?? 'nueva' }}-{{ $editorContenidoVersion }}"
+                                                x-data="window.crearEditorContenidoGuia($wire)"
+                                                @guia-editor-quitar-imagen.window="quitarTodosChipsDeClave($event.detail.clave)"
+                                                class="space-y-2.5"
+                                            >
+                                                <div class="flex flex-wrap items-center justify-between gap-2">
+                                                    <div class="flex items-center gap-2">
+                                                        <button
+                                                            type="button"
+                                                            @click="abrirSelectorImagenes()"
+                                                            :disabled="subiendoImagen"
+                                                            class="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1.5 text-xs font-semibold text-blue-700 transition hover:bg-blue-100 disabled:cursor-not-allowed disabled:opacity-50"
+                                                        >
+                                                            <svg class="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                                                            </svg>
+                                                            <span>Insertar imagen</span>
+                                                        </button>
+
+                                                        <input
+                                                            x-ref="inputImagenGuia"
+                                                            type="file"
+                                                            accept="image/jpeg,image/png,image/webp"
+                                                            multiple
+                                                            @change="procesarArchivosImagen($event)"
+                                                            class="sr-only"
+                                                        >
+
+                                                        <span
+                                                            x-show="subiendoImagen"
+                                                            x-cloak
+                                                            x-text="progresoSubidaTexto || 'Cargando imagen...'"
+                                                            class="text-xs font-medium text-blue-600"
+                                                        ></span>
+                                                    </div>
+
+                                                    @if ($formImagenesGuia !== [])
+                                                        <span class="text-[11px] font-medium text-slate-500">
+                                                            {{ count($formImagenesGuia) }}/{{ \App\Services\GuiaEstudioService::MAX_IMAGENES_GUIA }} {{ count($formImagenesGuia) === 1 ? 'imagen' : 'imágenes' }}
+                                                        </span>
+                                                    @endif
+                                                </div>
+
+                                                <div wire:ignore>
+                                                    <div
+                                                        x-ref="editorContenido"
+                                                        contenteditable="true"
+                                                        role="textbox"
+                                                        aria-multiline="true"
+                                                        aria-label="Contenido de la guía (PDF)"
+                                                        data-placeholder="# Título de la sección&#10;Escribe el contenido de la guía en texto o Markdown ligero..."
+                                                        @input="sincronizarConWire(); guardarSeleccion();"
+                                                        @keydown="manejarTecla($event)"
+                                                        @keyup="guardarSeleccion()"
+                                                        @mouseup="guardarSeleccion()"
+                                                        @click="manejarClickEditor($event)"
+                                                        @blur="guardarSeleccion(); convertirTokensSueltosEnChips();"
+                                                        @paste="manejarPegado($event)"
+                                                        class="guia-editor-contenido min-h-[180px] max-h-[340px] w-full overflow-y-auto rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2.5 text-xs text-slate-800 focus:border-blue-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-100"
+                                                    ></div>
+                                                </div>
+
+                                                <p class="text-[11px] text-slate-500">
+                                                    Si guardas o publicas sin adjuntar un archivo externo, el PDF de la guía se regenerará con este contenido.
+                                                </p>
+
+                                                <p
+                                                    x-show="errorSubidaCliente !== ''"
+                                                    x-cloak
+                                                    x-text="errorSubidaCliente"
+                                                    class="text-xs text-red-600"
+                                                ></p>
+
+                                                @error('formImagenNueva')
+                                                    <p class="text-xs text-red-600">{{ $message }}</p>
+                                                @enderror
+
+                                                @error('formContenidoDocumento')
+                                                    <p class="text-xs text-red-600">{{ $message }}</p>
+                                                @enderror
+
+                                                @if ($formImagenesGuia !== [])
+                                                    <div class="rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+                                                        <div class="mb-2 flex items-center justify-between gap-2">
+                                                            <p class="text-xs font-semibold text-slate-700">
+                                                                Imágenes disponibles en la guía
+                                                            </p>
+                                                            <span class="text-[11px] text-slate-500">
+                                                                Haz clic en una miniatura para ubicarla
+                                                            </span>
+                                                        </div>
+
+                                                        <div class="grid grid-cols-3 gap-2.5 sm:grid-cols-4">
+                                                            @foreach ($formImagenesGuia as $img)
+                                                                @php
+                                                                    $imgClave = (string) ($img['clave'] ?? '');
+                                                                    $imgEsIa = ($img['origen'] ?? '') === 'visual_ia';
+                                                                    $imgDesc = trim((string) (($img['titulo'] ?? '') ?: ($img['nombre'] ?? $imgClave)));
+                                                                @endphp
+                                                                <div
+                                                                    wire:key="guia-miniatura-{{ $imgClave }}"
+                                                                    class="group relative rounded-xl border border-slate-200 bg-white p-1.5 shadow-sm transition hover:border-blue-300 hover:shadow"
+                                                                >
+                                                                    <button
+                                                                        type="button"
+                                                                        wire:click="eliminarImagenGuia('{{ $imgClave }}')"
+                                                                        @click.stop
+                                                                        title="Quitar imagen de la guía"
+                                                                        aria-label="Quitar {{ $imgClave }} de la guía"
+                                                                        class="absolute -right-1.5 -top-1.5 z-10 inline-flex h-5 w-5 items-center justify-center rounded-full border border-slate-200 bg-white text-xs font-bold leading-none text-slate-500 shadow-sm transition hover:border-red-300 hover:bg-red-50 hover:text-red-600"
+                                                                    >
+                                                                        ×
+                                                                    </button>
+
+                                                                    <button
+                                                                        type="button"
+                                                                        @click="insertarImagenEnCursor('{{ $imgClave }}')"
+                                                                        title="Insertar {{ $imgClave }} en el texto{{ $imgDesc !== '' ? ' · '.$imgDesc : '' }}"
+                                                                        class="block w-full text-left"
+                                                                    >
+                                                                        <div class="flex h-16 w-full items-center justify-center overflow-hidden rounded-lg bg-slate-100/80">
+                                                                            @if (! empty($img['preview_data_uri']))
+                                                                                <img
+                                                                                    src="{{ $img['preview_data_uri'] }}"
+                                                                                    alt="{{ $imgDesc }}"
+                                                                                    class="h-full w-full object-contain"
+                                                                                >
+                                                                            @else
+                                                                                <svg class="h-6 w-6 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                                                                                </svg>
+                                                                            @endif
+                                                                        </div>
+
+                                                                        <div class="mt-1.5 flex items-center justify-between gap-1 px-0.5">
+                                                                            <span class="truncate text-[11px] font-bold text-blue-700 group-hover:text-blue-800">
+                                                                                {{ $imgClave }}
+                                                                            </span>
+                                                                            <span class="shrink-0 rounded px-1 py-0.5 text-[9px] font-semibold {{ $imgEsIa ? 'bg-violet-50 text-violet-700' : 'bg-slate-100 text-slate-600' }}">
+                                                                                {{ $imgEsIa ? 'IA' : 'Img' }}
+                                                                            </span>
+                                                                        </div>
+                                                                    </button>
+                                                                </div>
+                                                            @endforeach
+                                                        </div>
+
+                                                        <p class="mt-2.5 text-[11px] leading-relaxed text-slate-500">
+                                                            Escribe el nombre (ej. <span class="font-semibold text-slate-700">img1</span>) o haz clic en una miniatura para ubicar la imagen en el texto. Pulsa <span class="font-semibold text-slate-700">×</span> en la ficha del texto para moverla a otro lugar, o <span class="font-semibold text-slate-700">×</span> en la miniatura para eliminarla.
+                                                        </p>
+                                                    </div>
+                                                @endif
+                                            </div>
+                                        @endif
+                                    </div>
+                                @endif
 
                                 {{-- Tarjeta: Enlace de video --}}
                                 <div class="space-y-2.5 rounded-xl border border-slate-200 bg-white p-3.5">
@@ -1635,29 +1827,31 @@
                             Cancelar
                         </button>
 
-                        <button
-                            type="button"
-                            wire:click="guardarBorrador"
-                            wire:loading.attr="disabled"
-                            wire:target="guardarBorrador,guardarYPublicar,formArchivo"
-                            class="rounded-xl border border-blue-200 bg-blue-50 px-4 py-2 text-xs font-semibold text-blue-700 transition hover:bg-blue-100 disabled:opacity-50"
-                        >
-                            <span wire:loading.remove wire:target="guardarBorrador">Guardar borrador</span>
-                            <span wire:loading wire:target="guardarBorrador">Guardando...</span>
-                        </button>
+                        @if (! $guiaEditandoEstaPublicada)
+                            <button
+                                type="button"
+                                wire:click="guardarBorrador"
+                                wire:loading.attr="disabled"
+                                wire:target="guardarBorrador,guardarYPublicar,formArchivo,formImagenNueva"
+                                class="rounded-xl border border-blue-200 bg-blue-50 px-4 py-2 text-xs font-semibold text-blue-700 transition hover:bg-blue-100 disabled:opacity-50"
+                            >
+                                <span wire:loading.remove wire:target="guardarBorrador">Guardar borrador</span>
+                                <span wire:loading wire:target="guardarBorrador">Guardando...</span>
+                            </button>
+                        @endif
 
                         <button
                             type="button"
                             wire:click="guardarYPublicar"
                             wire:loading.attr="disabled"
-                            wire:target="guardarBorrador,guardarYPublicar,formArchivo"
+                            wire:target="guardarBorrador,guardarYPublicar,formArchivo,formImagenNueva"
                             class="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-blue-700 disabled:opacity-50"
                         >
                             <svg class="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8" />
                             </svg>
-                            <span wire:loading.remove wire:target="guardarYPublicar">Publicar guía</span>
-                            <span wire:loading wire:target="guardarYPublicar">Publicando...</span>
+                            <span wire:loading.remove wire:target="guardarYPublicar">{{ $guiaEditandoEstaPublicada ? 'Guardar cambios' : 'Publicar guía' }}</span>
+                            <span wire:loading wire:target="guardarYPublicar">Guardando...</span>
                         </button>
                     </div>
                 </div>

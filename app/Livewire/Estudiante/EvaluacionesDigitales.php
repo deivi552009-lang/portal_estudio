@@ -1198,6 +1198,10 @@ class EvaluacionesDigitales extends Component
             ? ['id', 'orden', 'enunciado', 'tipo', 'recurso_visual']
             : ['id', 'orden', 'enunciado', 'tipo'];
         $visualService = app(VisualizacionPdfIaService::class);
+        $evaluacionesService = app(EvaluacionesDigitalesService::class);
+        $imagenesEvaluacion = EvaluacionesDigitalesService::columnaImagenesAdjuntasDisponible()
+            ? $intento->evaluacionDigital->imagenesAdjuntasLista()
+            : [];
 
         return $intento->evaluacionDigital
             ->preguntas()
@@ -1208,7 +1212,7 @@ class EvaluacionesDigitales extends Component
                 'orden'
             )])
             ->get($columnas)
-            ->map(function ($pregunta) use ($tieneColumnaVisual, $visualService) {
+            ->map(function ($pregunta) use ($tieneColumnaVisual, $visualService, $evaluacionesService, $imagenesEvaluacion) {
                 $visual = $tieneColumnaVisual && is_array($pregunta->recurso_visual)
                     ? $visualService->generar($pregunta->recurso_visual)
                     : null;
@@ -1217,6 +1221,10 @@ class EvaluacionesDigitales extends Component
                     'id' => $pregunta->id,
                     'orden' => $pregunta->orden,
                     'enunciado' => $pregunta->enunciado,
+                    'segmentos_enunciado' => $evaluacionesService->construirSegmentosEnunciado(
+                        (string) $pregunta->enunciado,
+                        $imagenesEvaluacion
+                    ),
                     'tipo' => $pregunta->tipo,
                     'visual' => $visual,
                     'opciones' => $pregunta->opciones
@@ -1363,15 +1371,22 @@ class EvaluacionesDigitales extends Component
             'cierre_iso' => $cierre?->toIso8601String(),
             'servidor_ahora_iso' => $ahora->toIso8601String(),
             'preguntas' => $evaluacion->preguntas
-                ->map(function ($pregunta) {
+                ->map(function ($pregunta) use ($evaluacion) {
                     $visual = EvaluacionesDigitalesService::columnaRecursoVisualDisponible()
                         && is_array($pregunta->recurso_visual)
                         ? app(VisualizacionPdfIaService::class)->generar($pregunta->recurso_visual)
                         : null;
+                    $imagenesEvaluacion = EvaluacionesDigitalesService::columnaImagenesAdjuntasDisponible()
+                        ? $evaluacion->imagenesAdjuntasLista()
+                        : [];
 
                     return [
                         'id' => $pregunta->id,
                         'enunciado' => $pregunta->enunciado,
+                        'segmentos_enunciado' => app(EvaluacionesDigitalesService::class)->construirSegmentosEnunciado(
+                            (string) $pregunta->enunciado,
+                            $imagenesEvaluacion
+                        ),
                         'tipo' => $pregunta->tipo,
                         'visual' => $visual,
                         'opciones' => $pregunta->opciones

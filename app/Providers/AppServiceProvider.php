@@ -10,7 +10,10 @@ use App\Services\Ia\EnrutadorProveedorIaService;
 use App\Services\Ia\Herramientas\EjecutorHerramientasIa;
 use App\Services\Ia\Herramientas\Escritura\AplicarValoracionAbiertaConfirmadaTool;
 use App\Services\Ia\Herramientas\Escritura\CrearBorradorEvaluacionDigitalTool;
+use App\Services\Ia\Herramientas\Escritura\CrearBorradorGuiaEstudioTool;
 use App\Services\Ia\Herramientas\Escritura\CrearBorradorTallerTool;
+use App\Services\Ia\Herramientas\Escritura\EditarBorradorGuiaEstudioTool;
+use App\Services\Ia\Herramientas\Escritura\EliminarContenidoGuiaEstudioTool;
 use App\Services\Ia\Herramientas\Lectura\ConsultarCalendarioDocenteTool;
 use App\Services\Ia\Herramientas\Lectura\ConsultarEntregasPendientesTool;
 use App\Services\Ia\Herramientas\Lectura\ConsultarEvaluacionesDigitalesTool;
@@ -25,6 +28,7 @@ use App\Services\Ia\Herramientas\Lectura\SugerirCalificacionAbiertaTool;
 use App\Services\Ia\Herramientas\RegistroHerramientasIa;
 use App\Services\Ia\ObservabilidadLimitesIaService;
 use App\Services\Ia\Proveedores\DeepSeekAdapter;
+use App\Services\Ia\Proveedores\OpenAiAdapter;
 use App\Services\Ia\Proveedores\OpenRouterAdapter;
 use App\Services\Ia\VisualizacionPdfIaService;
 use Illuminate\Cache\RateLimiting\Limit;
@@ -49,6 +53,7 @@ class AppServiceProvider extends ServiceProvider
         $this->app->singleton(EnrutadorProveedorIaService::class, function ($app): EnrutadorProveedorIaService {
             return new EnrutadorProveedorIaService([
                 $app->make(DeepSeekAdapter::class),
+                $app->make(OpenAiAdapter::class),
                 $app->make(OpenRouterAdapter::class),
             ]);
         });
@@ -72,6 +77,9 @@ class AppServiceProvider extends ServiceProvider
             $registro->registrar($app->make(CrearBorradorEvaluacionDigitalTool::class));
             $registro->registrar($app->make(CrearBorradorTallerTool::class));
             $registro->registrar($app->make(AplicarValoracionAbiertaConfirmadaTool::class));
+            $registro->registrar($app->make(CrearBorradorGuiaEstudioTool::class));
+            $registro->registrar($app->make(EditarBorradorGuiaEstudioTool::class));
+            $registro->registrar($app->make(EliminarContenidoGuiaEstudioTool::class));
 
             return $registro;
         });

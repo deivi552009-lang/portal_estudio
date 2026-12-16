@@ -80,7 +80,7 @@ class AsistenteIa extends Component
     public array $accionesPendientes = [];
 
     /**
-     * @var array{titulo?: string, descripcion?: string, contenido_documento?: string, fecha?: string, hora_inicio?: string, hora_fin?: string, fecha_limite?: string, hora_limite?: string, porcentaje?: string, valoraciones?: array<int, array{respuesta_id: int, pregunta_orden: int|string, enunciado_resumen: string, valoracion: string}>}
+     * @var array{titulo?: string, tema?: string, descripcion?: string, contenido_documento?: string, fecha?: string, hora_inicio?: string, hora_fin?: string, fecha_limite?: string, hora_limite?: string, porcentaje?: string, valoraciones?: array<int, array{respuesta_id: int, pregunta_orden: int|string, enunciado_resumen: string, valoracion: string}>}
      */
     public array $edicionAccion = [];
 
@@ -98,6 +98,18 @@ class AsistenteIa extends Component
 
     #[Locked]
     public ?string $textoUrlAccionConfirmada = null;
+
+    #[Locked]
+    public ?string $urlSecundariaAccionConfirmada = null;
+
+    #[Locked]
+    public ?string $textoUrlSecundariaAccionConfirmada = null;
+
+    #[Locked]
+    public ?string $urlTerciariaAccionConfirmada = null;
+
+    #[Locked]
+    public ?string $textoUrlTerciariaAccionConfirmada = null;
 
     #[Locked]
     public string $nombreDocente = 'Docente';
@@ -228,8 +240,7 @@ class AsistenteIa extends Component
         $this->accionEditandoHerramienta = null;
         $this->edicionAccion = [];
         $this->avisoAccion = null;
-        $this->urlAccionConfirmada = null;
-        $this->textoUrlAccionConfirmada = null;
+        $this->limpiarUrlsAccionConfirmada();
 
         $this->cargarMensajesDeConversacion($this->conversacionActivaId);
         $this->cargarAccionesPendientesDeConversacion($docente, $this->conversacionActivaId);
@@ -254,8 +265,7 @@ class AsistenteIa extends Component
         $this->accionEditandoHerramienta = null;
         $this->edicionAccion = [];
         $this->avisoAccion = null;
-        $this->urlAccionConfirmada = null;
-        $this->textoUrlAccionConfirmada = null;
+        $this->limpiarUrlsAccionConfirmada();
         session()->forget(self::SESION_CONVERSACION_ACTIVA);
         $this->errorAsistente = null;
         $this->alertaPresupuesto = null;
@@ -270,17 +280,17 @@ class AsistenteIa extends Component
     public function usarSugerencia(string $texto): void
     {
         $this->autorizarDocente();
-        $this->mensajeInput = $texto;
-        $this->enviarMensaje();
+        $this->enviarMensaje($texto);
     }
 
-    public function enviarMensaje(): void
+    public function enviarMensaje(?string $mensajeDirecto = null): void
     {
         $docente = $this->autorizarDocente();
+        $textoEnviado = $mensajeDirecto !== null ? $mensajeDirecto : $this->mensajeInput;
+
         $this->errorAsistente = null;
         $this->avisoAccion = null;
-        $this->urlAccionConfirmada = null;
-        $this->textoUrlAccionConfirmada = null;
+        $this->limpiarUrlsAccionConfirmada();
         $this->accionEditandoId = null;
         $this->accionEditandoHerramienta = null;
         $this->edicionAccion = [];
@@ -289,6 +299,7 @@ class AsistenteIa extends Component
         if (! self::tablasIaDisponibles()) {
             $this->tablasDisponibles = false;
             $this->errorAsistente = 'El módulo del asistente aún no está disponible.';
+            $this->restaurarMensajeInputSiNoVacio($textoEnviado);
 
             return;
         }
@@ -298,7 +309,7 @@ class AsistenteIa extends Component
         try {
             $resultado = app(AsistenteOrquestadorService::class)->enviarMensaje(
                 docente: $docente,
-                mensajeUsuario: $this->mensajeInput,
+                mensajeUsuario: $textoEnviado,
                 conversacionId: $this->conversacionActivaId,
                 grupoContextoId: $this->grupoContextoId,
             );
@@ -307,10 +318,12 @@ class AsistenteIa extends Component
             $this->errorAsistente = is_string($primerError) && $primerError !== ''
                 ? $primerError
                 : 'Verifica el mensaje ingresado e intenta nuevamente.';
+            $this->restaurarMensajeInputSiNoVacio($textoEnviado);
 
             return;
         } catch (AuthorizationException) {
             $this->errorAsistente = 'No tienes autorización para usar el contexto seleccionado.';
+            $this->restaurarMensajeInputSiNoVacio($textoEnviado);
 
             return;
         } catch (ModelNotFoundException) {
@@ -322,10 +335,12 @@ class AsistenteIa extends Component
             $this->errorAsistente = 'La conversación seleccionada ya no está disponible. Inicia una nueva conversación.';
             $this->conversaciones = $this->mapearConversaciones($this->consultarConversaciones($docente));
             $this->cargado = true;
+            $this->restaurarMensajeInputSiNoVacio($textoEnviado);
 
             return;
         } catch (ErrorProveedorIaException $e) {
             $this->errorAsistente = $this->formatearErrorProveedorSeguro($e);
+            $this->restaurarMensajeInputSiNoVacio($textoEnviado);
 
             return;
         }
@@ -361,6 +376,10 @@ class AsistenteIa extends Component
         $this->cargarAccionesPendientesDeConversacion($docente, $this->conversacionActivaId);
         $this->cargado = true;
 
+        $this->notificarActualizacionDesdeHerramientasEjecutadas(
+            is_array($resultado['herramientas_ejecutadas'] ?? null) ? $resultado['herramientas_ejecutadas'] : []
+        );
+
         $this->dispatch('asistente-ia-scroll-abajo');
     }
 
@@ -393,8 +412,7 @@ class AsistenteIa extends Component
             $this->accionEditandoHerramienta = null;
             $this->edicionAccion = [];
             $this->avisoAccion = null;
-            $this->urlAccionConfirmada = null;
-            $this->textoUrlAccionConfirmada = null;
+            $this->limpiarUrlsAccionConfirmada();
             session()->forget(self::SESION_CONVERSACION_ACTIVA);
         } elseif ((int) session(self::SESION_CONVERSACION_ACTIVA) === $conversacionId) {
             session()->forget(self::SESION_CONVERSACION_ACTIVA);
@@ -409,8 +427,7 @@ class AsistenteIa extends Component
         $docente = $this->autorizarDocente();
         $this->errorAsistente = null;
         $this->avisoAccion = null;
-        $this->urlAccionConfirmada = null;
-        $this->textoUrlAccionConfirmada = null;
+        $this->limpiarUrlsAccionConfirmada();
 
         if (! self::tablasIaDisponibles()) {
             $this->tablasDisponibles = false;
@@ -451,8 +468,7 @@ class AsistenteIa extends Component
         $docente = $this->autorizarDocente();
         $this->errorAsistente = null;
         $this->avisoAccion = null;
-        $this->urlAccionConfirmada = null;
-        $this->textoUrlAccionConfirmada = null;
+        $this->limpiarUrlsAccionConfirmada();
         $this->iaHabilitada = (bool) config('ia.habilitado', false);
 
         if (! $this->cargado) {
@@ -511,8 +527,7 @@ class AsistenteIa extends Component
             $this->accionEditandoHerramienta = null;
             $this->edicionAccion = [];
             $this->avisoAccion = null;
-            $this->urlAccionConfirmada = null;
-            $this->textoUrlAccionConfirmada = null;
+            $this->limpiarUrlsAccionConfirmada();
             session()->forget(self::SESION_CONVERSACION_ACTIVA);
         } elseif ((int) session(self::SESION_CONVERSACION_ACTIVA) === $conversacionId) {
             session()->forget(self::SESION_CONVERSACION_ACTIVA);
@@ -549,8 +564,7 @@ class AsistenteIa extends Component
     {
         $this->autorizarDocente();
         $this->avisoAccion = null;
-        $this->urlAccionConfirmada = null;
-        $this->textoUrlAccionConfirmada = null;
+        $this->limpiarUrlsAccionConfirmada();
     }
 
     public function iniciarEdicionAccion(int $accionId): void
@@ -593,10 +607,22 @@ class AsistenteIa extends Component
         $porcentaje = $params['porcentaje'] ?? null;
         $herramienta = (string) $accion->herramienta;
 
+        if ($herramienta === 'eliminar_contenido_guia_estudio') {
+            return;
+        }
+
         $this->accionEditandoId = (int) $accion->id;
         $this->accionEditandoHerramienta = $herramienta;
 
-        if ($herramienta === 'crear_borrador_taller') {
+        if (in_array($herramienta, ['crear_borrador_guia_estudio', 'editar_borrador_guia_estudio'], true)) {
+            $resumen = is_array($accion->resumen_docente) ? $accion->resumen_docente : [];
+            $this->edicionAccion = [
+                'titulo' => (string) ($params['titulo'] ?? $resumen['titulo'] ?? ''),
+                'tema' => (string) ($params['tema'] ?? $resumen['tema'] ?? ''),
+                'descripcion' => (string) ($params['descripcion'] ?? ''),
+                'contenido_documento' => (string) ($params['contenido_documento'] ?? ''),
+            ];
+        } elseif ($herramienta === 'crear_borrador_taller') {
             $this->edicionAccion = [
                 'titulo' => (string) ($params['titulo'] ?? ''),
                 'descripcion' => (string) ($params['descripcion'] ?? ''),
@@ -657,8 +683,7 @@ class AsistenteIa extends Component
         $docente = $this->autorizarDocente();
         $this->errorAsistente = null;
         $this->avisoAccion = null;
-        $this->urlAccionConfirmada = null;
-        $this->textoUrlAccionConfirmada = null;
+        $this->limpiarUrlsAccionConfirmada();
 
         if (! self::tablasIaDisponibles()) {
             $this->tablasDisponibles = false;
@@ -674,7 +699,14 @@ class AsistenteIa extends Component
                 ?? (string) (collect($this->accionesPendientes)->firstWhere('id', $accionId)['herramienta'] ?? '');
             $porcentajeRaw = trim((string) ($this->edicionAccion['porcentaje'] ?? ''));
 
-            if ($herramientaAccion === 'crear_borrador_taller') {
+            if (in_array($herramientaAccion, ['crear_borrador_guia_estudio', 'editar_borrador_guia_estudio'], true)) {
+                $ajustes = [
+                    'titulo' => trim((string) ($this->edicionAccion['titulo'] ?? '')),
+                    'tema' => trim((string) ($this->edicionAccion['tema'] ?? '')),
+                    'descripcion' => trim((string) ($this->edicionAccion['descripcion'] ?? '')),
+                    'contenido_documento' => trim((string) ($this->edicionAccion['contenido_documento'] ?? '')),
+                ];
+            } elseif ($herramientaAccion === 'crear_borrador_taller') {
                 $fechaLimiteRaw = trim((string) ($this->edicionAccion['fecha_limite'] ?? ''));
                 $horaLimiteRaw = trim((string) ($this->edicionAccion['hora_limite'] ?? ''));
 
@@ -775,7 +807,74 @@ class AsistenteIa extends Component
         $titulo = trim((string) ($resultado['titulo'] ?? 'Borrador'));
         $herramientaConfirmada = (string) ($respuesta['accion']->herramienta ?? '');
 
-        if ($herramientaConfirmada === 'crear_borrador_taller') {
+        if ($herramientaConfirmada === 'crear_borrador_guia_estudio') {
+            $temarioCreado = ! empty($resultado['temario_creado']) && ! empty($resultado['url_temario']);
+            $urlVerPdf = ! empty($resultado['url_ver_pdf']) ? (string) $resultado['url_ver_pdf'] : null;
+            $urlTemario = $temarioCreado ? (string) $resultado['url_temario'] : null;
+            $urlGuias = (string) ($resultado['url_guias'] ?? route('docente.guias-estudio'));
+
+            if ($temarioCreado) {
+                $unidadesCount = (int) ($resultado['temario_unidades_count'] ?? 0);
+                $temasCount = (int) ($resultado['temario_temas_count'] ?? 0);
+                $etiquetaUnidades = $unidadesCount === 1 ? 'unidad' : 'unidades';
+                $etiquetaTemas = $temasCount === 1 ? 'tema' : 'temas';
+                $detalleTemario = $unidadesCount > 0
+                    ? " ({$unidadesCount} {$etiquetaUnidades}, {$temasCount} {$etiquetaTemas})"
+                    : '';
+
+                $this->avisoAccion = ($respuesta['ya_ejecutada'] ?? false)
+                    ? "Esta propuesta ya había sido confirmada. La guía de estudio «{$titulo}» y su temario{$detalleTemario} quedaron guardados en estado borrador en Guías de Estudio (invisible para estudiantes)."
+                    : "Borrador de guía de estudio «{$titulo}» creado con su PDF y su temario{$detalleTemario} en Guías de Estudio (invisible para estudiantes hasta que la publiques).";
+
+                if ($urlVerPdf !== null) {
+                    $this->urlAccionConfirmada = $urlVerPdf;
+                    $this->textoUrlAccionConfirmada = 'Ver PDF de la guía';
+                    $this->urlSecundariaAccionConfirmada = $urlTemario;
+                    $this->textoUrlSecundariaAccionConfirmada = 'Ver temario';
+                    $this->urlTerciariaAccionConfirmada = $urlGuias;
+                    $this->textoUrlTerciariaAccionConfirmada = 'Ir a Guías de Estudio';
+                } else {
+                    $this->urlAccionConfirmada = $urlTemario;
+                    $this->textoUrlAccionConfirmada = 'Ver temario';
+                    $this->urlSecundariaAccionConfirmada = $urlGuias;
+                    $this->textoUrlSecundariaAccionConfirmada = 'Ir a Guías de Estudio';
+                }
+            } else {
+                $this->avisoAccion = ($respuesta['ya_ejecutada'] ?? false)
+                    ? "Esta propuesta ya había sido confirmada. La guía de estudio «{$titulo}» quedó guardada en estado borrador en Guías de Estudio (invisible para estudiantes)."
+                    : "Borrador de guía de estudio «{$titulo}» creado con su PDF en Guías de Estudio (invisible para estudiantes hasta que la publiques).";
+                $this->urlAccionConfirmada = $urlVerPdf ?? $urlGuias;
+                $this->textoUrlAccionConfirmada = $urlVerPdf !== null ? 'Ver PDF de la guía' : 'Ir a Guías de Estudio';
+                $this->urlSecundariaAccionConfirmada = $urlVerPdf !== null ? $urlGuias : null;
+                $this->textoUrlSecundariaAccionConfirmada = $urlVerPdf !== null ? 'Ir a Guías de Estudio' : null;
+            }
+        } elseif ($herramientaConfirmada === 'editar_borrador_guia_estudio') {
+            $esPublicada = (($resultado['estado'] ?? '') === 'publicada');
+            $this->avisoAccion = ($respuesta['ya_ejecutada'] ?? false)
+                ? "Esta propuesta ya había sido confirmada. Los cambios en la guía «{$titulo}» ya estaban aplicados."
+                : ($esPublicada
+                    ? "Guía publicada «{$titulo}» actualizada y PDF regenerado correctamente en la misma guía (permanece publicada)."
+                    : "Borrador de guía de estudio «{$titulo}» actualizado y PDF regenerado correctamente (permanece en borrador).");
+            $urlVerPdf = ! empty($resultado['url_ver_pdf']) ? (string) $resultado['url_ver_pdf'] : null;
+            $urlGuias = (string) ($resultado['url_guias'] ?? route('docente.guias-estudio'));
+            $this->urlAccionConfirmada = $urlVerPdf ?? $urlGuias;
+            $this->textoUrlAccionConfirmada = $urlVerPdf !== null ? 'Ver PDF actualizado' : 'Ir a Guías de Estudio';
+            $this->urlSecundariaAccionConfirmada = $urlVerPdf !== null ? $urlGuias : null;
+            $this->textoUrlSecundariaAccionConfirmada = $urlVerPdf !== null ? 'Ir a Guías de Estudio' : null;
+        } elseif ($herramientaConfirmada === 'eliminar_contenido_guia_estudio') {
+            $esPublicada = (($resultado['estado'] ?? '') === 'publicada');
+            $this->avisoAccion = ($respuesta['ya_ejecutada'] ?? false)
+                ? "Esta propuesta ya había sido confirmada. El contenido seleccionado ya fue retirado de «{$titulo}»."
+                : ($esPublicada
+                    ? "Contenido retirado de la guía publicada «{$titulo}» y PDF regenerado correctamente en la misma guía (permanece publicada)."
+                    : "Contenido retirado del borrador «{$titulo}» y PDF regenerado correctamente (permanece en borrador).");
+            $urlVerPdf = ! empty($resultado['url_ver_pdf']) ? (string) $resultado['url_ver_pdf'] : null;
+            $urlGuias = (string) ($resultado['url_guias'] ?? route('docente.guias-estudio'));
+            $this->urlAccionConfirmada = $urlVerPdf ?? $urlGuias;
+            $this->textoUrlAccionConfirmada = $urlVerPdf !== null ? 'Ver PDF actualizado' : 'Ir a Guías de Estudio';
+            $this->urlSecundariaAccionConfirmada = $urlVerPdf !== null ? $urlGuias : null;
+            $this->textoUrlSecundariaAccionConfirmada = $urlVerPdf !== null ? 'Ir a Guías de Estudio' : null;
+        } elseif ($herramientaConfirmada === 'crear_borrador_taller') {
             $this->avisoAccion = ($respuesta['ya_ejecutada'] ?? false)
                 ? "Esta propuesta ya había sido confirmada. El borrador PDF «{$titulo}» quedó guardado en Borradores en Actividades (no visible para estudiantes)."
                 : "Borrador PDF «{$titulo}» guardado en Borradores en Actividades (no visible para estudiantes).";
@@ -810,6 +909,10 @@ class AsistenteIa extends Component
             $this->textoUrlAccionConfirmada = 'Ir a Mis borradores';
         }
 
+        if (! ($respuesta['ya_ejecutada'] ?? false)) {
+            $this->notificarActualizacionSeccionesPorHerramienta($herramientaConfirmada, $resultado);
+        }
+
         $this->dispatch('asistente-ia-scroll-abajo');
     }
 
@@ -818,8 +921,7 @@ class AsistenteIa extends Component
         $docente = $this->autorizarDocente();
         $this->errorAsistente = null;
         $this->avisoAccion = null;
-        $this->urlAccionConfirmada = null;
-        $this->textoUrlAccionConfirmada = null;
+        $this->limpiarUrlsAccionConfirmada();
 
         if (! self::tablasIaDisponibles()) {
             $this->tablasDisponibles = false;
@@ -857,9 +959,12 @@ class AsistenteIa extends Component
         }
 
         $this->cargarAccionesPendientesDeConversacion($docente, $this->conversacionActivaId);
-        $this->avisoAccion = $accionRechazada->herramienta === 'aplicar_valoracion_abierta_confirmada'
-            ? 'Propuesta rechazada. No se guardó ninguna valoración.'
-            : 'Propuesta rechazada. No se creó ningún borrador.';
+        $this->avisoAccion = match ($accionRechazada->herramienta) {
+            'aplicar_valoracion_abierta_confirmada' => 'Propuesta rechazada. No se guardó ninguna valoración.',
+            'editar_borrador_guia_estudio', 'eliminar_contenido_guia_estudio' => 'Propuesta rechazada. No se modificó la guía de estudio.',
+            'crear_borrador_guia_estudio' => 'Propuesta rechazada. No se creó ningún borrador de guía de estudio.',
+            default => 'Propuesta rechazada. No se creó ningún borrador.',
+        };
     }
 
     public function render()
@@ -955,6 +1060,83 @@ class AsistenteIa extends Component
         return $marcadores !== []
             ? strtr($conEnlaces, $marcadores)
             : $conEnlaces;
+    }
+
+    /**
+     * @param  array<int, array<string, mixed>>  $herramientasEjecutadas
+     */
+    private function notificarActualizacionDesdeHerramientasEjecutadas(array $herramientasEjecutadas): void
+    {
+        $eventos = [];
+
+        foreach ($herramientasEjecutadas as $item) {
+            if (! is_array($item) || empty($item['exitoso'])) {
+                continue;
+            }
+
+            $nombre = trim((string) ($item['nombre'] ?? ''));
+
+            if ($nombre === 'guardar_temario_guia') {
+                $eventos['ia-guias-estudio-actualizadas'] = true;
+            } elseif (str_contains($nombre, 'calendario') && ! str_starts_with($nombre, 'consultar_')) {
+                $eventos['ia-calendario-actualizado'] = true;
+                $eventos['calendario-notificaciones-actualizadas'] = true;
+            }
+        }
+
+        foreach (array_keys($eventos) as $evento) {
+            $this->dispatch($evento);
+        }
+    }
+
+    /**
+     * Despacha eventos Livewire hacia los módulos docentes montados en pantalla
+     * para refrescar automáticamente la vista sin recargar manualmente la página.
+     *
+     * @param  array<string, mixed>  $resultado
+     */
+    private function notificarActualizacionSeccionesPorHerramienta(string $herramienta, array $resultado = []): void
+    {
+        $eventos = match ($herramienta) {
+            'crear_borrador_guia_estudio',
+            'editar_borrador_guia_estudio',
+            'eliminar_contenido_guia_estudio',
+            'guardar_temario_guia' => ['ia-guias-estudio-actualizadas'],
+            'crear_borrador_taller' => ['ia-actividades-actualizadas'],
+            'crear_borrador_evaluacion_digital' => ['ia-evaluaciones-digitales-actualizadas'],
+            'aplicar_valoracion_abierta_confirmada' => ['ia-revision-evaluaciones-actualizada'],
+            default => [],
+        };
+
+        if (
+            ! empty($resultado['calendario_evento_id'])
+            || ! empty($resultado['calendario_actualizado'])
+            || (str_contains($herramienta, 'calendario') && ! str_starts_with($herramienta, 'consultar_'))
+        ) {
+            $eventos[] = 'ia-calendario-actualizado';
+            $eventos[] = 'calendario-notificaciones-actualizadas';
+        }
+
+        foreach (array_values(array_unique($eventos)) as $evento) {
+            $this->dispatch($evento);
+        }
+    }
+
+    private function limpiarUrlsAccionConfirmada(): void
+    {
+        $this->urlAccionConfirmada = null;
+        $this->textoUrlAccionConfirmada = null;
+        $this->urlSecundariaAccionConfirmada = null;
+        $this->textoUrlSecundariaAccionConfirmada = null;
+        $this->urlTerciariaAccionConfirmada = null;
+        $this->textoUrlTerciariaAccionConfirmada = null;
+    }
+
+    private function restaurarMensajeInputSiNoVacio(string $texto): void
+    {
+        if (trim($texto) !== '') {
+            $this->mensajeInput = $texto;
+        }
     }
 
     private function autorizarDocente(): Docente

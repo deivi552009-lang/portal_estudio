@@ -4,6 +4,7 @@ namespace App\Services\Ia;
 
 use App\Models\EvaluacionDigital;
 use App\Models\EvaluacionDigitalPregunta;
+use App\Services\EvaluacionesDigitalesService;
 use App\Services\Ia\Contratos\GeneradorImagenIaInterface;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Support\Str;
@@ -33,10 +34,15 @@ class EvaluacionDigitalPdfGeneratorService
             ? ($evaluacion->parcial ? 'Parcial '.$evaluacion->parcial : 'Parcial')
             : 'Quiz';
 
+        $imagenesEvaluacion = EvaluacionesDigitalesService::columnaImagenesAdjuntasDisponible()
+            ? $evaluacion->imagenesAdjuntasLista()
+            : [];
+        $evaluacionesService = app(EvaluacionesDigitalesService::class);
+
         $preguntas = $evaluacion->preguntas
             ->sortBy('orden')
             ->values()
-            ->map(function (EvaluacionDigitalPregunta $pregunta, int $indice): array {
+            ->map(function (EvaluacionDigitalPregunta $pregunta, int $indice) use ($imagenesEvaluacion, $evaluacionesService): array {
                 $visual = null;
 
                 if (is_array($pregunta->recurso_visual)) {
@@ -53,6 +59,11 @@ class EvaluacionDigitalPdfGeneratorService
                 return [
                     'numero' => $indice + 1,
                     'enunciado' => (string) $pregunta->enunciado,
+                    'segmentos_enunciado' => $evaluacionesService->construirSegmentosEnunciado(
+                        (string) $pregunta->enunciado,
+                        $imagenesEvaluacion,
+                        true
+                    ),
                     'tipo' => (string) $pregunta->tipo,
                     'tipo_etiqueta' => $tipoPreguntaEtiqueta,
                     'visual' => $visual,

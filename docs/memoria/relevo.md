@@ -1,29 +1,27 @@
-# Relevo — Sin tarea en curso
-Última actualización: 2026-12-14
+# Relevo — Sin tarea en curso (2026-12-16, integrado en `main`)
+Última actualización: 2026-12-16
 
 ## Estado actual del relevo
-- **Sin tarea en curso.** La integración del **Asistente de IA para docentes (Fases 1–9 + ajustes post-Fase 9)** quedó documentada, verificada e integrada en `main` el 2026-12-14 (excluyendo `.env.example` del commit por decisión explícita del usuario).
-- **Siguiente paso sugerido al retomar:**
-  1. **Aplicar en PostgreSQL/Supabase la migración pendiente** `database/migrations/2026_12_14_000002_add_ia_visuales_y_calendario_origen_columns.php` (actualmente protegida en código con guardas `Schema::hasColumn` cacheadas).
-  2. **Ejecutar Fase 10 del plan del Asistente de IA:** auditoría integral de seguridad y privacidad (`SeguridadPrivacidadIaTest`) y medición de rendimiento WAN.
-  3. **Cargar el modelo de produccion y corregir el motor de generacion de imagenes al motor del modelo de produccion** (conectando su motor nativo sobre `GeneradorImagenIaInterface` en reemplazo o complemento del motor vectorial SVG temporal `VisualizacionPdfIaService`).
-  4. Recordar al clonar o actualizar la rama en otro entorno ejecutar `composer install` y `npm run build`.
+- **Sin tarea técnica en curso.** Todo el bloque acumulado del **2026-12-15 y 2026-12-16** (8 hitos sobre el commit previo `468d1bb`) quedó implementado, probado, documentado en `docs/memoria/` (`[[bitacora/2026-12-16]]`) e **integrado en `main`**, **excluyendo `.env.example`** por decisión del usuario.
+- **Verificación en local:**
+  - `php artisan test` (SQLite en memoria): **774 passed (6948 assertions)** en `91.13s`.
+  - `vendor/bin/pint --test`: **passed**.
+  - `npm run build`: **exitoso** (`1.65s`).
 
----
+## Migraciones en PostgreSQL/Supabase
+- **Aplicadas en este bloque:**
+  - `database/migrations/2026_12_15_000001_add_contenido_documento_to_guias_estudio_table.php` — `[Reportado por el usuario]`.
+  - `database/migrations/2026_12_16_000001_add_imagenes_adjuntas_to_guias_estudio_table.php` — `[Comprobado en base remota]`.
+- **Pendientes por ejecutar en PostgreSQL/Supabase (`[Pendiente de migración]`, NO ejecutadas por indicación explícita del usuario; código protegido con guardas de esquema cacheadas):**
+  1. `database/migrations/2026_12_16_000002_add_imagenes_adjuntas_to_evaluaciones_digitales_table.php` (`evaluaciones_digitales.imagenes_adjuntas` JSON nullable, reversible).
+  2. `database/migrations/2026_12_16_000003_add_imagenes_e_individuales_to_actividades_y_borradores_tables.php` (`ia_borradores_talleres.imagenes_adjuntas`, `es_individual`, `estudiante_ids`; `actividades.es_individual`; tabla pivote `actividad_estudiante` con índice único `(actividad_id, estudiante_id)`, reversible).
+  - Tras aplicar ambas migraciones en Supabase, ejecutar `php artisan cache:clear` para invalidar las guardas de esquema cacheadas.
 
-## Última tarea cerrada (2026-12-14)
-- **Integración del Asistente de IA docente (Fases 1–9 + ajustes post-Fase 9, 2026-12-11 a 2026-12-14)** confirmada por el usuario para cierre e integración en `main` (excluyendo `.env.example` del commit, que queda modificado solo en local):
-  - **Dependencias nuevas (`composer.json` / `composer.lock`; `package.json` sin cambios):**
-    - `smalot/pdfparser` (`^2.15`, instalada `v2.15.0`): extracción paginada de texto e inventario de imágenes (XObjects) en PDFs de Guías de Estudio sin OCR automático (`.docx`/`.pptx` con `ZipArchive` + `DOMDocument` nativo de PHP anti-XXE).
-    - `barryvdh/laravel-dompdf` (`^3.1`, instalada `v3.1.2`): generación de PDFs independientes para talleres IA y vista previa/descarga PDF de Quizzes/Parciales con visuales SVG (`isRemoteEnabled => false`, `isPhpEnabled => false`, `DejaVu Sans`, sin `ext-gd`/`ext-imagick`).
-    - Dependencias transitivas añadidas en `composer.lock`: `dompdf/dompdf` (`v3.1.6`), `dompdf/php-font-lib` (`1.0.2`), `dompdf/php-svg-lib` (`1.0.2`), `masterminds/html5` (`2.13.0`), `sabberworm/php-css-parser` (`v9.5.0`).
-  - **Migraciones (9 archivos):**
-    - Aplicadas en PostgreSQL/Supabase: Batch 36 (`2026_12_11_000001..000004`, `[Comprobado en base remota]`), Batch 37 (`2026_12_13_000001..000002`, `[Comprobado en base remota]`), Batch 38 (`2026_12_13_000003`, `[Comprobado en base remota]`) y `2026_12_14_000001_add_documento_pdf_columns_to_ia_borradores_talleres_table.php` (`[Reportado por el usuario]`).
-    - Pendiente de aplicar en PostgreSQL/Supabase (protegida con guardas `Schema::hasColumn` cacheadas): `2026_12_14_000002_add_ia_visuales_y_calendario_origen_columns.php`.
-  - **Alcance entregado (detalle en `[[modulos/asistente-ia]]` y `[[bitacora/2026-12-14]]`):**
-    - **Fases 1–6:** `config/ia.php`, modelos `IaConversacion`/`IaMensaje`/`IaAccionPendiente`/`IaConsumo`, `OpenAiCompatibleAdapter` (rescate/limpieza `<｜DSML｜...>`), `DeepSeekAdapter`, `OpenRouterAdapter`, `EnrutadorProveedorIaService` (fallback Nivel 1/Nivel 2), `ObservabilidadLimitesIaService` + `EvaluadorPoliticaLimitesIaInterface` + `RateLimiter::for('ia-docente')` + `ia:reporte-consumo`, `AsistenteOrquestadorService`, motor allow-list con 14 herramientas registradas en `AppServiceProvider`, y UI docente `AsistenteIa` en 3 modos (`layouts/docente.blade.php`, 0 SQL al montar minimizado, restauración de archivadas, enlaces clicables seguros y `<textarea>` autoajustable).
-    - **Fase 7 + Temarios + Lectura en 2 modos:** `ExtractorGuiaEstudioService` (caché SHA-256 sin OCR, Modo 1 lectura completa página por página para temarios hasta 55.000 chars/bloque y Modo 2 búsqueda temática/rango/índice con inventario visual y actualización de caché legado), `GuiaEstudioTemario` + `TemarioGuiaEstudioService` + `GuardarTemarioGuiaTool` + vista integrada en `/docente/guias-estudio/{guia}/temario` (solo documentos, hasta 24 unidades), y `CrearBorradorEvaluacionDigitalTool` (confirmación en 2 pasos).
-    - **Fase 8 + Talleres en PDF privado:** `ActividadesService`, tabla independiente `ia_borradores_talleres` (`IaBorradorTaller`), `CrearBorradorTallerTool` (`descripcion <= 280` chars + `contenido_documento`), `TallerPdfGeneratorService` + `resources/views/pdf/taller-borrador.blade.php`, `IaBorradorTallerArchivoController` (disco privado `local`, solo propietario en `borrador`) y `EstudianteActividadArchivoController` (solo estudiante inscrito).
-    - **Fase 9 (Calificación asistida):** `AnonimizadorContextoIa`, `SoporteCalificacionAsistida`, `ConsultarEntregasPendientesTool`, `SugerirCalificacionAbiertaTool` y `AplicarValoracionAbiertaConfirmadaTool` (`0–10` en digitales publicadas, sin traslado automático a `calificaciones`).
-    - **Ampliación 2026-12-14:** `GeneradorImagenIaInterface` → `VisualizacionPdfIaService` (SVG sanitizado `DOMDocument` `LIBXML_NONET`, profundidad 12 / 400 nodos, bloqueo atributos con prefijo XML), `EvaluacionDigitalPdfGeneratorService` + `EvaluacionDigitalPdfController` (sin `es_correcta`), renderizado de `recurso_visual` en `QuizParciales` y `Estudiante\EvaluacionesDigitales`, registro automático e idempotente en `CalendarioService::registrarEventoDesdePublicacionIa()` (`evento` por defecto, deduplicación en `agregarFuentesAcademicas()`), notificación `CalendarioNotificacion::ORIGEN_EVENTO_CREADO`, y `NotificacionesCalendario::abrirToastEnCalendario()` cerrando inmediatamente el toast y marcándolo leído al pulsar «Ver calendario» (manteniendo autocierre a 8 s).
-  - **Verificación:** suite completa `php artisan test` (SQLite en memoria) **742 passed (6450 assertions)** en `49.27s`; tras el ajuste de `abrirToastEnCalendario()`, `VisualesPdfYCalendarioIaTest|CalendarioTest` **25 passed (471 assertions)** en `5.78s`; `php -l` **0 errores**; `vendor\bin\pint --test --cache-file=NUL` **passed**; `npm run build` **exitoso**.
+## Siguientes pasos al retomar
+1. Aplicar en PostgreSQL/Supabase las 2 migraciones pendientes (`2026_12_16_000002` y `2026_12_16_000003`) + `php artisan cache:clear` cuando el usuario lo autorice.
+2. **Fase 10 del plan del Asistente de IA:** auditoría integral de seguridad y privacidad (`SeguridadPrivacidadIaTest`) y medición de rendimiento WAN.
+3. **Motor nativo de generación de imágenes:** conectar el motor nativo del modelo de producción sobre `GeneradorImagenIaInterface` en reemplazo o complemento del motor vectorial SVG `VisualizacionPdfIaService`.
+
+## Últimos cierres registrados
+- **2026-12-16 (integrado en `main`):** 8 hitos del bloque 2026-12-15/2026-12-16 — CRUD de Guías PDF IA (17 herramientas) + temario automático, OpenAI `gpt-6-luna` (`OpenAiAdapter`) con respaldo `deepseek`, prevención de duplicados + edición de guías publicadas en el mismo registro, UX optimista/autoajustable del chat IA, sincronización en tiempo real por eventos Livewire en 6 secciones docentes, editor visual de imágenes sin código crudo (`guia-editor-imagenes.js`) en Guías de Estudio, Parciales/Quiz (Paso 2 + estudiante + PDF) y Actividades (panel flotante 2 columnas para borradores IA, destinatarios individuales y solo lectura de PDF/fecha en publicadas). Detalle completo en `[[bitacora/2026-12-16]]`.
+- **2026-12-14 (commit `468d1bb`):** Integración en `main` del Asistente de IA docente (Fases 1–9 + ajustes post-Fase 9, excluyendo `.env.example`). Detalle en `[[modulos/asistente-ia]]` y `[[bitacora/2026-12-14]]`.

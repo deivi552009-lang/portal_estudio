@@ -239,7 +239,19 @@
             <p class="pregunta-meta">
                 Pregunta {{ $pregunta['numero'] }} · {{ $pregunta['tipo_etiqueta'] }}
             </p>
-            <p class="pregunta-enunciado">{{ $pregunta['enunciado'] }}</p>
+            @if (! empty($pregunta['segmentos_enunciado']))
+                @foreach ($pregunta['segmentos_enunciado'] as $segmento)
+                    @if (($segmento['tipo'] ?? '') === 'imagen')
+                        <figure class="visual-ia">
+                            <img src="{{ $segmento['data_uri'] }}" alt="{{ $segmento['alt'] }}" style="max-width: 100%; max-height: 360px; height: auto;" />
+                        </figure>
+                    @else
+                        <p class="pregunta-enunciado">{{ $segmento['contenido'] }}</p>
+                    @endif
+                @endforeach
+            @else
+                <p class="pregunta-enunciado">{{ $pregunta['enunciado'] }}</p>
+            @endif
 
             @if (! empty($pregunta['visual']))
                 <figure class="visual-ia">

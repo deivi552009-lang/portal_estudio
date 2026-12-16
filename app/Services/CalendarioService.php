@@ -565,7 +565,41 @@ class CalendarioService
 
             $gruposPorEvento = $this->cargarGruposPorEvento($eventos, $gruposVisibles);
 
+            $actividadesIndividualesOcultas = [];
+            if (self::columnasOrigenDisponibles() && ActividadesService::columnasIndividualesDisponibles()) {
+                $idsOrigenActividad = $eventos
+                    ->filter(fn ($ev): bool => $ev->origen_tipo === CalendarioEvento::ORIGEN_ACTIVIDAD_IA && $ev->origen_id !== null)
+                    ->pluck('origen_id')
+                    ->map(fn ($id): int => (int) $id)
+                    ->unique()
+                    ->values()
+                    ->all();
+
+                if ($idsOrigenActividad !== []) {
+                    $visiblesIds = Actividad::query()
+                        ->whereIn('id', $idsOrigenActividad)
+                        ->visiblesParaEstudiante((int) $estudiante->id)
+                        ->pluck('id')
+                        ->map(fn ($id): int => (int) $id)
+                        ->all();
+
+                    foreach ($idsOrigenActividad as $idOrigen) {
+                        if (! in_array($idOrigen, $visiblesIds, true)) {
+                            $actividadesIndividualesOcultas[$idOrigen] = true;
+                        }
+                    }
+                }
+            }
+
             foreach ($eventos as $evento) {
+                if (
+                    self::columnasOrigenDisponibles()
+                    && $evento->origen_tipo === CalendarioEvento::ORIGEN_ACTIVIDAD_IA
+                    && isset($actividadesIndividualesOcultas[(int) $evento->origen_id])
+                ) {
+                    continue;
+                }
+
                 $items[] = $this->normalizarEvento(
                     $evento,
                     false,
@@ -575,7 +609,7 @@ class CalendarioService
             }
         }
 
-        $items = array_merge($items, $this->agregarFuentesAcademicas($gruposVisibles, $inicioDia, $finDia));
+        $items = array_merge($items, $this->agregarFuentesAcademicas($gruposVisibles, $inicioDia, $finDia, (int) $estudiante->id));
 
         return $this->ordenarItems($items);
     }
@@ -922,7 +956,8 @@ class CalendarioService
     private function agregarFuentesAcademicas(
         Collection $gruposVisibles,
         Carbon $inicioDia,
-        Carbon $finDia
+        Carbon $finDia,
+        ?int $estudianteId = null
     ): array {
         if ($gruposVisibles->isEmpty()) {
             return [];
@@ -991,6 +1026,7 @@ class CalendarioService
         // 3. Talleres y actividades.
         $actividades = Actividad::query()
             ->whereIn('grupo_id', $grupoIds)
+            ->when($estudianteId !== null, fn ($query) => $query->visiblesParaEstudiante($estudianteId))
             ->whereDate('fecha_limite', '>=', $inicioStr)
             ->whereDate('fecha_limite', '<=', $finStr)
             ->get();

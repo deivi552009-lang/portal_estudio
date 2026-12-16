@@ -14,6 +14,7 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Locked;
+use Livewire\Attributes\On;
 use Livewire\Component;
 
 class RevisionQuizParciales extends Component
@@ -87,6 +88,24 @@ class RevisionQuizParciales extends Component
 
         $this->filtroEstado = $filtro;
         $this->limpiarSeleccion();
+    }
+
+    #[On('ia-revision-evaluaciones-actualizada')]
+    public function sincronizarDesdeAsistenteIa(): void
+    {
+        if ($this->intentoSeleccionadoId === null) {
+            return;
+        }
+
+        $intento = $this->buscarIntentoPropio($this->intentoSeleccionadoId);
+
+        if ($intento === null) {
+            $this->limpiarSeleccion();
+
+            return;
+        }
+
+        $this->cargarValoraciones($intento);
     }
 
     public function seleccionarIntento(int $intentoId): void

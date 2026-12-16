@@ -313,6 +313,13 @@
                         @endif
                     </figcaption>
                 </figure>
+            @elseif ($bloque['tipo'] === 'imagen_adjunta')
+                <figure class="visual-ia">
+                    <img src="{{ $bloque['data_uri'] }}" alt="{{ $bloque['alt'] }}" style="max-width: 100%; max-height: 460px; height: auto;" />
+                    @if (! empty($bloque['titulo']))
+                        <figcaption>{{ $bloque['titulo'] }}</figcaption>
+                    @endif
+                </figure>
             @endif
         @endforeach
     </div>

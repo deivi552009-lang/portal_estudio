@@ -31,6 +31,8 @@ class GuiaEstudio extends Model
         'docente_id',
         'titulo',
         'descripcion',
+        'contenido_documento',
+        'imagenes_adjuntas',
         'tema',
         'tipo_recurso',
         'archivo',
@@ -42,6 +44,7 @@ class GuiaEstudio extends Model
         'estado',
         'estado_anterior',
         'es_individual',
+        'generada_por_ia',
         'envio_at',
         'publicacion_programada',
         'programada_at',
@@ -51,8 +54,10 @@ class GuiaEstudio extends Model
 
     protected $casts = [
         'es_individual' => 'boolean',
+        'generada_por_ia' => 'boolean',
         'publicacion_programada' => 'boolean',
         'enlaces' => 'array',
+        'imagenes_adjuntas' => 'array',
         'archivo_tamano' => 'integer',
         'envio_at' => 'datetime',
         'programada_at' => 'datetime',
@@ -121,6 +126,75 @@ class GuiaEstudio extends Model
     public function tieneArchivo(): bool
     {
         return is_string($this->archivo) && $this->archivo !== '';
+    }
+
+    public function tieneContenidoDocumento(): bool
+    {
+        return is_string($this->contenido_documento) && trim($this->contenido_documento) !== '';
+    }
+
+    public function esGeneradaPorIa(): bool
+    {
+        return (bool) $this->generada_por_ia;
+    }
+
+    /**
+     * Devuelve la lista normalizada de imágenes adjuntas persistidas en la guía.
+     *
+     * @return array<int, array{clave: string, ruta: string, nombre: string, titulo: string, mime: string}>
+     */
+    public function imagenesAdjuntasLista(): array
+    {
+        if (! is_array($this->imagenes_adjuntas)) {
+            return [];
+        }
+
+        $lista = [];
+        $clavesVistas = [];
+
+        foreach ($this->imagenes_adjuntas as $item) {
+            if (! is_array($item)) {
+                continue;
+            }
+
+            $clave = mb_strtolower(trim((string) ($item['clave'] ?? '')), 'UTF-8');
+            $ruta = trim((string) ($item['ruta'] ?? ''));
+
+            if (
+                preg_match('/^img\d+$/', $clave) !== 1
+                || isset($clavesVistas[$clave])
+                || $ruta === ''
+                || ! str_starts_with($ruta, 'guias_estudio_imagenes/')
+                || str_contains($ruta, '..')
+                || str_contains($ruta, '\\')
+                || str_contains($ruta, "\0")
+            ) {
+                continue;
+            }
+
+            $nombre = trim((string) ($item['nombre'] ?? ''));
+
+            if ($nombre === '') {
+                $nombre = basename($ruta);
+            }
+
+            $titulo = trim((string) ($item['titulo'] ?? ''));
+            $mimeRaw = mb_strtolower(trim((string) ($item['mime'] ?? '')), 'UTF-8');
+            $mime = in_array($mimeRaw, ['image/jpeg', 'image/png'], true)
+                ? $mimeRaw
+                : (str_ends_with(mb_strtolower($ruta, 'UTF-8'), '.png') ? 'image/png' : 'image/jpeg');
+
+            $clavesVistas[$clave] = true;
+            $lista[] = [
+                'clave' => $clave,
+                'ruta' => $ruta,
+                'nombre' => mb_substr($nombre, 0, 180, 'UTF-8'),
+                'titulo' => mb_substr($titulo, 0, 160, 'UTF-8'),
+                'mime' => $mime,
+            ];
+        }
+
+        return $lista;
     }
 
     /**

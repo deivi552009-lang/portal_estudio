@@ -16,7 +16,7 @@ class Dashboard extends Component
 
         $estudiante = $usuario->estudiante;
 
-        if (!$estudiante) {
+        if (! $estudiante) {
             abort(403, 'El usuario no tiene un registro de estudiante.');
         }
 
@@ -25,6 +25,7 @@ class Dashboard extends Component
                 'materia',
                 'docente.user',
                 'actividades' => fn ($query) => $query->where('tipo', 'taller')
+                    ->visiblesParaEstudiante($estudiante->id)
                     ->with([
                         'respuestas' => fn ($respuestaQuery) => $respuestaQuery->where(
                             'estudiante_id',
@@ -51,7 +52,7 @@ class Dashboard extends Component
             $ponderado = $grupo->evaluaciones->sum(function ($evaluacion) {
                 $calificacion = $evaluacion->calificaciones->first();
 
-                if (!$calificacion || $calificacion->nota === null || $evaluacion->porcentaje === null) {
+                if (! $calificacion || $calificacion->nota === null || $evaluacion->porcentaje === null) {
                     return 0;
                 }
 
@@ -86,7 +87,7 @@ class Dashboard extends Component
                     });
             })
             ->sortBy(function ($actividad) {
-                return $actividad->fecha_limite->format('Y-m-d') . ' ' .
+                return $actividad->fecha_limite->format('Y-m-d').' '.
                     $actividad->hora_limite;
             })
             ->values();
@@ -123,7 +124,7 @@ class Dashboard extends Component
 
     private function estadoClase(Grupo $grupo): string
     {
-        if (!$grupo->hora_inicio || !$grupo->hora_fin) {
+        if (! $grupo->hora_inicio || ! $grupo->hora_fin) {
             return 'sin_horario';
         }
 
@@ -151,8 +152,8 @@ class Dashboard extends Component
     private function progresoClase(Grupo $grupo): int
     {
         if (
-            !$grupo->hora_inicio ||
-            !$grupo->hora_fin ||
+            ! $grupo->hora_inicio ||
+            ! $grupo->hora_fin ||
             $grupo->estado_clase !== 'en_curso'
         ) {
             return 0;

@@ -20,10 +20,14 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\ValidationException;
 use JsonException;
 use Livewire\Attributes\Locked;
+use Livewire\Attributes\On;
 use Livewire\Component;
+use Livewire\WithFileUploads;
 
 class QuizParciales extends Component
 {
+    use WithFileUploads;
+
     public ?int $grupoSeleccionadoId = null;
 
     private ?Docente $docenteCache = null;
@@ -81,6 +85,17 @@ class QuizParciales extends Component
         'tipo' => 'oracion',
         'opciones' => [],
     ];
+
+    /**
+     * @var array<int, array{nombre: string, clave: string, ruta: string, mime: string, nombre_original: string, tamano_bytes: int, preview_data_uri: string}>
+     */
+    #[Locked]
+    public array $imagenesEvaluacion = [];
+
+    public $formImagenEvaluacionNueva = null;
+
+    #[Locked]
+    public int $editorEnunciadoVersion = 0;
 
     public int $cantidadOpciones = 2;
 
@@ -630,6 +645,7 @@ class QuizParciales extends Component
 
         try {
             $borrador->delete();
+            $this->servicio()->eliminarImagenesDeEvaluacion($borrador);
         } catch (\Throwable $e) {
             $this->addError(
                 'borrador',
@@ -1194,6 +1210,9 @@ class QuizParciales extends Component
             'pasoDos' => $this->pasoDos,
             'preguntas' => $this->preguntas,
             'preguntaActual' => $this->preguntaActual,
+            'imagenesEvaluacion' => $this->imagenesEvaluacion,
+            'formImagenEvaluacionNueva' => null,
+            'editorEnunciadoVersion' => $this->editorEnunciadoVersion,
             'cantidadOpciones' => $this->cantidadOpciones,
             'indiceCorrecto' => $this->indiceCorrecto,
             'indiceEditandoPregunta' => $this->indiceEditandoPregunta,
@@ -1344,11 +1363,15 @@ class QuizParciales extends Component
     {
         $digital->loadMissing(['grupo.materia', 'preguntas.opciones']);
         $visualService = app(VisualizacionPdfIaService::class);
+        $imagenesDigital = EvaluacionesDigitalesService::columnaImagenesAdjuntasDisponible()
+            ? $digital->imagenesAdjuntasLista()
+            : [];
+        $evaluacionesService = $imagenesDigital !== [] ? $this->servicio() : null;
 
         $preguntas = $digital->preguntas
             ->sortBy('orden')
             ->values()
-            ->map(function (EvaluacionDigitalPregunta $pregunta) use ($visualService) {
+            ->map(function (EvaluacionDigitalPregunta $pregunta) use ($visualService, $imagenesDigital, $evaluacionesService) {
                 $opciones = $pregunta->opciones->sortBy('orden')->values();
                 $indiceCorrecto = $opciones->search(
                     fn ($opcion) => (bool) $opcion->es_correcta
@@ -1359,6 +1382,12 @@ class QuizParciales extends Component
 
                 return [
                     'enunciado' => $pregunta->enunciado,
+                    'segmentos_enunciado' => $evaluacionesService !== null
+                        ? $evaluacionesService->construirSegmentosEnunciado(
+                            (string) $pregunta->enunciado,
+                            $imagenesDigital
+                        )
+                        : [],
                     'tipo' => $pregunta->tipo,
                     'visual' => $visual,
                     'opciones' => $opciones
@@ -1603,6 +1632,10 @@ class QuizParciales extends Component
                 'preguntas' => $preparadas['payload'],
             ];
 
+            if (EvaluacionesDigitalesService::columnaImagenesAdjuntasDisponible()) {
+                $datos['imagenes_adjuntas'] = $this->imagenesEvaluacionParaServicio();
+            }
+
             if ($borrador) {
                 $digital = $this->servicio()->actualizarBorrador(
                     $borrador,
@@ -1623,6 +1656,13 @@ class QuizParciales extends Component
             return false;
         } finally {
             $this->guardandoBorrador = false;
+        }
+
+        if (EvaluacionesDigitalesService::columnaImagenesAdjuntasDisponible()) {
+            $imagenesDigital = $digital->imagenesAdjuntasLista();
+            $this->imagenesEvaluacion = $imagenesDigital !== []
+                ? $this->servicio()->construirImagenesParaEditor($imagenesDigital)
+                : [];
         }
 
         $this->preguntas = $preparadas['preguntas'];
@@ -1682,6 +1722,12 @@ class QuizParciales extends Component
             return;
         }
 
+        if ($this->imagenesEvaluacion !== []) {
+            $this->servicio()->limpiarImagenesTemporalesDocente($this->docente(), $this->imagenesEvaluacion);
+        }
+        $this->imagenesEvaluacion = [];
+        $this->formImagenEvaluacionNueva = null;
+
         $this->borradorId = null;
         $this->borradorGeneradaPorIa = false;
         $this->tipoEventoCalendarioPublicacion = '';
@@ -1708,6 +1754,8 @@ class QuizParciales extends Component
 
     private function limpiarFormularioTrasPublicacion(): void
     {
+        $this->imagenesEvaluacion = [];
+        $this->formImagenEvaluacionNueva = null;
         $this->borradorId = null;
         $this->borradorGeneradaPorIa = false;
         $this->tipoEventoCalendarioPublicacion = '';
@@ -1817,6 +1865,17 @@ class QuizParciales extends Component
 
             return;
         }
+
+        if ($this->imagenesEvaluacion !== []) {
+            $this->servicio()->limpiarImagenesTemporalesDocente($this->docente(), $this->imagenesEvaluacion);
+        }
+        $imagenesBorrador = EvaluacionesDigitalesService::columnaImagenesAdjuntasDisponible()
+            ? $borrador->imagenesAdjuntasLista()
+            : [];
+        $this->imagenesEvaluacion = $imagenesBorrador !== []
+            ? $this->servicio()->construirImagenesParaEditor($imagenesBorrador)
+            : [];
+        $this->formImagenEvaluacionNueva = null;
 
         $this->borradorId = $borrador->id;
         $this->borradorGeneradaPorIa = EvaluacionesDigitalesService::columnaGeneradaPorIaDisponible()
@@ -2125,10 +2184,18 @@ class QuizParciales extends Component
             ];
         }
 
+        $enunciadoRaw = is_string($this->preguntaActual['enunciado'] ?? null)
+            ? $this->preguntaActual['enunciado']
+            : '';
+        $enunciadoCompilado = ($this->imagenesEvaluacion !== [] || str_contains($enunciadoRaw, '[[IMAGEN:'))
+            ? $this->servicio()->compilarEnunciadoConImagenes(
+                $enunciadoRaw,
+                $this->imagenesEvaluacion
+            )
+            : trim($enunciadoRaw);
+
         $agregada = [
-            'enunciado' => is_string($this->preguntaActual['enunciado'] ?? null)
-                ? trim($this->preguntaActual['enunciado'])
-                : '',
+            'enunciado' => $enunciadoCompilado,
             'tipo' => is_string($this->preguntaActual['tipo'] ?? null)
                 ? $this->preguntaActual['tipo']
                 : '',
@@ -2353,6 +2420,7 @@ class QuizParciales extends Component
             'horaFin' => $this->horaFin,
             'modalidad' => $this->modalidad,
             'archivoExistente' => $this->archivoExistente,
+            'imagenesEvaluacion' => $this->imagenesEvaluacionCanonicas(),
             'preguntas' => $this->preguntas,
             'firmaPreguntas' => $this->firmaPreguntas,
             'preguntaActual' => $this->preguntaActual,
@@ -2556,8 +2624,16 @@ class QuizParciales extends Component
             ];
         }
 
+        $enunciadoRaw = (string) ($this->preguntaActual['enunciado'] ?? '');
+        $enunciadoCompilado = ($this->imagenesEvaluacion !== [] || str_contains($enunciadoRaw, '[[IMAGEN:'))
+            ? $this->servicio()->compilarEnunciadoConImagenes(
+                $enunciadoRaw,
+                $this->imagenesEvaluacion
+            )
+            : trim($enunciadoRaw);
+
         $nuevaPregunta = [
-            'enunciado' => trim((string) $this->preguntaActual['enunciado']),
+            'enunciado' => $enunciadoCompilado,
             'tipo' => $this->preguntaActual['tipo'],
             'opciones' => $opciones,
             'indice_correcto' => $indiceCorrecto,
@@ -2702,7 +2778,189 @@ class QuizParciales extends Component
         }
 
         $this->mostrarConfirmacionPregunta = false;
+        $this->editorEnunciadoVersion++;
         $this->resetValidation('preguntaActual');
+    }
+
+    public function updatedFormImagenEvaluacionNueva(): void
+    {
+        $this->resetValidation('formImagenEvaluacionNueva');
+
+        if ($this->formImagenEvaluacionNueva === null) {
+            return;
+        }
+
+        if ($this->rechazarModificacionEnModoLectura()) {
+            $this->formImagenEvaluacionNueva = null;
+
+            return;
+        }
+
+        if (! $this->pasoDos || $this->borradorPublicado) {
+            $this->formImagenEvaluacionNueva = null;
+
+            return;
+        }
+
+        if (! EvaluacionesDigitalesService::columnaImagenesAdjuntasDisponible()) {
+            $this->formImagenEvaluacionNueva = null;
+            $this->addError(
+                'formImagenEvaluacionNueva',
+                'El soporte de imágenes en evaluaciones aún no está disponible en la base de datos.'
+            );
+
+            return;
+        }
+
+        try {
+            $info = $this->servicio()->guardarImagenTemporalDocente(
+                $this->docente(),
+                $this->formImagenEvaluacionNueva,
+                $this->imagenesEvaluacion
+            );
+        } catch (ValidationException $e) {
+            $this->formImagenEvaluacionNueva = null;
+
+            foreach (collect($e->errors())->flatten() as $mensaje) {
+                $this->addError('formImagenEvaluacionNueva', (string) $mensaje);
+            }
+
+            return;
+        }
+
+        $this->imagenesEvaluacion[] = $info;
+        $this->formImagenEvaluacionNueva = null;
+
+        if ($this->solicitudPublicacionPreparada) {
+            $this->invalidarSolicitudPublicacion();
+        }
+    }
+
+    public function quitarImagenEvaluacion(string $nombre): void
+    {
+        $this->resetValidation('formImagenEvaluacionNueva');
+
+        if ($this->rechazarModificacionEnModoLectura()) {
+            return;
+        }
+
+        if (! $this->pasoDos || $this->borradorPublicado) {
+            return;
+        }
+
+        $nombreNorm = mb_strtolower(trim($nombre), 'UTF-8');
+
+        if (preg_match('/^img\d+$/', $nombreNorm) !== 1) {
+            return;
+        }
+
+        $docente = $this->docente();
+        $encontrada = false;
+        $restantes = [];
+
+        foreach ($this->imagenesEvaluacion as $item) {
+            $claveItem = mb_strtolower(trim((string) ($item['nombre'] ?? $item['clave'] ?? '')), 'UTF-8');
+
+            if ($claveItem === $nombreNorm) {
+                $encontrada = true;
+
+                if (is_string($item['ruta'] ?? null)) {
+                    $this->servicio()->eliminarImagenTemporalDocente($docente, $item['ruta']);
+                }
+
+                continue;
+            }
+
+            $restantes[] = $item;
+        }
+
+        if (! $encontrada) {
+            return;
+        }
+
+        $this->imagenesEvaluacion = array_values($restantes);
+
+        $claveEsc = preg_quote($nombreNorm, '/');
+        $limpiarReferencias = static function (string $texto) use ($claveEsc): string {
+            $limpio = (string) preg_replace(
+                '/\[\[\s*IMAGEN\s*:\s*'.$claveEsc.'\s*\]\]|\(\s*[x×✕]?\s*'.$claveEsc.'\s*\)|\[\s*'.$claveEsc.'\s*\]/iu',
+                '',
+                $texto
+            );
+            $limpio = (string) preg_replace("/[ \t]{2,}/", ' ', $limpio);
+            $limpio = (string) preg_replace("/\n{3,}/", "\n\n", $limpio);
+
+            return trim($limpio);
+        };
+
+        if (is_string($this->preguntaActual['enunciado'] ?? null)) {
+            $this->preguntaActual['enunciado'] = $limpiarReferencias($this->preguntaActual['enunciado']);
+        }
+
+        $cambioPreguntas = false;
+        $preguntasActualizadas = $this->preguntas;
+
+        foreach ($preguntasActualizadas as $idx => $preguntaItem) {
+            if (! is_array($preguntaItem) || ! is_string($preguntaItem['enunciado'] ?? null)) {
+                continue;
+            }
+
+            $nuevoEnunciado = $limpiarReferencias($preguntaItem['enunciado']);
+
+            if ($nuevoEnunciado !== $preguntaItem['enunciado']) {
+                $preguntasActualizadas[$idx]['enunciado'] = $nuevoEnunciado;
+                $cambioPreguntas = true;
+            }
+        }
+
+        if ($cambioPreguntas && $this->preguntasAgregadasSonValidas()) {
+            try {
+                $nuevaFirma = $this->hashPreguntasAgregadas($preguntasActualizadas);
+                $this->preguntas = $preguntasActualizadas;
+                $this->firmaPreguntas = $nuevaFirma;
+            } catch (JsonException) {
+                // Conservar preguntas previas si ocurre error de codificación
+            }
+        }
+
+        $this->editorEnunciadoVersion++;
+        $this->limpiarSolicitudPublicacion();
+        $this->dispatch('quiz-editor-quitar-imagen', clave: $nombreNorm);
+
+        if ($this->borradorId !== null && $this->preguntasAgregadasSonValidas()) {
+            $this->persistirBorrador(false);
+        }
+    }
+
+    /**
+     * @return array<int, array{nombre: string, ruta: string, mime: string, nombre_original: string, tamano_bytes: int}>
+     */
+    private function imagenesEvaluacionParaServicio(): array
+    {
+        return array_values(array_map(
+            static fn (array $item): array => [
+                'nombre' => (string) ($item['nombre'] ?? $item['clave'] ?? ''),
+                'ruta' => (string) ($item['ruta'] ?? ''),
+                'mime' => (string) ($item['mime'] ?? 'image/jpeg'),
+                'nombre_original' => (string) ($item['nombre_original'] ?? ''),
+                'tamano_bytes' => (int) ($item['tamano_bytes'] ?? 0),
+            ],
+            $this->imagenesEvaluacion
+        ));
+    }
+
+    /**
+     * @return array<int, array{nombre: string, ruta: string}>
+     */
+    private function imagenesEvaluacionCanonicas(): array
+    {
+        return array_values(array_map(
+            static fn (array $item): array => [
+                'nombre' => (string) ($item['nombre'] ?? $item['clave'] ?? ''),
+                'ruta' => (string) ($item['ruta'] ?? ''),
+            ],
+            $this->imagenesEvaluacion
+        ));
     }
 
     public function solicitarEliminarPregunta(int $indice): void
@@ -2812,6 +3070,7 @@ class QuizParciales extends Component
         $this->cantidadOpciones = 2;
         $this->indiceCorrecto = null;
         $this->indiceEditandoPregunta = null;
+        $this->editorEnunciadoVersion++;
         $this->resetValidation('preguntaActual');
     }
 
@@ -2984,6 +3243,12 @@ class QuizParciales extends Component
         ]);
     }
 
+    #[On('ia-evaluaciones-digitales-actualizadas')]
+    public function sincronizarDesdeAsistenteIa(): void
+    {
+        // Livewire vuelve a consultar borradores y evaluaciones digitales del docente.
+    }
+
     public function render()
     {
         if (
@@ -3073,7 +3338,9 @@ class QuizParciales extends Component
             : 0.0;
 
         $visualService = app(VisualizacionPdfIaService::class);
+        $evaluacionesService = null;
         $visualesPreguntas = [];
+        $segmentosPreguntas = [];
 
         foreach ($this->preguntas as $idx => $preguntaItem) {
             if (is_array($preguntaItem['recurso_visual'] ?? null) && $preguntaItem['recurso_visual'] !== []) {
@@ -3083,11 +3350,24 @@ class QuizParciales extends Component
                     $visualesPreguntas[$idx] = $visualRenderizado;
                 }
             }
+
+            if ($this->imagenesEvaluacion !== []) {
+                $evaluacionesService ??= $this->servicio();
+                $segmentosPreguntas[$idx] = $evaluacionesService->construirSegmentosEnunciado(
+                    (string) ($preguntaItem['enunciado'] ?? ''),
+                    $this->imagenesEvaluacion
+                );
+            }
         }
 
         $visualesPublicacion = [];
+        $segmentosPublicacion = [];
 
         if ($publicacionSeleccionada !== null) {
+            $imagenesPublicacion = EvaluacionesDigitalesService::columnaImagenesAdjuntasDisponible()
+                ? $publicacionSeleccionada->imagenesAdjuntasLista()
+                : [];
+
             foreach ($publicacionSeleccionada->preguntas as $preguntaPub) {
                 if (is_array($preguntaPub->recurso_visual) && $preguntaPub->recurso_visual !== []) {
                     $visualRenderizado = $visualService->generar($preguntaPub->recurso_visual);
@@ -3095,6 +3375,14 @@ class QuizParciales extends Component
                     if ($visualRenderizado !== null) {
                         $visualesPublicacion[$preguntaPub->id] = $visualRenderizado;
                     }
+                }
+
+                if ($imagenesPublicacion !== []) {
+                    $evaluacionesService ??= $this->servicio();
+                    $segmentosPublicacion[$preguntaPub->id] = $evaluacionesService->construirSegmentosEnunciado(
+                        (string) $preguntaPub->enunciado,
+                        $imagenesPublicacion
+                    );
                 }
             }
         }
@@ -3109,6 +3397,8 @@ class QuizParciales extends Component
             'publicacionSeleccionada' => $publicacionSeleccionada,
             'visualesPreguntas' => $visualesPreguntas,
             'visualesPublicacion' => $visualesPublicacion,
+            'segmentosPreguntas' => $segmentosPreguntas,
+            'segmentosPublicacion' => $segmentosPublicacion,
             'cambiosSinGuardar' => $this->tieneCambiosSinGuardar(),
         ])->layout('layouts.docente');
     }

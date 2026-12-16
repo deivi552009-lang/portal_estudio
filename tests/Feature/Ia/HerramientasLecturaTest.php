@@ -170,7 +170,7 @@ class HerramientasLecturaTest extends TestCase
 
         $todas = $registro->todas();
         $this->assertGreaterThanOrEqual(count($nombresLecturaEsperados), count($todas));
-        $this->assertCount(14, $todas);
+        $this->assertCount(17, $todas);
 
         foreach ($nombresLecturaFase4 as $nombre) {
             $herramienta = $registro->obtener($nombre);
@@ -202,6 +202,9 @@ class HerramientasLecturaTest extends TestCase
                 'crear_borrador_evaluacion_digital',
                 'crear_borrador_taller',
                 'aplicar_valoracion_abierta_confirmada',
+                'crear_borrador_guia_estudio',
+                'editar_borrador_guia_estudio',
+                'eliminar_contenido_guia_estudio',
             ],
             array_map(static fn (array $item): string => $item['function']['name'], $esquemasEscritura)
         );

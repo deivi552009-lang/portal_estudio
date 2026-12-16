@@ -4,6 +4,8 @@ namespace App\Services\Ia;
 
 use App\Models\Docente;
 use App\Models\Grupo;
+use App\Models\GuiaEstudio;
+use App\Models\IaAccionPendiente;
 use App\Models\IaConsumo;
 use App\Models\IaConversacion;
 use App\Models\IaMensaje;
@@ -16,6 +18,7 @@ use App\Services\Ia\Excepciones\ErrorProveedorIaException;
 use App\Services\Ia\Herramientas\EjecutorHerramientasIa;
 use App\Services\Ia\Herramientas\RegistroHerramientasIa;
 use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
@@ -802,6 +805,8 @@ class AsistenteOrquestadorService
             $partes[] = '- Cuando el docente consulte temas específicos o pida generar talleres, proyectos, actividades o exámenes a partir de una guía de estudio, usa leer_contenido_guia_estudio con consulta (búsqueda temática, p. ej. "SUMAR.SI") o pagina_inicio/pagina_fin (o solo_indice: true para explorar secciones) en lugar de leer solo el principio. Si alguna página señala que contiene imágenes o tablas visuales con texto escaso, indícalo con transparencia y nunca inventes datos que estén solo en una imagen.';
             $partes[] = '- Cuando el docente pida generar un taller, proyecto o actividad a partir de una guía de estudio o temario, usa la herramienta crear_borrador_taller colocando absolutamente todas las preguntas, ejercicios, objetivos detallados, pasos y criterios únicamente en contenido_documento (para generar el documento PDF independiente del taller). En descripcion escribe únicamente un resumen muy corto (1 o 2 frases, máximo 250 caracteres) indicando qué debe hacer o entregar el estudiante; nunca incluyas preguntas numeradas, viñetas ni el contenido del taller en descripcion.';
             $partes[] = '- Puedes incluir gráficos de barras, líneas o torta, diagramas de flujo, mapas conceptuales, tablas comparativas o ilustraciones SVG seguras en talleres (mediante el parámetro visuales o bloques cercados ```visual-ia en contenido_documento) y en preguntas de quizzes o parciales (mediante recurso_visual en cada pregunta) cuando aporten claridad didáctica, sin inventar datos inexistentes. Informa al docente que puede ver o descargar el PDF del borrador antes de publicarlo.';
+            $partes[] = '- Para generar una guía de estudio completamente nueva usa crear_borrador_guia_estudio: siempre se guarda en estado borrador (invisible para estudiantes) junto con su documento PDF y su temario estructurado generados automáticamente (puedes incluir también el parámetro opcional temario junto con contenido_documento para mayor precisión). NUNCA uses crear_borrador_guia_estudio cuando el docente pida editar, corregir, ampliar, agregar o quitar contenido de una guía ya existente (esté en borrador o publicada).';
+            $partes[] = '- Para editar, agregar o retirar secciones/fragmentos de una guía de estudio existente (en estado borrador O publicada), usa SIEMPRE editar_borrador_guia_estudio o eliminar_contenido_guia_estudio pasando su guia_estudio_id para guardar los cambios en la MISMA guía sin crear una nueva. Si no tienes el guia_estudio_id a la vista, llama primero a listar_guias_estudio para localizarla y consulta su contenido actual si no está en el contexto. Cuando redactes o edites contenido de una guía puedes incluir bloques ```visual-ia o el parámetro visuales si aportan claridad didáctica.';
         }
 
         if ($conversacion->grupo_contexto_id !== null) {
@@ -824,12 +829,91 @@ class AsistenteOrquestadorService
             }
         }
 
+        $accionesConfirmadasContexto = $this->construirResumenAccionesConfirmadas($conversacion);
+        if ($accionesConfirmadasContexto !== '') {
+            $partes[] = $accionesConfirmadasContexto;
+        }
+
         $resumen = trim((string) ($conversacion->resumen_contexto ?? ''));
         if ($resumen !== '') {
             $partes[] = "Resumen de contexto previo (datos informativos):\n{$resumen}";
         }
 
         return implode("\n", $partes);
+    }
+
+    private function construirResumenAccionesConfirmadas(IaConversacion $conversacion): string
+    {
+        if (! $conversacion->exists || ! Schema::hasTable('ia_acciones_pendientes')) {
+            return '';
+        }
+
+        $acciones = IaAccionPendiente::query()
+            ->where('conversacion_id', $conversacion->id)
+            ->where('estado', IaAccionPendiente::ESTADO_EJECUTADA)
+            ->orderByDesc('ejecutada_at')
+            ->orderByDesc('id')
+            ->limit(5)
+            ->get(['herramienta', 'resultado_resumen']);
+
+        if ($acciones->isEmpty()) {
+            return '';
+        }
+
+        $guiaIds = $acciones
+            ->map(static fn (IaAccionPendiente $a): ?int => isset($a->resultado_resumen['guia_estudio_id']) && is_numeric($a->resultado_resumen['guia_estudio_id'])
+                ? (int) $a->resultado_resumen['guia_estudio_id']
+                : null)
+            ->filter()
+            ->unique()
+            ->values()
+            ->all();
+
+        $guiasActuales = $guiaIds !== []
+            ? GuiaEstudio::query()
+                ->whereIn('id', $guiaIds)
+                ->get(['id', 'titulo', 'estado'])
+                ->keyBy('id')
+            : collect();
+
+        $lineas = [];
+
+        foreach ($acciones->reverse() as $accion) {
+            $res = is_array($accion->resultado_resumen) ? $accion->resultado_resumen : [];
+            $herramienta = (string) $accion->herramienta;
+
+            if (isset($res['guia_estudio_id']) && is_numeric($res['guia_estudio_id'])) {
+                $guiaId = (int) $res['guia_estudio_id'];
+                $guia = $guiasActuales->get($guiaId);
+                $titulo = $guia !== null
+                    ? (string) $guia->titulo
+                    : (string) ($res['titulo'] ?? 'Sin título');
+                $estado = $guia !== null
+                    ? (string) $guia->estado
+                    : (string) ($res['estado'] ?? 'borrador');
+                $lineas[] = "- {$herramienta}: guía de estudio ID {$guiaId} («{$titulo}», estado actual: {$estado}). Si el docente pide editarla, agregarle o quitarle contenido, usa este guia_estudio_id={$guiaId} y NO crees una guía nueva.";
+
+                continue;
+            }
+
+            if (isset($res['borrador_taller_id']) && is_numeric($res['borrador_taller_id'])) {
+                $titulo = (string) ($res['titulo'] ?? 'Sin título');
+                $lineas[] = "- {$herramienta}: borrador de taller ID ".(int) $res['borrador_taller_id']." («{$titulo}»).";
+
+                continue;
+            }
+
+            if (isset($res['evaluacion_digital_id']) && is_numeric($res['evaluacion_digital_id'])) {
+                $titulo = (string) ($res['titulo'] ?? 'Sin título');
+                $lineas[] = "- {$herramienta}: evaluación digital borrador ID ".(int) $res['evaluacion_digital_id']." («{$titulo}»).";
+            }
+        }
+
+        if ($lineas === []) {
+            return '';
+        }
+
+        return "Acciones ya confirmadas y ejecutadas por el docente en esta conversación (ya existen en el sistema):\n".implode("\n", $lineas);
     }
 
     private function generarTituloInicial(string $mensaje): string

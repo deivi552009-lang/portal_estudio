@@ -649,6 +649,11 @@ class AsistenteIaUiTest extends TestCase
             ->assertSee('wire:model="mensajeInput"', false)
             ->assertDontSee('wire:model.live="mensajeInput"', false)
             ->assertSee('ajustarAlturaInput', false)
+            ->assertSee('enviarFormulario()', false)
+            ->assertSee('mensajePendienteTexto', false)
+            ->assertSee('x-ref="panelAsistenteIa"', false)
+            ->assertSee('min-h-0', false)
+            ->assertSee('estabaCercaDelFinal', false)
             ->assertSee('Nueva')
             ->assertSee('Explicarme cómo usar las guías')
             ->assertSee('Cómo configurar ponderaciones')
@@ -694,5 +699,65 @@ class AsistenteIaUiTest extends TestCase
         } finally {
             Carbon::setTestNow();
         }
+    }
+
+    public function test_envio_optimista_con_parametro_directo_limpia_en_exito_y_restaura_en_error_manteniendo_cero_sql(): void
+    {
+        $this->actingAs($this->usuarioDocenteA);
+
+        // 1. Verificar 0 SQL al montar minimizado
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+
+        $componenteMin = Livewire::test(AsistenteIa::class);
+        $queriesMontaje = DB::getQueryLog();
+        DB::disableQueryLog();
+
+        $this->assertCount(0, $queriesMontaje);
+        $componenteMin->assertSet('cargado', false);
+
+        // 2. Envío con parámetro directo exitoso limpia mensajeInput y persiste el turno
+        Http::fake([
+            'https://api.deepseek.com/chat/completions' => Http::sequence()
+                ->push([
+                    'model' => 'deepseek-chat',
+                    'choices' => [
+                        [
+                            'message' => [
+                                'role' => 'assistant',
+                                'content' => 'Respuesta directa al mensaje optimista.',
+                            ],
+                            'finish_reason' => 'stop',
+                        ],
+                    ],
+                    'usage' => [
+                        'prompt_tokens' => 50,
+                        'completion_tokens' => 25,
+                        'total_tokens' => 75,
+                    ],
+                ], 200)
+                ->push([
+                    'error' => [
+                        'message' => 'Internal server error',
+                    ],
+                ], 500),
+        ]);
+
+        $componente = Livewire::test(AsistenteIa::class, ['grupoContextoId' => $this->grupoDocenteA->id])
+            ->call('enviarMensaje', 'Instrucción larga enviada de manera optimista')
+            ->assertSet('mensajeInput', '')
+            ->assertSet('errorAsistente', null)
+            ->assertDispatched('asistente-ia-scroll-abajo')
+            ->assertSee('Instrucción larga enviada de manera optimista')
+            ->assertSee('Respuesta directa al mensaje optimista.');
+
+        // 3. Si falla el proveedor IA, restaura el texto en mensajeInput para que el docente no lo pierda
+        $textoQueFalla = 'Instrucción extensa que no debe perderse ante un error del proveedor';
+
+        $componente
+            ->call('enviarMensaje', $textoQueFalla)
+            ->assertSet('mensajeInput', $textoQueFalla);
+
+        $this->assertNotSame('', (string) $componente->get('errorAsistente'));
     }
 }

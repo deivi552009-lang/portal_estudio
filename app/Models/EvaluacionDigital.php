@@ -42,12 +42,14 @@ class EvaluacionDigital extends Model
         'estado',
         'publicada_at',
         'generada_por_ia',
+        'imagenes_adjuntas',
     ];
 
     protected $casts = [
         'fecha' => 'date',
         'publicada_at' => 'datetime',
         'generada_por_ia' => 'boolean',
+        'imagenes_adjuntas' => 'array',
     ];
 
     public function grupo(): BelongsTo
@@ -77,6 +79,69 @@ class EvaluacionDigital extends Model
             EvaluacionDigitalMonitoreoLog::class,
             'evaluacion_digital_id'
         );
+    }
+
+    /**
+     * Devuelve la lista normalizada y sanitizada de imágenes adjuntas persistidas en la evaluación.
+     *
+     * @return array<int, array{nombre: string, clave: string, ruta: string, mime: string, nombre_original: string, tamano_bytes: int}>
+     */
+    public function imagenesAdjuntasLista(): array
+    {
+        if (! is_array($this->imagenes_adjuntas)) {
+            return [];
+        }
+
+        $lista = [];
+        $nombresVistos = [];
+
+        foreach ($this->imagenes_adjuntas as $item) {
+            if (! is_array($item)) {
+                continue;
+            }
+
+            $nombre = mb_strtolower(trim((string) ($item['nombre'] ?? $item['clave'] ?? '')), 'UTF-8');
+            $ruta = trim((string) ($item['ruta'] ?? ''));
+
+            if (
+                preg_match('/^img\d+$/', $nombre) !== 1
+                || isset($nombresVistos[$nombre])
+                || $ruta === ''
+                || ! str_starts_with($ruta, 'evaluaciones_digitales_imagenes/')
+                || str_contains($ruta, '..')
+                || str_contains($ruta, '\\')
+                || str_contains($ruta, "\0")
+            ) {
+                continue;
+            }
+
+            $nombreOriginal = trim((string) ($item['nombre_original'] ?? ''));
+
+            if ($nombreOriginal === '') {
+                $nombreOriginal = basename($ruta);
+            }
+
+            $mimeRaw = mb_strtolower(trim((string) ($item['mime'] ?? '')), 'UTF-8');
+            $mime = in_array($mimeRaw, ['image/jpeg', 'image/png'], true)
+                ? $mimeRaw
+                : (str_ends_with(mb_strtolower($ruta, 'UTF-8'), '.png') ? 'image/png' : 'image/jpeg');
+
+            $tamanoBytes = isset($item['tamano_bytes']) && is_numeric($item['tamano_bytes'])
+                ? max(0, (int) $item['tamano_bytes'])
+                : 0;
+
+            $nombresVistos[$nombre] = true;
+            $lista[] = [
+                'nombre' => $nombre,
+                'clave' => $nombre,
+                'ruta' => $ruta,
+                'mime' => $mime,
+                'nombre_original' => mb_substr($nombreOriginal, 0, 180, 'UTF-8'),
+                'tamano_bytes' => $tamanoBytes,
+            ];
+        }
+
+        return $lista;
     }
 
     /**

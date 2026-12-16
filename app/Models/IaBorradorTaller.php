@@ -48,11 +48,14 @@ class IaBorradorTaller extends Model
         'titulo',
         'descripcion',
         'contenido_documento',
+        'imagenes_adjuntas',
         'archivo_pdf',
         'archivo_pdf_nombre',
         'porcentaje',
         'fecha_limite',
         'hora_limite',
+        'es_individual',
+        'estudiante_ids',
         'estado',
         'actividad_id',
     ];
@@ -66,6 +69,9 @@ class IaBorradorTaller extends Model
         'actividad_id' => 'integer',
         'porcentaje' => 'decimal:2',
         'fecha_limite' => 'date',
+        'imagenes_adjuntas' => 'array',
+        'es_individual' => 'boolean',
+        'estudiante_ids' => 'array',
     ];
 
     public function docente(): BelongsTo
@@ -152,5 +158,81 @@ class IaBorradorTaller extends Model
         }
 
         return trim((string) ($this->descripcion ?? ''));
+    }
+
+    /**
+     * Devuelve la lista limpia de imágenes adjuntas persistidas en el borrador.
+     *
+     * @return array<int, array{clave: string, ruta: string, nombre: string, titulo: string, mime: string}>
+     */
+    public function imagenesAdjuntasLista(): array
+    {
+        if (! is_array($this->imagenes_adjuntas)) {
+            return [];
+        }
+
+        $lista = [];
+        $clavesVistas = [];
+
+        foreach ($this->imagenes_adjuntas as $item) {
+            if (! is_array($item)) {
+                continue;
+            }
+
+            $clave = mb_strtolower(trim((string) ($item['clave'] ?? '')), 'UTF-8');
+            $ruta = trim((string) ($item['ruta'] ?? ''));
+
+            if (
+                preg_match('/^img\d+$/', $clave) !== 1
+                || isset($clavesVistas[$clave])
+                || $ruta === ''
+                || ! str_starts_with($ruta, 'ia_borradores_talleres_imagenes/')
+                || str_contains($ruta, '..')
+                || str_contains($ruta, '\\')
+                || str_contains($ruta, "\0")
+            ) {
+                continue;
+            }
+
+            $nombre = trim((string) ($item['nombre'] ?? ''));
+
+            if ($nombre === '') {
+                $nombre = basename($ruta);
+            }
+
+            $titulo = trim((string) ($item['titulo'] ?? ''));
+            $mimeRaw = mb_strtolower(trim((string) ($item['mime'] ?? '')), 'UTF-8');
+            $mime = in_array($mimeRaw, ['image/jpeg', 'image/png'], true)
+                ? $mimeRaw
+                : (str_ends_with(mb_strtolower($ruta, 'UTF-8'), '.png') ? 'image/png' : 'image/jpeg');
+
+            $clavesVistas[$clave] = true;
+            $lista[] = [
+                'clave' => $clave,
+                'ruta' => $ruta,
+                'nombre' => mb_substr($nombre, 0, 180, 'UTF-8'),
+                'titulo' => mb_substr($titulo, 0, 160, 'UTF-8'),
+                'mime' => $mime,
+            ];
+        }
+
+        return $lista;
+    }
+
+    /**
+     * Devuelve los IDs de estudiantes individuales asignados al borrador.
+     *
+     * @return array<int, int>
+     */
+    public function estudianteIdsLista(): array
+    {
+        if (! is_array($this->estudiante_ids)) {
+            return [];
+        }
+
+        return array_values(array_unique(array_filter(
+            array_map('intval', $this->estudiante_ids),
+            static fn (int $id): bool => $id > 0
+        )));
     }
 }

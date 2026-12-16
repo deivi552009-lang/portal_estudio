@@ -141,10 +141,17 @@ class GenerarBorradorTallerTest extends TestCase
             'updated_at',
             'archivo',
             'mensaje_docente',
+            'es_individual',
         ], $columnasActividadesAntes);
 
+        $rutaMigracionImagenesIndividuales = 'database/migrations/2026_12_16_000003_add_imagenes_e_individuales_to_actividades_y_borradores_tables.php';
         $rutaMigracionPdf = 'database/migrations/2026_12_14_000001_add_documento_pdf_columns_to_ia_borradores_talleres_table.php';
         $rutaMigracionBase = 'database/migrations/2026_12_13_000002_create_ia_borradores_talleres_table.php';
+
+        Artisan::call('migrate:rollback', ['--path' => $rutaMigracionImagenesIndividuales]);
+        $this->assertFalse(Schema::hasTable('actividad_estudiante'));
+        $this->assertFalse(Schema::hasColumn('actividades', 'es_individual'));
+        $this->assertFalse(Schema::hasColumn('ia_borradores_talleres', 'imagenes_adjuntas'));
 
         Artisan::call('migrate:rollback', ['--path' => $rutaMigracionPdf]);
         $this->assertFalse(Schema::hasColumn('ia_borradores_talleres', 'contenido_documento'));
@@ -156,7 +163,9 @@ class GenerarBorradorTallerTest extends TestCase
 
         Artisan::call('migrate', ['--path' => $rutaMigracionBase]);
         Artisan::call('migrate', ['--path' => $rutaMigracionPdf]);
+        Artisan::call('migrate', ['--path' => $rutaMigracionImagenesIndividuales]);
         $this->assertTrue(Schema::hasTable('ia_borradores_talleres'));
+        $this->assertTrue(Schema::hasTable('actividad_estudiante'));
 
         $this->assertSame($columnasActividadesAntes, Schema::getColumnListing('actividades'));
         $this->assertSame($columnasDigitalesAntes, Schema::getColumnListing('evaluaciones_digitales'));
@@ -181,6 +190,9 @@ class GenerarBorradorTallerTest extends TestCase
             'contenido_documento',
             'archivo_pdf',
             'archivo_pdf_nombre',
+            'imagenes_adjuntas',
+            'es_individual',
+            'estudiante_ids',
         ], Schema::getColumnListing('ia_borradores_talleres'));
     }
 

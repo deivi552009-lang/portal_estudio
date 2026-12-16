@@ -7,12 +7,14 @@ use App\Models\ActividadRespuesta;
 use App\Models\CalendarioEvento;
 use App\Models\Calificacion;
 use App\Models\Docente;
+use App\Models\Estudiante;
 use App\Models\Evaluacion;
 use App\Models\Grupo;
 use App\Models\IaBorradorTaller;
 use App\Services\ActividadesService;
 use App\Services\PonderacionService;
 use Carbon\Carbon;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -21,6 +23,7 @@ use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Locked;
+use Livewire\Attributes\On;
 use Livewire\Component;
 use Livewire\WithFileUploads;
 
@@ -59,6 +62,27 @@ class GrupoActividades extends Component
 
     public ?int $actividadEditandoId = null;
 
+    #[Locked]
+    public bool $mostrarModalEditarActividad = false;
+
+    #[Locked]
+    public ?string $actividadEditandoArchivo = null;
+
+    #[Locked]
+    public string $actividadEditandoFechaOriginal = '';
+
+    #[Locked]
+    public string $actividadEditandoHoraOriginal = '';
+
+    #[Locked]
+    public bool $actividadEditandoEsIndividual = false;
+
+    /**
+     * @var array<int, array{id: int, nombre: string, email: string}>
+     */
+    #[Locked]
+    public array $actividadEditandoEstudiantes = [];
+
     public ?int $actividadEliminarId = null;
 
     public ?int $actividadRespuestasId = null;
@@ -96,7 +120,6 @@ class GrupoActividades extends Component
     #[Locked]
     public ?int $borradorGrupoId = null;
 
-    #[Locked]
     public string $borradorTipo = '';
 
     public string $borradorTipoPersonalizado = '';
@@ -109,6 +132,34 @@ class GrupoActividades extends Component
     public string $borradorDescripcion = '';
 
     public string $borradorContenidoDocumento = '';
+
+    /**
+     * @var array<int, array{clave: string, origen: string, titulo: string, nombre: ?string, ruta: ?string, mime: ?string, preview_data_uri: ?string}>
+     */
+    #[Locked]
+    public array $borradorImagenes = [];
+
+    /**
+     * Mapa interno bloqueado [clave => bloque_visual] para restaurar bloques `visual-ia` al compilar.
+     *
+     * @var array<string, string>
+     */
+    #[Locked]
+    public array $borradorVisualesIaMapa = [];
+
+    #[Locked]
+    public int $borradorSiguienteNumeroImagen = 1;
+
+    #[Locked]
+    public int $borradorEditorVersion = 0;
+
+    public $borradorImagenNueva = null;
+
+    public bool $borradorEsIndividual = false;
+
+    public array $borradorEstudianteIds = [];
+
+    public string $borradorBusquedaEstudiante = '';
 
     #[Locked]
     public bool $borradorTienePdf = false;
@@ -233,8 +284,14 @@ class GrupoActividades extends Component
 
     public function editar(int $actividadId): void
     {
+        $relaciones = ['evaluacion'];
+
+        if (ActividadesService::columnasIndividualesDisponibles()) {
+            $relaciones[] = 'estudiantes.user:id,name,email';
+        }
+
         $actividad = Actividad::query()
-            ->with('evaluacion')
+            ->with($relaciones)
             ->whereKey($actividadId)
             ->whereHas('grupo', function ($query) {
                 $query->whereHas('docente', function ($q) {
@@ -261,9 +318,35 @@ class GrupoActividades extends Component
             : '0';
         $this->descripcion = $actividad->descripcion ?? '';
         $this->fechaLimite = $actividad->fecha_limite->format('Y-m-d');
-        $this->horaLimite = substr($actividad->hora_limite, 0, 5);
-
+        $this->horaLimite = substr((string) $actividad->hora_limite, 0, 5);
         $this->archivo = null;
+
+        $this->actividadEditandoArchivo = $actividad->archivo;
+        $this->actividadEditandoFechaOriginal = $actividad->fecha_limite->format('Y-m-d');
+        $this->actividadEditandoHoraOriginal = substr((string) $actividad->hora_limite, 0, 5);
+        $this->actividadEditandoEsIndividual = ActividadesService::columnasIndividualesDisponibles()
+            && (bool) $actividad->es_individual;
+        $this->actividadEditandoEstudiantes = $this->actividadEditandoEsIndividual
+            ? $actividad->estudiantes
+                ->map(static fn (Estudiante $est): array => [
+                    'id' => (int) $est->id,
+                    'nombre' => trim((string) ($est->user?->name ?? 'Estudiante')),
+                    'email' => (string) ($est->user?->email ?? ''),
+                ])
+                ->sortBy('nombre')
+                ->values()
+                ->all()
+            : [];
+
+        $this->mostrarModalEditarActividad = true;
+        $this->resetValidation();
+    }
+
+    public function cerrarModalEditarActividad(): void
+    {
+        $this->mostrarModalEditarActividad = false;
+        $this->limpiarFormulario();
+        $this->resetValidation();
     }
 
     public function actualizarActividad(): void
@@ -272,7 +355,7 @@ class GrupoActividades extends Component
             return;
         }
 
-        $datos = $this->validarFormulario();
+        $datos = $this->validarFormularioEdicionPublicada();
 
         $actividad = Actividad::query()
             ->with('grupo.docente')
@@ -291,6 +374,8 @@ class GrupoActividades extends Component
         $porcentaje = $this->porcentajeTaller === '' ? 0.0 : (float) $this->porcentajeTaller;
 
         try {
+            // Protección server-side: una actividad publicada NO permite modificar
+            // fecha límite, hora límite ni el documento PDF adjunto.
             app(ActividadesService::class)->actualizarActividad(
                 docente: $docente,
                 actividad: $actividad,
@@ -300,11 +385,11 @@ class GrupoActividades extends Component
                     'tipo_personalizado' => $this->tipoPersonalizado,
                     'titulo' => $datos['titulo'],
                     'descripcion' => $datos['descripcion'] ?? null,
-                    'fecha_limite' => $datos['fechaLimite'],
-                    'hora_limite' => $datos['horaLimite'],
+                    'fecha_limite' => $actividad->fecha_limite->format('Y-m-d'),
+                    'hora_limite' => substr((string) $actividad->hora_limite, 0, 5),
                     'porcentaje' => $porcentaje,
                 ],
-                archivo: $this->archivo,
+                archivo: null,
             );
         } catch (ValidationException $e) {
             throw $this->mapearValidacionServicio($e, [
@@ -314,8 +399,7 @@ class GrupoActividades extends Component
             ]);
         }
 
-        $this->actividadEditandoId = null;
-        $this->limpiarFormulario();
+        $this->cerrarModalEditarActividad();
 
         session()->flash(
             'mensaje',
@@ -468,7 +552,7 @@ class GrupoActividades extends Component
         $this->mostrarConfirmacionEliminar = false;
 
         if ($this->actividadEditandoId === $actividadId) {
-            $this->limpiarFormulario();
+            $this->cerrarModalEditarActividad();
         }
 
         session()->flash(
@@ -533,6 +617,45 @@ class GrupoActividades extends Component
         ]);
     }
 
+    private function validarFormularioEdicionPublicada(): array
+    {
+        $this->tipoPersonalizado = trim($this->tipoPersonalizado);
+
+        return $this->validate([
+            'grupoSeleccionadoId' => [
+                'required',
+                'integer',
+                'exists:grupos,id',
+            ],
+
+            'tipo' => [
+                'required',
+                'string',
+                Rule::in([...ActividadesService::TIPOS_PREDETERMINADOS, 'otro']),
+            ],
+
+            'tipoPersonalizado' => [
+                'nullable',
+                'required_if:tipo,otro',
+                'string',
+                'max:30',
+            ],
+
+            'titulo' => [
+                'required',
+                'string',
+                'max:255',
+            ],
+
+            'descripcion' => [
+                'nullable',
+                'string',
+            ],
+        ], [
+            'tipoPersonalizado.required_if' => 'Especifica qué tipo de actividad es.',
+        ]);
+    }
+
     private function obtenerGrupoSeleccionado(): Grupo
     {
         return Grupo::query()
@@ -559,6 +682,12 @@ class GrupoActividades extends Component
         $this->horaLimite = '23:59';
         $this->archivo = null;
         $this->actividadEditandoId = null;
+        $this->mostrarModalEditarActividad = false;
+        $this->actividadEditandoArchivo = null;
+        $this->actividadEditandoFechaOriginal = '';
+        $this->actividadEditandoHoraOriginal = '';
+        $this->actividadEditandoEsIndividual = false;
+        $this->actividadEditandoEstudiantes = [];
     }
 
     private function obtenerDocenteParaGrupo(Grupo $grupo): Docente
@@ -635,6 +764,8 @@ class GrupoActividades extends Component
         }
 
         $docente = $this->autorizarDocenteBorradores();
+        $this->limpiarImagenesTemporalesBorrador($docente);
+
         $borrador = IaBorradorTaller::delDocente($docente)
             ->borradores()
             ->findOrFail($borradorId);
@@ -646,7 +777,16 @@ class GrupoActividades extends Component
         $this->borradorEvaluacionId = $borrador->evaluacion_id !== null ? (int) $borrador->evaluacion_id : null;
         $this->borradorTitulo = (string) $borrador->titulo;
         $this->borradorDescripcion = (string) $borrador->descripcion;
-        $this->borradorContenidoDocumento = $borrador->contenidoParaDocumento();
+
+        $preparado = app(ActividadesService::class)->prepararContenidoBorradorParaEditor(
+            $borrador->contenidoParaDocumento(),
+            ActividadesService::columnaImagenesBorradorDisponible() ? $borrador->imagenesAdjuntasLista() : []
+        );
+        $this->borradorContenidoDocumento = $preparado['contenido_editor'];
+        $this->cargarImagenesBorradorPreparadas($preparado['imagenes'], $preparado['siguiente_numero']);
+        $this->borradorImagenNueva = null;
+        $this->borradorEditorVersion++;
+
         $this->borradorTienePdf = $borrador->tienePdf();
         $this->borradorFechaLimite = $borrador->fecha_limite?->format('Y-m-d') ?? today()->toDateString();
         $this->borradorHoraLimite = $borrador->hora_limite
@@ -661,12 +801,25 @@ class GrupoActividades extends Component
             CalendarioEvento::TIPO_ACTIVIDAD,
         ], true) ? (string) $borrador->tipo : '';
 
+        $this->borradorEsIndividual = ActividadesService::columnasIndividualesBorradorDisponibles()
+            && (bool) $borrador->es_individual;
+        $this->borradorEstudianteIds = $this->borradorEsIndividual
+            ? array_map('strval', $borrador->estudianteIdsLista())
+            : [];
+        $this->borradorBusquedaEstudiante = '';
+
         $this->mostrarModalPublicarBorrador = true;
         $this->resetValidation();
     }
 
     public function cancelarPublicacionBorradorIa(): void
     {
+        $docente = Auth::user()?->docente;
+
+        if ($docente instanceof Docente) {
+            $this->limpiarImagenesTemporalesBorrador($docente);
+        }
+
         $this->borradorPublicarId = null;
         $this->mostrarModalPublicarBorrador = false;
         $this->borradorGrupoId = null;
@@ -676,12 +829,175 @@ class GrupoActividades extends Component
         $this->borradorTitulo = '';
         $this->borradorDescripcion = '';
         $this->borradorContenidoDocumento = '';
+        $this->borradorImagenes = [];
+        $this->borradorVisualesIaMapa = [];
+        $this->borradorSiguienteNumeroImagen = 1;
+        $this->borradorImagenNueva = null;
+        $this->borradorEsIndividual = false;
+        $this->borradorEstudianteIds = [];
+        $this->borradorBusquedaEstudiante = '';
         $this->borradorTienePdf = false;
         $this->borradorFechaLimite = '';
         $this->borradorHoraLimite = '';
         $this->borradorPorcentaje = '0';
         $this->borradorTipoEventoCalendario = '';
         $this->resetErrorBag();
+    }
+
+    public function updatedBorradorTipo(): void
+    {
+        if ($this->borradorTipo !== IaBorradorTaller::TIPO_OTRO) {
+            $this->borradorTipoPersonalizado = '';
+            $this->resetValidation('borradorTipoPersonalizado');
+        }
+    }
+
+    public function updatedBorradorEsIndividual(mixed $valor): void
+    {
+        $this->resetValidation('borradorEstudianteIds');
+
+        if (! $valor) {
+            $this->borradorEstudianteIds = [];
+        }
+    }
+
+    public function seleccionarTodosEstudiantesBorrador(): void
+    {
+        if (! $this->borradorGrupoId) {
+            return;
+        }
+
+        $docente = $this->autorizarDocenteBorradores();
+        $grupo = Grupo::query()
+            ->whereKey($this->borradorGrupoId)
+            ->where('docente_id', $docente->id)
+            ->first();
+
+        if ($grupo === null) {
+            return;
+        }
+
+        $this->borradorEsIndividual = true;
+        $this->borradorEstudianteIds = $grupo->estudiantes()
+            ->pluck('estudiantes.id')
+            ->map(static fn (mixed $id): string => (string) $id)
+            ->all();
+        $this->resetValidation('borradorEstudianteIds');
+    }
+
+    public function limpiarEstudiantesBorrador(): void
+    {
+        $this->borradorEstudianteIds = [];
+        $this->resetValidation('borradorEstudianteIds');
+    }
+
+    public function updatedBorradorImagenNueva(): void
+    {
+        $this->resetValidation(['borradorImagenNueva', 'borradorContenidoDocumento']);
+
+        if ($this->borradorImagenNueva === null) {
+            return;
+        }
+
+        if (! $this->mostrarModalPublicarBorrador || ! $this->borradorPublicarId) {
+            $this->borradorImagenNueva = null;
+
+            return;
+        }
+
+        if (count($this->borradorImagenes) >= ActividadesService::MAX_IMAGENES_BORRADOR) {
+            $this->borradorImagenNueva = null;
+            $this->addError(
+                'borradorImagenNueva',
+                'Puedes agregar como máximo '.ActividadesService::MAX_IMAGENES_BORRADOR.' imágenes por taller.'
+            );
+
+            return;
+        }
+
+        try {
+            $info = app(ActividadesService::class)->guardarImagenTemporalDocente(
+                $this->autorizarDocenteBorradores(),
+                $this->borradorImagenNueva
+            );
+        } catch (ValidationException $e) {
+            $this->borradorImagenNueva = null;
+
+            foreach (collect($e->errors())->flatten() as $mensaje) {
+                $this->addError('borradorImagenNueva', (string) $mensaje);
+            }
+
+            return;
+        }
+
+        $numero = max(1, $this->borradorSiguienteNumeroImagen);
+
+        while ($this->existeClaveImagenBorrador("img{$numero}")) {
+            $numero++;
+        }
+
+        $clave = "img{$numero}";
+        $this->borradorSiguienteNumeroImagen = $numero + 1;
+
+        $this->borradorImagenes[] = [
+            'clave' => $clave,
+            'origen' => 'archivo',
+            'titulo' => $info['titulo'],
+            'nombre' => $info['nombre'],
+            'ruta' => $info['ruta'],
+            'mime' => $info['mime'],
+            'preview_data_uri' => $info['preview_data_uri'],
+        ];
+
+        $this->borradorImagenNueva = null;
+        $this->dispatch('borrador-taller-editor-imagen-agregada', clave: $clave);
+    }
+
+    public function eliminarImagenBorradorIa(string $clave): void
+    {
+        $this->resetValidation('borradorImagenNueva');
+        $claveNorm = mb_strtolower(trim($clave), 'UTF-8');
+
+        if (preg_match('/^img\d+$/', $claveNorm) !== 1) {
+            return;
+        }
+
+        $docenteId = (int) $this->autorizarDocenteBorradores()->id;
+        $encontrada = false;
+        $restantes = [];
+
+        foreach ($this->borradorImagenes as $img) {
+            if (($img['clave'] ?? '') === $claveNorm) {
+                $encontrada = true;
+
+                if (($img['origen'] ?? '') === 'archivo' && is_string($img['ruta'] ?? null)) {
+                    app(ActividadesService::class)->eliminarImagenTemporalDeDocente($img['ruta'], $docenteId);
+                }
+
+                continue;
+            }
+
+            $restantes[] = $img;
+        }
+
+        if (! $encontrada) {
+            return;
+        }
+
+        $this->borradorImagenes = array_values($restantes);
+        unset($this->borradorVisualesIaMapa[$claveNorm]);
+
+        $claveEsc = preg_quote($claveNorm, '/');
+        $limpio = (string) preg_replace(
+            '/\[\[\s*IMAGEN\s*:\s*'.$claveEsc.'\s*\]\]|\(\s*[x×✕]?\s*'.$claveEsc.'\s*\)|\[\s*'.$claveEsc.'\s*\]/iu',
+            '',
+            $this->borradorContenidoDocumento
+        );
+        $limpio = (string) preg_replace("/[ \t]{2,}/", ' ', $limpio);
+        $limpio = (string) preg_replace("/\n{3,}/", "\n\n", $limpio);
+        $this->borradorContenidoDocumento = trim($limpio);
+
+        $this->dispatch('borrador-taller-editor-quitar-imagen', clave: $claveNorm);
     }
 
     public function guardarCambiosBorradorIa(): void
@@ -698,6 +1014,7 @@ class GrupoActividades extends Component
         $this->borradorTipoPersonalizado = trim($this->borradorTipoPersonalizado);
 
         $reglas = [
+            'borradorTipo' => ['required', 'string', Rule::in(ActividadesService::TIPOS_CATEGORIA)],
             'borradorTitulo' => ['required', 'string', 'max:255'],
             'borradorDescripcion' => ['nullable', 'string', 'max:15000'],
             'borradorContenidoDocumento' => ['required', 'string', 'max:30000'],
@@ -706,50 +1023,74 @@ class GrupoActividades extends Component
             'borradorPorcentaje' => ['nullable', 'numeric', 'min:0', 'max:100'],
         ];
 
-        if ($borrador->tipo === IaBorradorTaller::TIPO_OTRO) {
+        if ($this->borradorTipo === IaBorradorTaller::TIPO_OTRO) {
             $reglas['borradorTipoPersonalizado'] = ['required', 'string', 'max:30'];
         }
 
-        $datos = $this->validate($reglas);
+        $datos = $this->validate($reglas, [
+            'borradorTipoPersonalizado.required' => 'Especifica qué tipo de actividad es.',
+        ]);
+
+        $servicio = app(ActividadesService::class);
+        $compilado = $servicio->compilarContenidoBorradorDesdeEditor(
+            $datos['borradorContenidoDocumento'],
+            $this->construirImagenesEditorParaCompilar()
+        );
+
         $porcentajeRaw = trim($this->borradorPorcentaje);
         $fechaLimiteRaw = trim((string) ($datos['borradorFechaLimite'] ?? ''));
         $horaLimiteRaw = trim((string) ($datos['borradorHoraLimite'] ?? ''));
 
         $ajustes = [
+            'tipo' => $datos['borradorTipo'],
+            'tipo_personalizado' => $datos['borradorTipo'] === IaBorradorTaller::TIPO_OTRO
+                ? $datos['borradorTipoPersonalizado']
+                : null,
             'titulo' => trim($datos['borradorTitulo']),
             'descripcion' => trim((string) ($datos['borradorDescripcion'] ?? '')),
-            'contenido_documento' => trim($datos['borradorContenidoDocumento']),
+            'contenido_documento' => $compilado['contenido_documento'],
+            'imagenes_adjuntas' => $compilado['imagenes_archivo'],
             'fecha_limite' => $fechaLimiteRaw === '' ? null : $fechaLimiteRaw,
             'hora_limite' => $horaLimiteRaw === '' ? null : $horaLimiteRaw,
             'porcentaje' => $porcentajeRaw === '' ? null : (float) $porcentajeRaw,
+            'es_individual' => $this->borradorEsIndividual,
+            'estudiante_ids' => $this->borradorEsIndividual ? $this->borradorEstudianteIds : [],
         ];
 
-        if ($borrador->tipo === IaBorradorTaller::TIPO_OTRO) {
-            $ajustes['tipo_personalizado'] = $datos['borradorTipoPersonalizado'];
-        }
-
         try {
-            $actualizado = app(ActividadesService::class)->actualizarBorradorIa(
+            $actualizado = $servicio->actualizarBorradorIa(
                 docente: $docente,
                 borrador: $borrador,
                 datos: $ajustes,
             );
         } catch (ValidationException $e) {
             throw $this->mapearValidacionServicio($e, [
+                'tipo' => 'borradorTipo',
                 'titulo' => 'borradorTitulo',
                 'descripcion' => 'borradorDescripcion',
                 'contenido_documento' => 'borradorContenidoDocumento',
+                'imagenes_adjuntas' => 'borradorImagenNueva',
                 'fecha_limite' => 'borradorFechaLimite',
                 'hora_limite' => 'borradorHoraLimite',
                 'porcentaje' => 'borradorPorcentaje',
                 'tipo_personalizado' => 'borradorTipoPersonalizado',
+                'estudiante_ids' => 'borradorEstudianteIds',
                 'borrador' => 'borradorPublicar',
             ]);
         }
 
+        $this->borradorTipo = (string) $actualizado->tipo;
         $this->borradorTitulo = (string) $actualizado->titulo;
         $this->borradorDescripcion = (string) $actualizado->descripcion;
-        $this->borradorContenidoDocumento = $actualizado->contenidoParaDocumento();
+
+        $preparado = $servicio->prepararContenidoBorradorParaEditor(
+            $actualizado->contenidoParaDocumento(),
+            ActividadesService::columnaImagenesBorradorDisponible() ? $actualizado->imagenesAdjuntasLista() : []
+        );
+        $this->borradorContenidoDocumento = $preparado['contenido_editor'];
+        $this->cargarImagenesBorradorPreparadas($preparado['imagenes'], $preparado['siguiente_numero']);
+        $this->borradorEditorVersion++;
+
         $this->borradorTienePdf = $actualizado->tienePdf();
         $this->borradorTipoPersonalizado = (string) ($actualizado->tipo_personalizado ?? '');
         $this->borradorFechaLimite = $actualizado->fecha_limite?->format('Y-m-d') ?? '';
@@ -759,6 +1100,11 @@ class GrupoActividades extends Component
         $this->borradorPorcentaje = $actualizado->porcentaje !== null
             ? rtrim(rtrim(number_format((float) $actualizado->porcentaje, 2, '.', ''), '0'), '.')
             : '0';
+        $this->borradorEsIndividual = ActividadesService::columnasIndividualesBorradorDisponibles()
+            && (bool) $actualizado->es_individual;
+        $this->borradorEstudianteIds = $this->borradorEsIndividual
+            ? array_map('strval', $actualizado->estudianteIdsLista())
+            : [];
 
         session()->flash(
             'mensaje_borrador',
@@ -782,6 +1128,7 @@ class GrupoActividades extends Component
         $this->borradorTipoPersonalizado = trim($this->borradorTipoPersonalizado);
 
         $reglas = [
+            'borradorTipo' => ['required', 'string', Rule::in(ActividadesService::TIPOS_CATEGORIA)],
             'borradorTitulo' => ['required', 'string', 'max:255'],
             'borradorDescripcion' => ['nullable', 'string', 'max:15000'],
             'borradorContenidoDocumento' => ['nullable', 'string', 'max:30000'],
@@ -802,57 +1149,74 @@ class GrupoActividades extends Component
             ],
         ];
 
-        if ($borrador->tipo === IaBorradorTaller::TIPO_OTRO) {
+        if ($this->borradorTipo === IaBorradorTaller::TIPO_OTRO) {
             $reglas['borradorTipoPersonalizado'] = ['required', 'string', 'max:30'];
         }
 
-        $datos = $this->validate($reglas);
+        $datos = $this->validate($reglas, [
+            'borradorTipoPersonalizado.required' => 'Especifica qué tipo de actividad es.',
+        ]);
 
+        $servicio = app(ActividadesService::class);
         $descripcionLimpia = trim((string) ($datos['borradorDescripcion'] ?? ''));
-        $contenidoLimpio = trim((string) ($datos['borradorContenidoDocumento'] ?? ''));
+        $contenidoEditor = trim((string) ($datos['borradorContenidoDocumento'] ?? ''));
 
-        if ($descripcionLimpia === '' && $contenidoLimpio === '') {
+        if ($descripcionLimpia === '' && $contenidoEditor === '') {
             throw ValidationException::withMessages([
                 'borradorContenidoDocumento' => 'Debes ingresar el contenido del documento PDF o una descripción breve.',
             ]);
         }
 
+        $compilado = $contenidoEditor !== ''
+            ? $servicio->compilarContenidoBorradorDesdeEditor(
+                $contenidoEditor,
+                $this->construirImagenesEditorParaCompilar()
+            )
+            : ['contenido_documento' => '', 'imagenes_archivo' => []];
+
         $porcentaje = $this->borradorPorcentaje === '' ? 0.0 : (float) $this->borradorPorcentaje;
 
         $ajustes = [
+            'tipo' => $datos['borradorTipo'],
+            'tipo_personalizado' => $datos['borradorTipo'] === IaBorradorTaller::TIPO_OTRO
+                ? $datos['borradorTipoPersonalizado']
+                : null,
             'titulo' => trim($datos['borradorTitulo']),
             'descripcion' => $descripcionLimpia,
-            'contenido_documento' => $contenidoLimpio,
+            'contenido_documento' => $compilado['contenido_documento'],
+            'imagenes_adjuntas' => $compilado['imagenes_archivo'],
             'fecha_limite' => $datos['borradorFechaLimite'],
             'hora_limite' => $datos['borradorHoraLimite'],
             'porcentaje' => $porcentaje,
+            'es_individual' => $this->borradorEsIndividual,
+            'estudiante_ids' => $this->borradorEsIndividual ? $this->borradorEstudianteIds : [],
             'tipo_evento_calendario' => (string) ($datos['borradorTipoEventoCalendario'] ?? ''),
         ];
 
-        if ($borrador->tipo === IaBorradorTaller::TIPO_OTRO) {
-            $ajustes['tipo_personalizado'] = $datos['borradorTipoPersonalizado'];
-        }
-
         try {
-            $resultado = app(ActividadesService::class)->publicarBorradorEnActividades(
+            $resultado = $servicio->publicarBorradorEnActividades(
                 docente: $docente,
                 borrador: $borrador,
                 ajustes: $ajustes,
             );
         } catch (ValidationException $e) {
             throw $this->mapearValidacionServicio($e, [
+                'tipo' => 'borradorTipo',
                 'titulo' => 'borradorTitulo',
                 'descripcion' => 'borradorDescripcion',
                 'contenido_documento' => 'borradorContenidoDocumento',
+                'imagenes_adjuntas' => 'borradorImagenNueva',
                 'fecha_limite' => 'borradorFechaLimite',
                 'hora_limite' => 'borradorHoraLimite',
                 'porcentaje' => 'borradorPorcentaje',
                 'tipo_personalizado' => 'borradorTipoPersonalizado',
+                'estudiante_ids' => 'borradorEstudianteIds',
                 'evaluacion_id' => 'borradorPublicar',
                 'borrador' => 'borradorPublicar',
             ]);
         }
 
+        $this->borradorImagenes = [];
         $this->cancelarPublicacionBorradorIa();
 
         if (! ($resultado['ya_publicado'] ?? false)) {
@@ -865,6 +1229,102 @@ class GrupoActividades extends Component
                 ? 'Este borrador ya había sido publicado en Actividades.'
                 : 'El borrador fue publicado correctamente en Actividades.'
         );
+    }
+
+    /**
+     * @param  array<int, array<string, mixed>>  $imagenesPreparadas
+     */
+    private function cargarImagenesBorradorPreparadas(array $imagenesPreparadas, int $siguienteNumero): void
+    {
+        $listaPublica = [];
+        $mapaVisuales = [];
+
+        foreach ($imagenesPreparadas as $item) {
+            $clave = (string) ($item['clave'] ?? '');
+            $origen = (string) ($item['origen'] ?? '');
+
+            if ($clave === '') {
+                continue;
+            }
+
+            if ($origen === 'visual_ia' && is_string($item['bloque_visual'] ?? null)) {
+                $mapaVisuales[$clave] = $item['bloque_visual'];
+            }
+
+            $listaPublica[] = [
+                'clave' => $clave,
+                'origen' => $origen,
+                'titulo' => (string) ($item['titulo'] ?? ''),
+                'nombre' => isset($item['nombre']) ? (string) $item['nombre'] : null,
+                'ruta' => isset($item['ruta']) ? (string) $item['ruta'] : null,
+                'mime' => isset($item['mime']) ? (string) $item['mime'] : null,
+                'preview_data_uri' => isset($item['preview_data_uri']) ? (string) $item['preview_data_uri'] : null,
+            ];
+        }
+
+        $this->borradorImagenes = $listaPublica;
+        $this->borradorVisualesIaMapa = $mapaVisuales;
+        $this->borradorSiguienteNumeroImagen = max(1, $siguienteNumero);
+    }
+
+    /**
+     * @return array<int, array<string, mixed>>
+     */
+    private function construirImagenesEditorParaCompilar(): array
+    {
+        $resultado = [];
+
+        foreach ($this->borradorImagenes as $item) {
+            $clave = (string) ($item['clave'] ?? '');
+            $origen = (string) ($item['origen'] ?? '');
+
+            if ($origen === 'visual_ia') {
+                $bloque = $this->borradorVisualesIaMapa[$clave] ?? null;
+
+                if (! is_string($bloque) || $bloque === '') {
+                    continue;
+                }
+
+                $resultado[] = [
+                    'clave' => $clave,
+                    'origen' => 'visual_ia',
+                    'bloque_visual' => $bloque,
+                ];
+            } elseif ($origen === 'archivo') {
+                $resultado[] = [
+                    'clave' => $clave,
+                    'origen' => 'archivo',
+                    'ruta' => (string) ($item['ruta'] ?? ''),
+                    'nombre' => (string) ($item['nombre'] ?? ''),
+                    'titulo' => (string) ($item['titulo'] ?? ''),
+                    'mime' => (string) ($item['mime'] ?? 'image/jpeg'),
+                ];
+            }
+        }
+
+        return $resultado;
+    }
+
+    private function existeClaveImagenBorrador(string $clave): bool
+    {
+        foreach ($this->borradorImagenes as $img) {
+            if (($img['clave'] ?? '') === $clave) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private function limpiarImagenesTemporalesBorrador(Docente $docente): void
+    {
+        $service = app(ActividadesService::class);
+
+        foreach ($this->borradorImagenes as $img) {
+            if (($img['origen'] ?? '') === 'archivo' && is_string($img['ruta'] ?? null)) {
+                $service->eliminarImagenTemporalDeDocente($img['ruta'], (int) $docente->id);
+            }
+        }
     }
 
     public function publicarBorradorIa(int $borradorId): void
@@ -910,10 +1370,6 @@ class GrupoActividades extends Component
 
         if ($this->borradorPublicarId === $borradorId) {
             $this->cancelarPublicacionBorradorIa();
-        }
-
-        if (! ($resultado['ya_publicado'] ?? false)) {
-            $this->dispatch('calendario-notificaciones-actualizadas');
         }
 
         session()->flash('mensaje', 'El borrador del asistente fue descartado.');
@@ -1095,6 +1551,12 @@ class GrupoActividades extends Component
         $this->resetValidation('mensajeDocenteIndividual');
     }
 
+    #[On('ia-actividades-actualizadas')]
+    public function sincronizarDesdeAsistenteIa(): void
+    {
+        // Livewire vuelve a consultar borradores IA y actividades publicadas del docente.
+    }
+
     public function render()
     {
 
@@ -1242,6 +1704,10 @@ class GrupoActividades extends Component
         }
 
         $disponibleBorrador = 0.0;
+        /** @var Collection<int, Estudiante> $estudiantesGrupoBorrador */
+        $estudiantesGrupoBorrador = collect();
+        $estudiantesGrupoBorradorTotal = 0;
+
         if ($this->mostrarModalPublicarBorrador && $this->borradorGrupoId !== null) {
             $grupoBorrador = $grupos->firstWhere('id', $this->borradorGrupoId);
             if ($grupoBorrador !== null) {
@@ -1249,6 +1715,23 @@ class GrupoActividades extends Component
                     $grupoBorrador,
                     $this->borradorEvaluacionId
                 );
+
+                $todosEstudiantesBorrador = $grupoBorrador->estudiantes()
+                    ->with('user:id,name,email')
+                    ->get()
+                    ->sortBy(static fn (Estudiante $e): string => mb_strtolower((string) ($e->user?->name ?? ''), 'UTF-8'))
+                    ->values();
+                $estudiantesGrupoBorradorTotal = $todosEstudiantesBorrador->count();
+
+                $busqueda = mb_strtolower(trim($this->borradorBusquedaEstudiante), 'UTF-8');
+                $estudiantesGrupoBorrador = $busqueda === ''
+                    ? $todosEstudiantesBorrador
+                    : $todosEstudiantesBorrador->filter(static function (Estudiante $est) use ($busqueda): bool {
+                        $nombre = mb_strtolower((string) ($est->user?->name ?? ''), 'UTF-8');
+                        $email = mb_strtolower((string) ($est->user?->email ?? ''), 'UTF-8');
+
+                        return str_contains($nombre, $busqueda) || str_contains($email, $busqueda);
+                    })->values();
             }
         }
 
@@ -1265,6 +1748,8 @@ class GrupoActividades extends Component
                 'talleresConfigurados' => $talleresConfigurados,
                 'borradoresIa' => $borradoresIa,
                 'disponibleBorrador' => $disponibleBorrador,
+                'estudiantesGrupoBorrador' => $estudiantesGrupoBorrador,
+                'estudiantesGrupoBorradorTotal' => $estudiantesGrupoBorradorTotal,
             ]
         )->layout('layouts.docente');
     }

@@ -17,24 +17,32 @@ class Talleres extends Component
     public string $filtro = 'pendientes';
 
     public ?int $actividadRespondiendoId = null;
+
     public string $asuntoRespuesta = '';
+
     public string $textoRespuesta = '';
+
     public $archivoRespuesta = null;
 
     public bool $mostrarModalRespuesta = false;
+
     public bool $mostrarModalDetalleTaller = false;
+
     public bool $mostrarModalVerRespuesta = false;
+
     public bool $respuestaSoloLectura = false;
 
     public ?array $detalleTaller = null;
+
     public ?array $respuestaDetalle = null;
+
     public ?string $archivoRespuestaExistente = null;
 
     public function guardarRespuesta(): void
     {
         $estudiante = Auth::user()?->estudiante;
 
-        if (!$estudiante) {
+        if (! $estudiante) {
             abort(403, 'El usuario no tiene un registro de estudiante.');
         }
 
@@ -46,6 +54,7 @@ class Talleres extends Component
             ->whereHas('grupo.estudiantes', function ($query) use ($estudiante) {
                 $query->where('estudiantes.id', $estudiante->id);
             })
+            ->visiblesParaEstudiante($estudiante->id)
             ->with('evaluacion')
             ->firstOrFail();
 
@@ -91,8 +100,8 @@ class Talleres extends Component
         // Si se edita sin adjuntar otro archivo, se conserva el anterior.
         if (
             trim($datos['textoRespuesta'] ?? '') === ''
-            && !$this->archivoRespuesta
-            && !$entrega?->archivo
+            && ! $this->archivoRespuesta
+            && ! $entrega?->archivo
         ) {
             $this->addError(
                 'textoRespuesta',
@@ -151,7 +160,7 @@ class Talleres extends Component
     {
         $estudiante = Auth::user()?->estudiante;
 
-        if (!$estudiante) {
+        if (! $estudiante) {
             abort(403, 'El usuario no tiene un registro de estudiante.');
         }
 
@@ -161,6 +170,7 @@ class Talleres extends Component
             ->whereHas('grupo.estudiantes', function ($query) use ($estudiante) {
                 $query->where('estudiantes.id', $estudiante->id);
             })
+            ->visiblesParaEstudiante($estudiante->id)
             ->with('evaluacion.calificaciones')
             ->firstOrFail();
 
@@ -201,7 +211,7 @@ class Talleres extends Component
     {
         $estudiante = Auth::user()?->estudiante;
 
-        if (!$estudiante) {
+        if (! $estudiante) {
             abort(403, 'El usuario no tiene un registro de estudiante.');
         }
 
@@ -211,6 +221,7 @@ class Talleres extends Component
             ->whereHas('grupo.estudiantes', function ($query) use ($estudiante) {
                 $query->where('estudiantes.id', $estudiante->id);
             })
+            ->visiblesParaEstudiante($estudiante->id)
             ->with('grupo.materia')
             ->firstOrFail();
 
@@ -246,7 +257,7 @@ class Talleres extends Component
     {
         $estudiante = Auth::user()?->estudiante;
 
-        if (!$estudiante) {
+        if (! $estudiante) {
             abort(403, 'El usuario no tiene un registro de estudiante.');
         }
 
@@ -256,6 +267,7 @@ class Talleres extends Component
             ->whereHas('grupo.estudiantes', function ($query) use ($estudiante) {
                 $query->where('estudiantes.id', $estudiante->id);
             })
+            ->visiblesParaEstudiante($estudiante->id)
             ->with('evaluacion.calificaciones')
             ->firstOrFail();
 
@@ -295,7 +307,7 @@ class Talleres extends Component
         Actividad $actividad,
         int $estudianteId
     ): bool {
-        if (!$actividad->evaluacion) {
+        if (! $actividad->evaluacion) {
             return false;
         }
 
@@ -307,7 +319,7 @@ class Talleres extends Component
 
     private function obtenerFechaLimite(Actividad $actividad): ?Carbon
     {
-        if (!$actividad->fecha_limite) {
+        if (! $actividad->fecha_limite) {
             return null;
         }
 
@@ -316,7 +328,7 @@ class Talleres extends Component
             : Carbon::parse($actividad->fecha_limite)->format('Y-m-d');
 
         return Carbon::parse(
-            $fecha . ' ' . ($actividad->hora_limite ?? '23:59')
+            $fecha.' '.($actividad->hora_limite ?? '23:59')
         );
     }
 
@@ -324,7 +336,7 @@ class Talleres extends Component
     {
         $estudiante = Auth::user()?->estudiante;
 
-        if (!$estudiante) {
+        if (! $estudiante) {
             abort(403, 'El usuario no tiene un registro de estudiante.');
         }
 
@@ -334,6 +346,7 @@ class Talleres extends Component
                 'docente.user',
                 'actividades' => function ($query) use ($estudiante) {
                     $query->where('tipo', 'taller')
+                        ->visiblesParaEstudiante($estudiante->id)
                         ->with([
                             'evaluacion.calificaciones',
                             'respuestas' => function ($respuestaQuery) use ($estudiante) {
@@ -375,14 +388,14 @@ class Talleres extends Component
                 return ($actividad->fecha_limite
                     ? Carbon::parse($actividad->fecha_limite)->format('Y-m-d')
                     : '9999-12-31')
-                    . ' '
-                    . ($actividad->hora_limite ?? '23:59');
+                    .' '
+                    .($actividad->hora_limite ?? '23:59');
             })
             ->values();
 
         if ($this->filtro === 'pendientes') {
             $actividades = $actividades
-                ->filter(fn ($actividad) => !$actividad->respuestaEstudiante)
+                ->filter(fn ($actividad) => ! $actividad->respuestaEstudiante)
                 ->values();
         } elseif ($this->filtro === 'entregados') {
             $actividades = $actividades

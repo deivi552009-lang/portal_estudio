@@ -15,6 +15,7 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Locked;
+use Livewire\Attributes\On;
 use Livewire\Component;
 use Livewire\WithFileUploads;
 
@@ -39,6 +40,9 @@ class GuiasEstudio extends Component
     public ?int $guiaEditandoId = null;
 
     #[Locked]
+    public bool $guiaEditandoEstaPublicada = false;
+
+    #[Locked]
     public ?string $archivoExistenteNombre = null;
 
     #[Locked]
@@ -49,6 +53,34 @@ class GuiasEstudio extends Component
     public string $formTitulo = '';
 
     public string $formDescripcion = '';
+
+    public string $formContenidoDocumento = '';
+
+    #[Locked]
+    public bool $formTieneContenidoEditable = false;
+
+    /**
+     * @var array<int, array{clave: string, origen: string, titulo: string, nombre: ?string, ruta: ?string, mime: ?string, preview_data_uri: ?string}>
+     */
+    #[Locked]
+    public array $formImagenesGuia = [];
+
+    /**
+     * Mapa interno bloqueado [clave => bloque_visual] para restaurar bloques `visual-ia` al compilar
+     * sin exponer jamás código JSON en el editor del docente.
+     *
+     * @var array<string, string>
+     */
+    #[Locked]
+    public array $formVisualesIaMapa = [];
+
+    #[Locked]
+    public int $formSiguienteNumeroImagen = 1;
+
+    #[Locked]
+    public int $editorContenidoVersion = 0;
+
+    public $formImagenNueva = null;
 
     public string $formTema = '';
 
@@ -228,6 +260,12 @@ class GuiasEstudio extends Component
         $this->guiaTemarioId = (int) $guia->id;
         $this->editandoTemario = false;
         $this->limpiarEditorTemario();
+    }
+
+    #[On('ia-guias-estudio-actualizadas')]
+    public function sincronizarDesdeAsistenteIa(): void
+    {
+        // Livewire vuelve a renderizar el listado, contadores y la vista de temario abierta.
     }
 
     public function cerrarVistaGuiaTemario(): void
@@ -469,8 +507,8 @@ class GuiasEstudio extends Component
             return;
         }
 
-        if (! $guia->esBorrador()) {
-            $this->addError('guia', 'Solo se pueden editar guías en estado borrador.');
+        if (! $guia->esBorrador() && ! $guia->estaPublicada()) {
+            $this->addError('guia', 'No se pueden editar guías archivadas. Restáurala primero para modificarla.');
 
             return;
         }
@@ -482,9 +520,27 @@ class GuiasEstudio extends Component
             ->timezone('America/Bogota');
 
         $this->guiaEditandoId = $guia->id;
+        $this->guiaEditandoEstaPublicada = $guia->estaPublicada();
         $this->formGrupoId = $guia->grupo_id;
         $this->formTitulo = $guia->titulo;
         $this->formDescripcion = $guia->descripcion ?? '';
+
+        if (GuiaEstudioService::columnasContenidoIaDisponibles()) {
+            $preparado = app(GuiaEstudioService::class)->prepararContenidoParaEditor(
+                (string) ($guia->contenido_documento ?? ''),
+                GuiaEstudioService::columnaImagenesAdjuntasDisponible() ? $guia->imagenesAdjuntasLista() : []
+            );
+
+            $this->formContenidoDocumento = $preparado['contenido_editor'];
+            $this->cargarImagenesPreparadas($preparado['imagenes'], $preparado['siguiente_numero']);
+            $this->formTieneContenidoEditable = $guia->tieneContenidoDocumento() || $guia->esGeneradaPorIa();
+        } else {
+            $this->formContenidoDocumento = '';
+            $this->formTieneContenidoEditable = false;
+        }
+
+        $this->editorContenidoVersion++;
+
         $this->formTema = $guia->tema;
         $this->formFechaEnvio = $envioBogota->format('Y-m-d');
         $this->formHoraEnvio = $envioBogota->format('H:i');
@@ -517,6 +573,120 @@ class GuiasEstudio extends Component
         $this->resetValidation();
         $this->limpiarFormularioModal();
         $this->mostrarModalGuia = false;
+    }
+
+    public function alternarEditorContenido(): void
+    {
+        $this->resetValidation(['formContenidoDocumento', 'formImagenNueva', 'formMaterial']);
+        $this->formTieneContenidoEditable = ! $this->formTieneContenidoEditable;
+
+        if ($this->formTieneContenidoEditable) {
+            $this->editorContenidoVersion++;
+        }
+    }
+
+    public function updatedFormImagenNueva(): void
+    {
+        $this->resetValidation(['formImagenNueva', 'formContenidoDocumento']);
+
+        if ($this->formImagenNueva === null) {
+            return;
+        }
+
+        if (count($this->formImagenesGuia) >= GuiaEstudioService::MAX_IMAGENES_GUIA) {
+            $this->formImagenNueva = null;
+            $this->addError(
+                'formImagenNueva',
+                'Puedes agregar como máximo '.GuiaEstudioService::MAX_IMAGENES_GUIA.' imágenes por guía.'
+            );
+
+            return;
+        }
+
+        try {
+            $info = app(GuiaEstudioService::class)->guardarImagenTemporalDocente(
+                $this->docente(),
+                $this->formImagenNueva
+            );
+        } catch (ValidationException $e) {
+            $this->formImagenNueva = null;
+
+            foreach (collect($e->errors())->flatten() as $mensaje) {
+                $this->addError('formImagenNueva', (string) $mensaje);
+            }
+
+            return;
+        }
+
+        $numero = max(1, $this->formSiguienteNumeroImagen);
+
+        while ($this->existeClaveImagen("img{$numero}")) {
+            $numero++;
+        }
+
+        $clave = "img{$numero}";
+        $this->formSiguienteNumeroImagen = $numero + 1;
+
+        $this->formImagenesGuia[] = [
+            'clave' => $clave,
+            'origen' => 'archivo',
+            'titulo' => $info['titulo'],
+            'nombre' => $info['nombre'],
+            'ruta' => $info['ruta'],
+            'mime' => $info['mime'],
+            'preview_data_uri' => $info['preview_data_uri'],
+        ];
+
+        $this->formImagenNueva = null;
+        $this->formTieneContenidoEditable = true;
+        $this->dispatch('guia-editor-imagen-agregada', clave: $clave);
+    }
+
+    public function eliminarImagenGuia(string $clave): void
+    {
+        $this->resetValidation('formImagenNueva');
+        $claveNorm = mb_strtolower(trim($clave), 'UTF-8');
+
+        if (preg_match('/^img\d+$/', $claveNorm) !== 1) {
+            return;
+        }
+
+        $docenteId = (int) $this->docente()->id;
+        $encontrada = false;
+        $restantes = [];
+
+        foreach ($this->formImagenesGuia as $img) {
+            if (($img['clave'] ?? '') === $claveNorm) {
+                $encontrada = true;
+
+                if (($img['origen'] ?? '') === 'archivo' && is_string($img['ruta'] ?? null)) {
+                    app(GuiaEstudioService::class)->eliminarImagenTemporalDeDocente($img['ruta'], $docenteId);
+                }
+
+                continue;
+            }
+
+            $restantes[] = $img;
+        }
+
+        if (! $encontrada) {
+            return;
+        }
+
+        $this->formImagenesGuia = array_values($restantes);
+        unset($this->formVisualesIaMapa[$claveNorm]);
+
+        $claveEsc = preg_quote($claveNorm, '/');
+        $limpio = (string) preg_replace(
+            '/\[\[\s*IMAGEN\s*:\s*'.$claveEsc.'\s*\]\]|\(\s*[x×✕]?\s*'.$claveEsc.'\s*\)|\[\s*'.$claveEsc.'\s*\]/iu',
+            '',
+            $this->formContenidoDocumento
+        );
+        $limpio = (string) preg_replace("/[ \t]{2,}/", ' ', $limpio);
+        $limpio = (string) preg_replace("/\n{3,}/", "\n\n", $limpio);
+        $this->formContenidoDocumento = trim($limpio);
+
+        $this->dispatch('guia-editor-quitar-imagen', clave: $claveNorm);
     }
 
     public function updatedFormGrupoId(mixed $valor): void
@@ -948,6 +1118,7 @@ class GuiasEstudio extends Component
         return view('components.docente.⚡guias-estudio', [
             'tablaDisponible' => $tablaDisponible,
             'tablaTemariosDisponible' => $tablaTemariosDisponible,
+            'columnasContenidoIaDisponibles' => $tablaDisponible && GuiaEstudioService::columnasContenidoIaDisponibles(),
             'grupos' => $grupos,
             'contadores' => $contadores,
             'ultimaActualizacionTexto' => $ultimaActualizacionTexto,
@@ -983,34 +1154,80 @@ class GuiasEstudio extends Component
             }
         }
 
+        $estabaEditandoPublicada = $guiaExistente !== null && $guiaExistente->estaPublicada();
+
+        if ($estabaEditandoPublicada) {
+            $publicar = true;
+            $this->formProgramarPublicacion = false;
+        }
+
         $envioAtUtc = $this->resolverFechaHoraEnvio();
 
         if ($envioAtUtc === false) {
             return;
         }
 
-        $programadaAtUtc = $this->resolverFechaHoraPublicacion($publicar);
+        $programadaAtUtc = $estabaEditandoPublicada ? null : $this->resolverFechaHoraPublicacion($publicar);
 
         if ($programadaAtUtc === false) {
             return;
         }
 
+        $payloadGuia = [
+            'grupo_id' => $this->formGrupoId,
+            'titulo' => $this->formTitulo,
+            'descripcion' => $this->formDescripcion,
+            'tema' => $this->formTema,
+            'enlaces' => $this->formEnlaces,
+            'eliminar_archivo' => $this->formEliminarArchivoExistente,
+            'envio_at' => $envioAtUtc,
+            'programar_publicacion' => $this->formProgramarPublicacion,
+            'programada_at' => $programadaAtUtc,
+            'es_individual' => $this->formEsIndividual,
+            'estudiante_ids' => $this->formEstudianteIds,
+        ];
+
+        $usarEditorContenido = GuiaEstudioService::columnasContenidoIaDisponibles()
+            && $this->formArchivo === null
+            && ! $this->formEliminarArchivoExistente
+            && ($this->formTieneContenidoEditable || trim($this->formContenidoDocumento) !== '');
+
+        if (
+            $usarEditorContenido
+            && $this->formTieneContenidoEditable
+            && trim($this->formContenidoDocumento) === ''
+        ) {
+            $this->addError(
+                'formContenidoDocumento',
+                'El contenido de la guía no puede quedar vacío. Edita el texto o reemplaza/quita el archivo.'
+            );
+
+            return;
+        }
+
+        if ($usarEditorContenido && trim($this->formContenidoDocumento) !== '') {
+            $compilado = $service->compilarContenidoDesdeEditor(
+                $this->formContenidoDocumento,
+                $this->imagenesParaCompilar()
+            );
+
+            if ($this->formTieneContenidoEditable && trim($compilado['contenido_documento']) === '') {
+                $this->addError(
+                    'formContenidoDocumento',
+                    'El contenido de la guía no puede quedar vacío. Edita el texto o reemplaza/quita el archivo.'
+                );
+
+                return;
+            }
+
+            $payloadGuia['contenido_documento'] = $compilado['contenido_documento'];
+            $payloadGuia['imagenes_adjuntas'] = $compilado['imagenes_archivo'];
+        }
+
         try {
             $guiaGuardada = $service->guardarGuia(
                 $docente,
-                [
-                    'grupo_id' => $this->formGrupoId,
-                    'titulo' => $this->formTitulo,
-                    'descripcion' => $this->formDescripcion,
-                    'tema' => $this->formTema,
-                    'enlaces' => $this->formEnlaces,
-                    'eliminar_archivo' => $this->formEliminarArchivoExistente,
-                    'envio_at' => $envioAtUtc,
-                    'programar_publicacion' => $this->formProgramarPublicacion,
-                    'programada_at' => $programadaAtUtc,
-                    'es_individual' => $this->formEsIndividual,
-                    'estudiante_ids' => $this->formEstudianteIds,
-                ],
+                $payloadGuia,
                 $this->formArchivo,
                 $guiaExistente,
                 $publicar
@@ -1022,10 +1239,14 @@ class GuiasEstudio extends Component
         }
 
         $estabaEditando = $guiaExistente !== null;
-        $estabaProgramada = $publicar && $this->formProgramarPublicacion;
-        $this->cerrarModalGuia();
+        $estabaProgramada = ! $estabaEditandoPublicada && $publicar && $this->formProgramarPublicacion;
+        $this->resetValidation();
+        $this->limpiarFormularioModal(false);
+        $this->mostrarModalGuia = false;
 
-        if ($estabaProgramada && $guiaGuardada->programada_at !== null) {
+        if ($estabaEditandoPublicada) {
+            session()->flash('mensaje', 'Guía publicada actualizada correctamente.');
+        } elseif ($estabaProgramada && $guiaGuardada->programada_at !== null) {
             $programadaBogota = $guiaGuardada->programada_at->copy()->timezone('America/Bogota');
             $fechaTexto = $programadaBogota->format('d/m/Y');
             $horaTexto = $programadaBogota->format('h:i A');
@@ -1157,6 +1378,9 @@ class GuiasEstudio extends Component
             'grupo_id' => 'formGrupoId',
             'titulo' => 'formTitulo',
             'descripcion' => 'formDescripcion',
+            'contenido_documento' => 'formContenidoDocumento',
+            'imagenes_adjuntas' => 'formImagenNueva',
+            'imagen' => 'formImagenNueva',
             'tema' => 'formTema',
             'archivo' => 'formArchivo',
             'material' => 'formMaterial',
@@ -1225,14 +1449,33 @@ class GuiasEstudio extends Component
         $this->formTemarioUnidades = [];
     }
 
-    private function limpiarFormularioModal(): void
+    private function limpiarFormularioModal(bool $limpiarTemporales = true): void
     {
+        if ($limpiarTemporales && $this->formImagenesGuia !== []) {
+            $docenteId = (int) $this->docente()->id;
+            $service = app(GuiaEstudioService::class);
+
+            foreach ($this->formImagenesGuia as $img) {
+                if (($img['origen'] ?? '') === 'archivo' && is_string($img['ruta'] ?? null)) {
+                    $service->eliminarImagenTemporalDeDocente($img['ruta'], $docenteId);
+                }
+            }
+        }
+
         $this->guiaEditandoId = null;
+        $this->guiaEditandoEstaPublicada = false;
         $this->archivoExistenteNombre = null;
         $this->formEliminarArchivoExistente = false;
         $this->formGrupoId = null;
         $this->formTitulo = '';
         $this->formDescripcion = '';
+        $this->formContenidoDocumento = '';
+        $this->formTieneContenidoEditable = false;
+        $this->formImagenesGuia = [];
+        $this->formVisualesIaMapa = [];
+        $this->formSiguienteNumeroImagen = 1;
+        $this->formImagenNueva = null;
+        $this->editorContenidoVersion++;
         $this->formTema = '';
         $this->formFechaEnvio = '';
         $this->formHoraEnvio = '';
@@ -1245,6 +1488,74 @@ class GuiasEstudio extends Component
         $this->formEsIndividual = false;
         $this->formEstudianteIds = [];
         $this->formBusquedaEstudiante = '';
+    }
+
+    /**
+     * @param  array<int, array<string, mixed>>  $imagenes
+     */
+    private function cargarImagenesPreparadas(array $imagenes, int $siguienteNumero): void
+    {
+        $lista = [];
+        $mapaVisuales = [];
+
+        foreach ($imagenes as $img) {
+            $clave = (string) ($img['clave'] ?? '');
+            $origen = (string) ($img['origen'] ?? '');
+
+            if ($clave === '') {
+                continue;
+            }
+
+            if ($origen === 'visual_ia' && is_string($img['bloque_visual'] ?? null)) {
+                $mapaVisuales[$clave] = $img['bloque_visual'];
+            }
+
+            $lista[] = [
+                'clave' => $clave,
+                'origen' => $origen,
+                'titulo' => (string) ($img['titulo'] ?? ''),
+                'nombre' => isset($img['nombre']) ? (string) $img['nombre'] : null,
+                'ruta' => isset($img['ruta']) ? (string) $img['ruta'] : null,
+                'mime' => isset($img['mime']) ? (string) $img['mime'] : null,
+                'preview_data_uri' => isset($img['preview_data_uri']) ? (string) $img['preview_data_uri'] : null,
+            ];
+        }
+
+        $this->formImagenesGuia = $lista;
+        $this->formVisualesIaMapa = $mapaVisuales;
+        $this->formSiguienteNumeroImagen = max(1, $siguienteNumero);
+    }
+
+    /**
+     * @return array<int, array<string, mixed>>
+     */
+    private function imagenesParaCompilar(): array
+    {
+        $lista = [];
+
+        foreach ($this->formImagenesGuia as $img) {
+            $clave = (string) ($img['clave'] ?? '');
+            $item = $img;
+
+            if (($img['origen'] ?? '') === 'visual_ia' && isset($this->formVisualesIaMapa[$clave])) {
+                $item['bloque_visual'] = $this->formVisualesIaMapa[$clave];
+            }
+
+            $lista[] = $item;
+        }
+
+        return $lista;
+    }
+
+    private function existeClaveImagen(string $clave): bool
+    {
+        foreach ($this->formImagenesGuia as $img) {
+            if (($img['clave'] ?? '') === $clave) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private function buscarGuiaPropia(int $guiaId): ?GuiaEstudio

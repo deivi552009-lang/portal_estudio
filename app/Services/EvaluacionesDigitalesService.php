@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\CalendarioEvento;
+use App\Models\Docente;
 use App\Models\Evaluacion;
 use App\Models\EvaluacionDigital;
 use App\Models\EvaluacionDigitalOpcion;
@@ -11,16 +12,29 @@ use App\Models\Grupo;
 use App\Services\Ia\VisualizacionPdfIaService;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\QueryException;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\Validator;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use JsonException;
+use Throwable;
 
 class EvaluacionesDigitalesService
 {
+    public const CARPETA_IMAGENES = 'evaluaciones_digitales_imagenes';
+
+    public const MAX_IMAGENES_POR_EVALUACION = 20;
+
+    public const MAX_BYTES_IMAGEN = 4 * 1024 * 1024;
+
+    public const MAX_TAMANO_IMAGEN_KB = 4096;
+
     /**
      * @var array<string, bool>
      */
@@ -34,6 +48,509 @@ class EvaluacionesDigitalesService
     public static function columnaRecursoVisualDisponible(): bool
     {
         return self::tieneColumna('evaluacion_digital_preguntas', 'recurso_visual');
+    }
+
+    public static function columnaImagenesAdjuntasDisponible(): bool
+    {
+        return self::tieneColumna('evaluaciones_digitales', 'imagenes_adjuntas');
+    }
+
+    public static function esRutaImagenValida(?string $ruta): bool
+    {
+        if (! is_string($ruta) || $ruta === '') {
+            return false;
+        }
+
+        if (
+            ! str_starts_with($ruta, self::CARPETA_IMAGENES.'/')
+            || str_contains($ruta, '..')
+            || str_contains($ruta, '\\')
+            || str_contains($ruta, "\0")
+        ) {
+            return false;
+        }
+
+        return preg_match(
+            '/^'.preg_quote(self::CARPETA_IMAGENES, '/').'\/(?:tmp\/[a-zA-Z0-9._-]+|evaluacion-\d+\/[a-zA-Z0-9._-]+)$/',
+            $ruta
+        ) === 1;
+    }
+
+    public static function esRutaImagenTemporalDeDocente(?string $ruta, int $docenteId): bool
+    {
+        if ($docenteId <= 0 || ! self::esRutaImagenValida($ruta)) {
+            return false;
+        }
+
+        return str_starts_with((string) $ruta, self::CARPETA_IMAGENES."/tmp/docente-{$docenteId}-");
+    }
+
+    public static function esRutaImagenDeEvaluacion(?string $ruta, int $evaluacionId): bool
+    {
+        if ($evaluacionId <= 0 || ! self::esRutaImagenValida($ruta)) {
+            return false;
+        }
+
+        return str_starts_with((string) $ruta, self::CARPETA_IMAGENES."/evaluacion-{$evaluacionId}/");
+    }
+
+    /**
+     * Valida y guarda temporalmente una imagen subida por el docente para una evaluación digital.
+     *
+     * @param  array<int, array<string, mixed>>  $imagenesExistentes
+     * @return array{nombre: string, clave: string, ruta: string, mime: string, nombre_original: string, tamano_bytes: int, preview_data_uri: string}
+     */
+    public function guardarImagenTemporalDocente(
+        Docente $docente,
+        UploadedFile $archivo,
+        array $imagenesExistentes = []
+    ): array {
+        if (count($imagenesExistentes) >= self::MAX_IMAGENES_POR_EVALUACION) {
+            throw ValidationException::withMessages([
+                'imagen' => 'Puedes agregar como máximo '.self::MAX_IMAGENES_POR_EVALUACION.' imágenes por evaluación.',
+            ]);
+        }
+
+        $gdDisponible = extension_loaded('gd');
+        $mimesPermitidos = $gdDisponible ? 'jpg,jpeg,png' : 'jpg,jpeg';
+        $mensajeFormato = $gdDisponible
+            ? 'Formato de imagen no permitido. Usa JPG, JPEG o PNG.'
+            : 'Formato de imagen no compatible con el generador PDF de este servidor. Usa una imagen JPG o JPEG.';
+
+        $validator = Validator::make(
+            ['imagen' => $archivo],
+            [
+                'imagen' => [
+                    'required',
+                    'file',
+                    'image',
+                    'mimes:'.$mimesPermitidos,
+                    'max:'.self::MAX_TAMANO_IMAGEN_KB,
+                ],
+            ],
+            [
+                'imagen.required' => 'Selecciona una imagen válida.',
+                'imagen.file' => 'El archivo seleccionado no es válido.',
+                'imagen.image' => 'El archivo debe ser una imagen válida.',
+                'imagen.mimes' => $mensajeFormato,
+                'imagen.max' => 'La imagen no puede superar los 4 MB.',
+            ]
+        );
+
+        if ($validator->fails()) {
+            throw new ValidationException($validator);
+        }
+
+        $rutaReal = $archivo->getRealPath();
+
+        if (! is_string($rutaReal) || $rutaReal === '' || ! is_file($rutaReal)) {
+            throw ValidationException::withMessages([
+                'imagen' => 'No se pudo leer la imagen subida. Inténtalo de nuevo.',
+            ]);
+        }
+
+        $bytes = @file_get_contents($rutaReal);
+
+        if (! is_string($bytes) || $bytes === '') {
+            throw ValidationException::withMessages([
+                'imagen' => 'La imagen seleccionada está vacía o dañada.',
+            ]);
+        }
+
+        if (strlen($bytes) > self::MAX_BYTES_IMAGEN) {
+            throw ValidationException::withMessages([
+                'imagen' => 'La imagen no puede superar los 4 MB.',
+            ]);
+        }
+
+        $infoImagen = @getimagesizefromstring($bytes);
+
+        if (! is_array($infoImagen) || ! isset($infoImagen[2])) {
+            throw ValidationException::withMessages([
+                'imagen' => 'El archivo no corresponde a una imagen válida.',
+            ]);
+        }
+
+        [$extFinal, $mimeFinal] = match ($infoImagen[2]) {
+            IMAGETYPE_JPEG => ['jpg', 'image/jpeg'],
+            IMAGETYPE_PNG => $gdDisponible ? ['png', 'image/png'] : [null, null],
+            default => [null, null],
+        };
+
+        if ($extFinal === null || $mimeFinal === null) {
+            throw ValidationException::withMessages([
+                'imagen' => $mensajeFormato,
+            ]);
+        }
+
+        $usadas = [];
+
+        foreach ($imagenesExistentes as $item) {
+            if (! is_array($item)) {
+                continue;
+            }
+
+            $claveItem = mb_strtolower(trim((string) ($item['nombre'] ?? $item['clave'] ?? '')), 'UTF-8');
+
+            if (preg_match('/^img\d+$/', $claveItem) === 1) {
+                $usadas[$claveItem] = true;
+            }
+        }
+
+        $numero = 1;
+
+        while (isset($usadas['img'.$numero])) {
+            $numero++;
+        }
+
+        $nombreClave = 'img'.$numero;
+        $uuid = (string) Str::uuid();
+        $rutaTmp = self::CARPETA_IMAGENES."/tmp/docente-{$docente->id}-{$uuid}.{$extFinal}";
+
+        Storage::disk('local')->put($rutaTmp, $bytes);
+
+        $nombreOriginal = trim((string) $archivo->getClientOriginalName());
+        $nombreLimpio = $nombreOriginal !== ''
+            ? mb_substr($nombreOriginal, 0, 180, 'UTF-8')
+            : "{$nombreClave}.{$extFinal}";
+
+        return [
+            'nombre' => $nombreClave,
+            'clave' => $nombreClave,
+            'ruta' => $rutaTmp,
+            'mime' => $mimeFinal,
+            'nombre_original' => $nombreLimpio,
+            'tamano_bytes' => strlen($bytes),
+            'preview_data_uri' => "data:{$mimeFinal};base64,".base64_encode($bytes),
+        ];
+    }
+
+    /**
+     * Construye la estructura con `preview_data_uri` en memoria para mostrar miniaturas en el editor.
+     *
+     * @param  array<int, array<string, mixed>>  $imagenesGuardadas
+     * @return array<int, array{nombre: string, clave: string, ruta: string, mime: string, nombre_original: string, tamano_bytes: int, preview_data_uri: string}>
+     */
+    public function construirImagenesParaEditor(array $imagenesGuardadas): array
+    {
+        $lista = [];
+        $nombresVistos = [];
+
+        foreach ($imagenesGuardadas as $item) {
+            if (! is_array($item)) {
+                continue;
+            }
+
+            $nombre = mb_strtolower(trim((string) ($item['nombre'] ?? $item['clave'] ?? '')), 'UTF-8');
+            $ruta = trim((string) ($item['ruta'] ?? ''));
+
+            if (
+                preg_match('/^img\d+$/', $nombre) !== 1
+                || isset($nombresVistos[$nombre])
+                || ! self::esRutaImagenValida($ruta)
+                || ! Storage::disk('local')->exists($ruta)
+            ) {
+                continue;
+            }
+
+            $bytes = Storage::disk('local')->get($ruta);
+
+            if (! is_string($bytes) || $bytes === '') {
+                continue;
+            }
+
+            $infoImagen = @getimagesizefromstring($bytes);
+            $mime = match ($infoImagen[2] ?? null) {
+                IMAGETYPE_JPEG => 'image/jpeg',
+                IMAGETYPE_PNG => 'image/png',
+                default => null,
+            };
+
+            if ($mime === null) {
+                continue;
+            }
+
+            $nombreOriginal = trim((string) ($item['nombre_original'] ?? ''));
+            $nombresVistos[$nombre] = true;
+
+            $lista[] = [
+                'nombre' => $nombre,
+                'clave' => $nombre,
+                'ruta' => $ruta,
+                'mime' => $mime,
+                'nombre_original' => $nombreOriginal !== '' ? mb_substr($nombreOriginal, 0, 180, 'UTF-8') : basename($ruta),
+                'tamano_bytes' => strlen($bytes),
+                'preview_data_uri' => "data:{$mime};base64,".base64_encode($bytes),
+            ];
+        }
+
+        usort($lista, static function (array $a, array $b): int {
+            $numA = preg_match('/^img(\d+)$/', $a['nombre'], $ma) === 1 ? (int) $ma[1] : PHP_INT_MAX;
+            $numB = preg_match('/^img(\d+)$/', $b['nombre'], $mb) === 1 ? (int) $mb[1] : PHP_INT_MAX;
+
+            return $numA <=> $numB;
+        });
+
+        return $lista;
+    }
+
+    /**
+     * Valida y consolida las imágenes de una evaluación digital (moviendo temporales a carpeta definitiva
+     * y limpiando huérfanas).
+     *
+     * @param  array<int, array<string, mixed>>  $imagenesSolicitadas
+     * @param  array<int, array<string, mixed>>  $imagenesAnteriores
+     * @return array<int, array{nombre: string, ruta: string, mime: string, nombre_original: string, tamano_bytes: int}>
+     */
+    public function consolidarImagenesEvaluacion(
+        Docente $docente,
+        EvaluacionDigital $evaluacion,
+        array $imagenesSolicitadas,
+        array $imagenesAnteriores = []
+    ): array {
+        $validadas = $this->normalizarYValidarImagenesSolicitadas(
+            $imagenesSolicitadas,
+            $docente,
+            $evaluacion,
+            $imagenesAnteriores
+        );
+
+        $rutasNuevas = [];
+        $rutasTemporalesConsumidas = [];
+        $rutasHuerfanas = [];
+
+        try {
+            $consolidadas = $this->copiarImagenesADefinitiva(
+                (int) $evaluacion->id,
+                $docente,
+                $validadas,
+                $imagenesAnteriores,
+                $rutasNuevas,
+                $rutasTemporalesConsumidas,
+                $rutasHuerfanas
+            );
+
+            if (self::columnaImagenesAdjuntasDisponible()) {
+                $evaluacion->forceFill([
+                    'imagenes_adjuntas' => $consolidadas !== [] ? $consolidadas : null,
+                ])->save();
+            }
+        } catch (Throwable $e) {
+            foreach ($rutasNuevas as $rutaNueva) {
+                $this->eliminarImagenDeDisco($rutaNueva);
+            }
+
+            throw $e;
+        }
+
+        foreach (array_values(array_unique(array_merge($rutasTemporalesConsumidas, $rutasHuerfanas))) as $rutaLimpiar) {
+            $this->eliminarImagenDeDisco($rutaLimpiar);
+        }
+
+        return $consolidadas;
+    }
+
+    /**
+     * @param  array<int, array<string, mixed>>  $imagenes
+     */
+    public function limpiarImagenesTemporalesDocente(Docente $docente, array $imagenes): void
+    {
+        foreach ($imagenes as $item) {
+            if (! is_array($item)) {
+                continue;
+            }
+
+            $ruta = is_string($item['ruta'] ?? null) ? $item['ruta'] : null;
+            $this->eliminarImagenTemporalDocente($docente, $ruta);
+        }
+    }
+
+    public function eliminarImagenTemporalDocente(Docente $docente, ?string $ruta): void
+    {
+        if (! self::esRutaImagenTemporalDeDocente($ruta, (int) $docente->id)) {
+            return;
+        }
+
+        Storage::disk('local')->delete((string) $ruta);
+    }
+
+    public function eliminarImagenesDeEvaluacion(EvaluacionDigital $evaluacion): void
+    {
+        if (self::columnaImagenesAdjuntasDisponible()) {
+            foreach ($evaluacion->imagenesAdjuntasLista() as $img) {
+                if (self::esRutaImagenDeEvaluacion($img['ruta'], (int) $evaluacion->id)) {
+                    Storage::disk('local')->delete($img['ruta']);
+                }
+            }
+        }
+
+        $directorio = self::CARPETA_IMAGENES.'/evaluacion-'.(int) $evaluacion->id;
+
+        if (Storage::disk('local')->exists($directorio)) {
+            Storage::disk('local')->deleteDirectory($directorio);
+        }
+    }
+
+    /**
+     * Normaliza referencias `(× img1)`, `(x img1)`, `[img1]`, `[[IMAGEN:img1]]` a `[[IMAGEN:img1]]`
+     * conservando solo imágenes válidas y eliminando tokens de imágenes borradas/inexistentes.
+     *
+     * @param  array<int, array<string, mixed>>  $imagenes
+     */
+    public function compilarEnunciadoConImagenes(string $enunciado, array $imagenes): string
+    {
+        $normalizado = str_replace(["\r\n", "\r"], "\n", $enunciado);
+        $validas = $this->extraerMapaClavesImagenes($imagenes);
+
+        $patronTokens = '/(https?:\/\/\S+)|\[\[\s*IMAGEN\s*:\s*(img\d+)\s*\]\]|\(\s*[x×✕]\s*(img\d+)\s*\)|\(\s*(img\d+)\s*\)|\[\s*(img\d+)\s*\]/iu';
+
+        $compilado = preg_replace_callback($patronTokens, static function (array $m) use ($validas): string {
+            if (($m[1] ?? '') !== '') {
+                return $m[0];
+            }
+
+            $clave = mb_strtolower(
+                (string) ($m[2] ?: ($m[3] ?: ($m[4] ?: ($m[5] ?? '')))),
+                'UTF-8'
+            );
+
+            if (isset($validas[$clave])) {
+                return "[[IMAGEN:{$clave}]]";
+            }
+
+            // Si era un token explícito [[IMAGEN:imgN]] o (× imgN) de una imagen borrada, se limpia.
+            if (($m[2] ?? '') !== '' || ($m[3] ?? '') !== '') {
+                return '';
+            }
+
+            return $m[0];
+        }, $normalizado);
+
+        $resultado = is_string($compilado) ? $compilado : $normalizado;
+
+        if ($validas !== []) {
+            $claves = array_keys($validas);
+            usort($claves, static fn (string $a, string $b): int => strlen($b) <=> strlen($a));
+            $clavesPatron = implode('|', array_map(static fn (string $c): string => preg_quote($c, '/'), $claves));
+
+            $patronSueltas = '/(https?:\/\/\S+)|(\[\[\s*IMAGEN\s*:\s*img\d+\s*\]\])|(?<![\p{L}\p{N}_\/.-])('.$clavesPatron.')(?![\p{L}\p{N}_\/.-])/iu';
+            $compiladoSueltas = preg_replace_callback($patronSueltas, static function (array $m): string {
+                if (($m[1] ?? '') !== '' || ($m[2] ?? '') !== '') {
+                    return $m[0];
+                }
+
+                $clave = mb_strtolower((string) ($m[3] ?? ''), 'UTF-8');
+
+                return $clave !== '' ? "[[IMAGEN:{$clave}]]" : $m[0];
+            }, $resultado);
+
+            if (is_string($compiladoSueltas)) {
+                $resultado = $compiladoSueltas;
+            }
+        }
+
+        $resultado = (string) preg_replace("/[ \t]{2,}/", ' ', $resultado);
+        $resultado = (string) preg_replace("/\n{3,}/", "\n\n", $resultado);
+
+        return trim($resultado);
+    }
+
+    /**
+     * Prepara un enunciado para cargarse en el editor visual con chips.
+     *
+     * @param  array<int, array<string, mixed>>  $imagenes
+     */
+    public function prepararEnunciadoParaEditor(string $enunciado, array $imagenes): string
+    {
+        return $this->compilarEnunciadoConImagenes($enunciado, $imagenes);
+    }
+
+    /**
+     * Divide un enunciado con tokens `[[IMAGEN:imgN]]` en segmentos ordenados seguros para UI y PDF,
+     * embebiendo data URIs desde disco privado `local` sin exponer rutas de almacenamiento.
+     *
+     * @param  array<int, array<string, mixed>>  $imagenes
+     * @return array<int, array{tipo: 'texto', contenido: string}|array{tipo: 'imagen', nombre: string, data_uri: string, alt: string}>
+     */
+    public function construirSegmentosEnunciado(
+        string $enunciado,
+        array $imagenes,
+        bool $paraPdf = false
+    ): array {
+        $normalizado = str_replace(["\r\n", "\r"], "\n", trim($enunciado));
+
+        if ($normalizado === '') {
+            return [];
+        }
+
+        $mapaImagenes = [];
+
+        foreach ($imagenes as $item) {
+            if (! is_array($item)) {
+                continue;
+            }
+
+            $nombre = mb_strtolower(trim((string) ($item['nombre'] ?? $item['clave'] ?? '')), 'UTF-8');
+
+            if (preg_match('/^img\d+$/', $nombre) === 1 && ! isset($mapaImagenes[$nombre])) {
+                $mapaImagenes[$nombre] = $item;
+            }
+        }
+
+        $partes = preg_split(
+            '/(\[\[\s*IMAGEN\s*:\s*img\d+\s*\]\])/iu',
+            $normalizado,
+            -1,
+            PREG_SPLIT_DELIM_CAPTURE
+        );
+
+        if (! is_array($partes)) {
+            return [['tipo' => 'texto', 'contenido' => $normalizado]];
+        }
+
+        $segmentos = [];
+        $gdDisponible = extension_loaded('gd');
+
+        foreach ($partes as $parte) {
+            if ($parte === '') {
+                continue;
+            }
+
+            if (preg_match('/^\[\[\s*IMAGEN\s*:\s*(img\d+)\s*\]\]$/iu', $parte, $m) === 1) {
+                $nombre = mb_strtolower($m[1], 'UTF-8');
+                $info = $mapaImagenes[$nombre] ?? null;
+
+                if (! is_array($info)) {
+                    continue;
+                }
+
+                $dataUri = $this->resolverDataUriImagenEvaluacion($info, $paraPdf, $gdDisponible);
+
+                if ($dataUri === null) {
+                    continue;
+                }
+
+                $alt = trim((string) ($info['nombre_original'] ?? ''));
+
+                $segmentos[] = [
+                    'tipo' => 'imagen',
+                    'nombre' => $nombre,
+                    'data_uri' => $dataUri,
+                    'alt' => $alt !== '' ? $alt : $nombre,
+                ];
+
+                continue;
+            }
+
+            if (trim($parte) !== '') {
+                $segmentos[] = [
+                    'tipo' => 'texto',
+                    'contenido' => $parte,
+                ];
+            }
+        }
+
+        return $segmentos;
     }
 
     private static function tieneColumna(string $tabla, string $columna): bool
@@ -79,9 +596,22 @@ class EvaluacionesDigitalesService
         $preguntas = $datos['preguntas'] ?? [];
         $this->validarPreguntasBorrador($preguntas);
         $generadaPorIa = (bool) ($datos['generada_por_ia'] ?? false);
+        $imagenesEnviadas = array_key_exists('imagenes_adjuntas', $datos) && self::columnaImagenesAdjuntasDisponible();
+        $imagenesRaw = $imagenesEnviadas ? (array) ($datos['imagenes_adjuntas'] ?? []) : [];
+        $rutasNuevas = [];
+        $rutasTemporalesConsumidas = [];
 
         try {
-            return DB::transaction(function () use ($grupo, $configuracion, $preguntas, $generadaPorIa) {
+            $creada = DB::transaction(function () use (
+                $grupo,
+                $configuracion,
+                $preguntas,
+                $generadaPorIa,
+                $imagenesEnviadas,
+                $imagenesRaw,
+                &$rutasNuevas,
+                &$rutasTemporalesConsumidas
+            ) {
                 /*
                  * Se relee el grupo y su docente dentro de la transacción
                  * para que la autorización use el estado actual y no una
@@ -95,6 +625,17 @@ class EvaluacionesDigitalesService
 
                 $this->autorizarGrupo($grupoActual);
                 $this->validarOficialParaBorrador($grupoActual, $configuracion);
+
+                $imagenesValidadas = [];
+
+                if ($imagenesEnviadas && $imagenesRaw !== []) {
+                    $imagenesValidadas = $this->normalizarYValidarImagenesSolicitadas(
+                        $imagenesRaw,
+                        $grupoActual->docente,
+                        null,
+                        []
+                    );
+                }
 
                 if ($configuracion['evaluacion_id'] !== null) {
                     $this->sincronizarEvaluacionConfigurada(
@@ -121,13 +662,49 @@ class EvaluacionesDigitalesService
 
                 $digital = EvaluacionDigital::create($atributosCreacion);
 
-                $this->sincronizarPreguntas($digital, $preguntas);
+                $imagenesConsolidadas = [];
+
+                if ($imagenesEnviadas) {
+                    $rutasHuerfanas = [];
+                    $imagenesConsolidadas = $this->copiarImagenesADefinitiva(
+                        (int) $digital->id,
+                        $grupoActual->docente,
+                        $imagenesValidadas,
+                        [],
+                        $rutasNuevas,
+                        $rutasTemporalesConsumidas,
+                        $rutasHuerfanas
+                    );
+
+                    $digital->forceFill([
+                        'imagenes_adjuntas' => $imagenesConsolidadas !== [] ? $imagenesConsolidadas : null,
+                    ])->save();
+                }
+
+                $preguntasCompiladas = $this->compilarEnunciadosDePreguntas($preguntas, $imagenesConsolidadas);
+                $this->sincronizarPreguntas($digital, $preguntasCompiladas);
 
                 return $digital->fresh(['preguntas.opciones']);
             });
         } catch (QueryException $e) {
+            foreach ($rutasNuevas as $rutaNueva) {
+                $this->eliminarImagenDeDisco($rutaNueva);
+            }
+
             $this->convertirConflictoDeIntegridad($e);
+        } catch (Throwable $e) {
+            foreach ($rutasNuevas as $rutaNueva) {
+                $this->eliminarImagenDeDisco($rutaNueva);
+            }
+
+            throw $e;
         }
+
+        foreach (array_values(array_unique($rutasTemporalesConsumidas)) as $rutaTmp) {
+            $this->eliminarImagenDeDisco($rutaTmp);
+        }
+
+        return $creada;
     }
 
     public function actualizarBorrador(
@@ -139,8 +716,22 @@ class EvaluacionesDigitalesService
 
         $datos = $this->normalizarDatos($datos);
 
+        $imagenesEnviadas = array_key_exists('imagenes_adjuntas', $datos) && self::columnaImagenesAdjuntasDisponible();
+        $imagenesRaw = $imagenesEnviadas ? (array) ($datos['imagenes_adjuntas'] ?? []) : [];
+        $rutasNuevas = [];
+        $rutasTemporalesConsumidas = [];
+        $rutasHuerfanas = [];
+
         try {
-            return DB::transaction(function () use ($borrador, $datos) {
+            $actualizada = DB::transaction(function () use (
+                $borrador,
+                $datos,
+                $imagenesEnviadas,
+                $imagenesRaw,
+                &$rutasNuevas,
+                &$rutasTemporalesConsumidas,
+                &$rutasHuerfanas
+            ) {
                 $digital = EvaluacionDigital::query()
                     ->with('grupo.docente')
                     ->whereKey($borrador->id)
@@ -164,6 +755,30 @@ class EvaluacionesDigitalesService
                     $digital
                 );
 
+                $imagenesAnteriores = self::columnaImagenesAdjuntasDisponible()
+                    ? $digital->imagenesAdjuntasLista()
+                    : [];
+                $imagenesFinales = $imagenesAnteriores;
+
+                if ($imagenesEnviadas) {
+                    $imagenesValidadas = $this->normalizarYValidarImagenesSolicitadas(
+                        $imagenesRaw,
+                        $digital->grupo->docente,
+                        $digital,
+                        $imagenesAnteriores
+                    );
+
+                    $imagenesFinales = $this->copiarImagenesADefinitiva(
+                        (int) $digital->id,
+                        $digital->grupo->docente,
+                        $imagenesValidadas,
+                        $imagenesAnteriores,
+                        $rutasNuevas,
+                        $rutasTemporalesConsumidas,
+                        $rutasHuerfanas
+                    );
+                }
+
                 if ($configuracion['evaluacion_id'] !== null) {
                     $this->sincronizarEvaluacionConfigurada(
                         $digital->grupo,
@@ -182,17 +797,39 @@ class EvaluacionesDigitalesService
                 }
 
                 $digital->fill($configuracion);
+
+                if ($imagenesEnviadas) {
+                    $digital->imagenes_adjuntas = $imagenesFinales !== [] ? $imagenesFinales : null;
+                }
+
                 $digital->save();
 
                 if ($preguntas !== null) {
-                    $this->sincronizarPreguntas($digital, $preguntas);
+                    $preguntasCompiladas = $this->compilarEnunciadosDePreguntas($preguntas, $imagenesFinales);
+                    $this->sincronizarPreguntas($digital, $preguntasCompiladas);
                 }
 
                 return $digital->fresh(['preguntas.opciones']);
             });
         } catch (QueryException $e) {
+            foreach ($rutasNuevas as $rutaNueva) {
+                $this->eliminarImagenDeDisco($rutaNueva);
+            }
+
             $this->convertirConflictoDeIntegridad($e);
+        } catch (Throwable $e) {
+            foreach ($rutasNuevas as $rutaNueva) {
+                $this->eliminarImagenDeDisco($rutaNueva);
+            }
+
+            throw $e;
         }
+
+        foreach (array_values(array_unique(array_merge($rutasTemporalesConsumidas, $rutasHuerfanas))) as $rutaLimpiar) {
+            $this->eliminarImagenDeDisco($rutaLimpiar);
+        }
+
+        return $actualizada;
     }
 
     /**
@@ -467,24 +1104,40 @@ class EvaluacionesDigitalesService
             ->values()
             ->all();
 
+        $payloadBorrador = [
+            'id' => $borrador->id,
+            'grupo_id' => $borrador->grupo_id,
+            'tipo' => $borrador->tipo,
+            'parcial' => $borrador->parcial,
+            'porcentaje' => $borrador->porcentaje !== null
+                ? round((float) $borrador->porcentaje, 2)
+                : null,
+            'titulo' => $borrador->titulo,
+            'modalidad' => $borrador->modalidad,
+            'fecha' => $borrador->fecha?->format('Y-m-d'),
+            'hora_inicio' => substr((string) $borrador->hora_inicio, 0, 5),
+            'hora_fin' => substr((string) $borrador->hora_fin, 0, 5),
+            'archivo' => $borrador->archivo,
+            'preguntas' => $preguntas,
+        ];
+
+        if (self::columnaImagenesAdjuntasDisponible()) {
+            $imagenesCanonicas = array_map(
+                static fn (array $img): array => [
+                    'nombre' => $img['nombre'],
+                    'ruta' => $img['ruta'],
+                ],
+                $borrador->imagenesAdjuntasLista()
+            );
+
+            if ($imagenesCanonicas !== []) {
+                $payloadBorrador['imagenes_adjuntas'] = $imagenesCanonicas;
+            }
+        }
+
         $json = json_encode([
             'usuario' => Auth::id(),
-            'borrador' => [
-                'id' => $borrador->id,
-                'grupo_id' => $borrador->grupo_id,
-                'tipo' => $borrador->tipo,
-                'parcial' => $borrador->parcial,
-                'porcentaje' => $borrador->porcentaje !== null
-                    ? round((float) $borrador->porcentaje, 2)
-                    : null,
-                'titulo' => $borrador->titulo,
-                'modalidad' => $borrador->modalidad,
-                'fecha' => $borrador->fecha?->format('Y-m-d'),
-                'hora_inicio' => substr((string) $borrador->hora_inicio, 0, 5),
-                'hora_fin' => substr((string) $borrador->hora_fin, 0, 5),
-                'archivo' => $borrador->archivo,
-                'preguntas' => $preguntas,
-            ],
+            'borrador' => $payloadBorrador,
         ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
 
         return hash_hmac(
@@ -645,6 +1298,16 @@ class EvaluacionesDigitalesService
 
         if (array_key_exists('generada_por_ia', $datos)) {
             $normalizados['generada_por_ia'] = (bool) $datos['generada_por_ia'];
+        }
+
+        if (array_key_exists('imagenes_adjuntas', $datos)) {
+            if (! is_array($datos['imagenes_adjuntas'])) {
+                throw ValidationException::withMessages([
+                    'imagenes_adjuntas' => 'Las imágenes adjuntas deben enviarse como una lista.',
+                ]);
+            }
+
+            $normalizados['imagenes_adjuntas'] = $datos['imagenes_adjuntas'];
         }
 
         if (array_key_exists('preguntas', $datos)) {
@@ -1330,5 +1993,255 @@ class EvaluacionesDigitalesService
         return in_array($codigo, ['23000', '23505'], true)
             || str_contains($mensaje, 'unique')
             || str_contains($mensaje, 'duplicate');
+    }
+
+    /**
+     * @param  array<int, array<string, mixed>>  $imagenes
+     * @return array<string, true>
+     */
+    private function extraerMapaClavesImagenes(array $imagenes): array
+    {
+        $validas = [];
+
+        foreach ($imagenes as $item) {
+            if (! is_array($item)) {
+                continue;
+            }
+
+            $clave = mb_strtolower(trim((string) ($item['nombre'] ?? $item['clave'] ?? '')), 'UTF-8');
+
+            if (preg_match('/^img\d+$/', $clave) === 1) {
+                $validas[$clave] = true;
+            }
+        }
+
+        return $validas;
+    }
+
+    /**
+     * @param  array<int, array<string, mixed>>  $preguntas
+     * @param  array<int, array<string, mixed>>  $imagenes
+     * @return array<int, array<string, mixed>>
+     */
+    private function compilarEnunciadosDePreguntas(array $preguntas, array $imagenes): array
+    {
+        return array_map(function (array $pregunta) use ($imagenes): array {
+            if (isset($pregunta['enunciado']) && is_string($pregunta['enunciado'])) {
+                $pregunta['enunciado'] = $this->compilarEnunciadoConImagenes($pregunta['enunciado'], $imagenes);
+            }
+
+            return $pregunta;
+        }, $preguntas);
+    }
+
+    /**
+     * @param  array<string, mixed>  $info
+     */
+    private function resolverDataUriImagenEvaluacion(array $info, bool $paraPdf, bool $gdDisponible): ?string
+    {
+        if (
+            ! $paraPdf
+            && is_string($info['preview_data_uri'] ?? null)
+            && str_starts_with($info['preview_data_uri'], 'data:image/')
+        ) {
+            return $info['preview_data_uri'];
+        }
+
+        $ruta = trim((string) ($info['ruta'] ?? ''));
+
+        if (! self::esRutaImagenValida($ruta) || ! Storage::disk('local')->exists($ruta)) {
+            return null;
+        }
+
+        $bytes = Storage::disk('local')->get($ruta);
+
+        if (! is_string($bytes) || $bytes === '') {
+            return null;
+        }
+
+        $infoImagen = @getimagesizefromstring($bytes);
+
+        if (! is_array($infoImagen) || ! isset($infoImagen[2])) {
+            return null;
+        }
+
+        $mime = match ($infoImagen[2]) {
+            IMAGETYPE_JPEG => 'image/jpeg',
+            IMAGETYPE_PNG => (! $paraPdf || $gdDisponible) ? 'image/png' : null,
+            default => null,
+        };
+
+        if ($mime === null) {
+            return null;
+        }
+
+        return "data:{$mime};base64,".base64_encode($bytes);
+    }
+
+    /**
+     * @param  array<int, mixed>  $imagenesRaw
+     * @param  array<int, array<string, mixed>>  $imagenesAnteriores
+     * @return array<int, array{nombre: string, ruta: string, mime: string, nombre_original: string, tamano_bytes: int}>
+     */
+    private function normalizarYValidarImagenesSolicitadas(
+        array $imagenesRaw,
+        Docente $docente,
+        ?EvaluacionDigital $evaluacion,
+        array $imagenesAnteriores
+    ): array {
+        if (count($imagenesRaw) > self::MAX_IMAGENES_POR_EVALUACION) {
+            throw ValidationException::withMessages([
+                'imagenes_adjuntas' => 'Puedes adjuntar como máximo '.self::MAX_IMAGENES_POR_EVALUACION.' imágenes por evaluación.',
+            ]);
+        }
+
+        $rutasAnterioresValidas = [];
+
+        if ($evaluacion !== null) {
+            foreach ($imagenesAnteriores as $anterior) {
+                $rutaAnterior = trim((string) ($anterior['ruta'] ?? ''));
+
+                if (self::esRutaImagenDeEvaluacion($rutaAnterior, (int) $evaluacion->id)) {
+                    $rutasAnterioresValidas[$rutaAnterior] = true;
+                }
+            }
+        }
+
+        $validadas = [];
+        $nombresVistos = [];
+
+        foreach ($imagenesRaw as $item) {
+            if (! is_array($item)) {
+                throw ValidationException::withMessages([
+                    'imagenes_adjuntas' => 'Una de las imágenes adjuntas tiene un formato inválido.',
+                ]);
+            }
+
+            $nombre = mb_strtolower(trim((string) ($item['nombre'] ?? $item['clave'] ?? '')), 'UTF-8');
+            $ruta = trim((string) ($item['ruta'] ?? ''));
+
+            if (preg_match('/^img\d+$/', $nombre) !== 1 || isset($nombresVistos[$nombre])) {
+                throw ValidationException::withMessages([
+                    'imagenes_adjuntas' => 'Una de las imágenes adjuntas tiene un identificador inválido o duplicado.',
+                ]);
+            }
+
+            $esTemporalPropia = self::esRutaImagenTemporalDeDocente($ruta, (int) $docente->id);
+            $esExistentePropia = $evaluacion !== null
+                && isset($rutasAnterioresValidas[$ruta])
+                && self::esRutaImagenDeEvaluacion($ruta, (int) $evaluacion->id);
+
+            if (! $esTemporalPropia && ! $esExistentePropia) {
+                throw ValidationException::withMessages([
+                    'imagenes_adjuntas' => 'Una de las imágenes adjuntas no es válida o no pertenece al docente autenticado.',
+                ]);
+            }
+
+            if (! Storage::disk('local')->exists($ruta)) {
+                throw ValidationException::withMessages([
+                    'imagenes_adjuntas' => "La imagen {$nombre} ya no está disponible en el servidor. Súbela nuevamente.",
+                ]);
+            }
+
+            $bytes = Storage::disk('local')->get($ruta);
+            $infoImagen = is_string($bytes) && $bytes !== '' ? @getimagesizefromstring($bytes) : false;
+
+            if (! is_array($infoImagen) || ! isset($infoImagen[2])) {
+                throw ValidationException::withMessages([
+                    'imagenes_adjuntas' => "El archivo de la imagen {$nombre} no corresponde a una imagen válida.",
+                ]);
+            }
+
+            $mime = match ($infoImagen[2]) {
+                IMAGETYPE_JPEG => 'image/jpeg',
+                IMAGETYPE_PNG => extension_loaded('gd') ? 'image/png' : null,
+                default => null,
+            };
+
+            if ($mime === null) {
+                throw ValidationException::withMessages([
+                    'imagenes_adjuntas' => "El formato de la imagen {$nombre} no es compatible.",
+                ]);
+            }
+
+            $nombreOriginal = trim((string) ($item['nombre_original'] ?? ''));
+            $nombresVistos[$nombre] = true;
+
+            $validadas[] = [
+                'nombre' => $nombre,
+                'ruta' => $ruta,
+                'mime' => $mime,
+                'nombre_original' => $nombreOriginal !== '' ? mb_substr($nombreOriginal, 0, 180, 'UTF-8') : basename($ruta),
+                'tamano_bytes' => strlen((string) $bytes),
+            ];
+        }
+
+        return $validadas;
+    }
+
+    /**
+     * @param  array<int, array{nombre: string, ruta: string, mime: string, nombre_original: string, tamano_bytes: int}>  $validadas
+     * @param  array<int, array<string, mixed>>  $imagenesAnteriores
+     * @param  array<int, string>  $rutasNuevas
+     * @param  array<int, string>  $rutasTemporalesConsumidas
+     * @param  array<int, string>  $rutasHuerfanas
+     * @return array<int, array{nombre: string, ruta: string, mime: string, nombre_original: string, tamano_bytes: int}>
+     */
+    private function copiarImagenesADefinitiva(
+        int $evaluacionId,
+        Docente $docente,
+        array $validadas,
+        array $imagenesAnteriores,
+        array &$rutasNuevas,
+        array &$rutasTemporalesConsumidas,
+        array &$rutasHuerfanas
+    ): array {
+        $consolidadas = [];
+        $rutasConservadas = [];
+
+        foreach ($validadas as $img) {
+            $rutaActual = $img['ruta'];
+
+            if (self::esRutaImagenTemporalDeDocente($rutaActual, (int) $docente->id)) {
+                $ext = $img['mime'] === 'image/png' ? 'png' : 'jpg';
+                $uuid = (string) Str::uuid();
+                $rutaDefinitiva = self::CARPETA_IMAGENES."/evaluacion-{$evaluacionId}/{$img['nombre']}-{$uuid}.{$ext}";
+                $bytes = Storage::disk('local')->get($rutaActual);
+
+                if (! is_string($bytes) || $bytes === '') {
+                    throw ValidationException::withMessages([
+                        'imagenes_adjuntas' => "No se pudo leer la imagen {$img['nombre']} al guardar la evaluación.",
+                    ]);
+                }
+
+                Storage::disk('local')->put($rutaDefinitiva, $bytes);
+                $rutasNuevas[] = $rutaDefinitiva;
+                $rutasTemporalesConsumidas[] = $rutaActual;
+
+                $img['ruta'] = $rutaDefinitiva;
+            }
+
+            $rutasConservadas[$img['ruta']] = true;
+            $consolidadas[] = $img;
+        }
+
+        foreach ($imagenesAnteriores as $anterior) {
+            $rutaAnterior = trim((string) ($anterior['ruta'] ?? ''));
+
+            if ($rutaAnterior !== '' && ! isset($rutasConservadas[$rutaAnterior])) {
+                $rutasHuerfanas[] = $rutaAnterior;
+            }
+        }
+
+        return $consolidadas;
+    }
+
+    private function eliminarImagenDeDisco(?string $ruta): void
+    {
+        if (! self::esRutaImagenValida($ruta)) {
+            return;
+        }
+
+        Storage::disk('local')->delete((string) $ruta);
     }
 }

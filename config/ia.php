@@ -9,10 +9,14 @@ if ($proveedorPrincipal === '') {
 $modeloDeepseek = trim((string) env('DEEPSEEK_MODELO', 'deepseek-chat'));
 $modeloDeepseek = $modeloDeepseek !== '' ? $modeloDeepseek : 'deepseek-chat';
 
+$modeloOpenai = trim((string) env('OPENAI_MODELO', 'gpt-6-luna'));
+$modeloOpenai = $modeloOpenai !== '' ? $modeloOpenai : 'gpt-6-luna';
+
 $modeloOpenrouter = trim((string) env('OPENROUTER_MODELO', 'deepseek/deepseek-chat'));
 $modeloOpenrouter = $modeloOpenrouter !== '' ? $modeloOpenrouter : 'deepseek/deepseek-chat';
 
 $modeloPrincipal = match ($proveedorPrincipal) {
+    'openai' => $modeloOpenai,
     'openrouter' => $modeloOpenrouter,
     default => $modeloDeepseek,
 };
@@ -142,6 +146,12 @@ foreach ($operacionesConfigurables as $operacion => $sufijoEnv) {
 
 $deepseekTimeout = env('DEEPSEEK_TIMEOUT', 30);
 $deepseekConnectTimeout = env('DEEPSEEK_CONNECT_TIMEOUT', 10);
+$openaiTimeout = env('OPENAI_TIMEOUT', 60);
+$openaiConnectTimeout = env('OPENAI_CONNECT_TIMEOUT', 10);
+$openaiReasoningEffortRaw = strtolower(trim((string) env('OPENAI_REASONING_EFFORT', 'none')));
+$openaiReasoningEffort = in_array($openaiReasoningEffortRaw, ['none', 'low', 'medium', 'high', 'xhigh', 'max'], true)
+    ? $openaiReasoningEffortRaw
+    : 'none';
 $openrouterTimeout = env('OPENROUTER_TIMEOUT', 30);
 $openrouterConnectTimeout = env('OPENROUTER_CONNECT_TIMEOUT', 10);
 
@@ -182,6 +192,18 @@ return [
             'modelos_fallback' => $normalizarLista(env('DEEPSEEK_MODELOS_FALLBACK', '')),
             'timeout' => is_numeric($deepseekTimeout) ? max(1, (int) $deepseekTimeout) : 30,
             'connect_timeout' => is_numeric($deepseekConnectTimeout) ? max(1, (int) $deepseekConnectTimeout) : 10,
+        ],
+
+        'openai' => [
+            'api_key' => env('OPENAI_API_KEY'),
+            'base_url' => rtrim((string) env('OPENAI_BASE_URL', 'https://api.openai.com/v1'), '/'),
+            'modelo' => $modeloOpenai,
+            'modelos_fallback' => $normalizarLista(env('OPENAI_MODELOS_FALLBACK', '')),
+            'reasoning_effort' => $openaiReasoningEffort,
+            'organization' => env('OPENAI_ORGANIZATION'),
+            'project' => env('OPENAI_PROJECT'),
+            'timeout' => is_numeric($openaiTimeout) ? max(1, (int) $openaiTimeout) : 60,
+            'connect_timeout' => is_numeric($openaiConnectTimeout) ? max(1, (int) $openaiConnectTimeout) : 10,
         ],
 
         'openrouter' => [
@@ -317,6 +339,14 @@ return [
         'deepseek/deepseek-chat' => [
             'entrada' => 0.27,
             'salida' => 1.10,
+        ],
+        'gpt-6-luna' => [
+            'entrada' => 0.10,
+            'salida' => 0.50,
+        ],
+        'openai/gpt-6-luna' => [
+            'entrada' => 0.10,
+            'salida' => 0.50,
         ],
     ],
 ];

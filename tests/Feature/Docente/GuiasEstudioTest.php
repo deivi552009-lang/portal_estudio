@@ -269,21 +269,39 @@ class GuiasEstudioTest extends TestCase
         Storage::disk('public')->assertMissing($rutaInicial);
         Storage::disk('public')->assertExists($borrador->archivo);
 
-        // Publicar e intentar editar -> rechazado
+        // Publicar y editar guía publicada -> permitido sobre el mismo registro conservando estado publicada
         $service->publicarBorrador($borrador, $this->docente);
+        $borrador->refresh();
+        $publicadaAtOriginal = $borrador->publicada_at?->toIso8601String();
+        $totalAntes = GuiaEstudio::count();
 
         Livewire::test(GuiasEstudio::class)
             ->call('abrirEditarGuia', $borrador->id)
-            ->assertHasErrors('guia')
-            ->assertSet('mostrarModalGuia', false);
+            ->assertHasNoErrors()
+            ->assertSet('mostrarModalGuia', true)
+            ->assertSet('guiaEditandoEstaPublicada', true)
+            ->set('formTitulo', 'Guía Publicada Actualizada')
+            ->call('guardarYPublicar')
+            ->assertHasNoErrors();
 
-        $this->expectException(ValidationException::class);
-        $service->actualizar($borrador->fresh(), $this->docente, [
+        $borrador->refresh();
+        $this->assertSame($totalAntes, GuiaEstudio::count());
+        $this->assertSame('Guía Publicada Actualizada', $borrador->titulo);
+        $this->assertSame(GuiaEstudio::ESTADO_PUBLICADA, $borrador->estado);
+        $this->assertSame($publicadaAtOriginal, $borrador->publicada_at?->toIso8601String());
+
+        $actualizadaServicio = $service->actualizar($borrador->fresh(), $this->docente, [
             'grupo_id' => $this->grupoA->id,
-            'titulo' => 'Intento ilegítimo',
+            'titulo' => 'Guía Publicada Desde Servicio',
             'tipo_recurso' => GuiaEstudio::TIPO_ENLACE,
             'url_externa' => 'https://example.com',
+            'eliminar_archivo' => true,
         ]);
+
+        $this->assertSame($borrador->id, $actualizadaServicio->id);
+        $this->assertSame(GuiaEstudio::ESTADO_PUBLICADA, $actualizadaServicio->estado);
+        $this->assertSame('Guía Publicada Desde Servicio', $actualizadaServicio->titulo);
+        $this->assertSame($totalAntes, GuiaEstudio::count());
     }
 
     public function test_no_se_puede_editar_guia_archivada(): void

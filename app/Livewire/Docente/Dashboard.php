@@ -4,6 +4,7 @@ namespace App\Livewire\Docente;
 
 use App\Models\Actividad;
 use Illuminate\Support\Facades\Auth;
+use Livewire\Attributes\On;
 use Livewire\Component;
 
 class Dashboard extends Component
@@ -15,6 +16,20 @@ class Dashboard extends Component
     public int $totalTalleres = 0;
 
     public function mount(): void
+    {
+        $this->cargarResumen();
+    }
+
+    #[On('ia-actividades-actualizadas')]
+    #[On('ia-guias-estudio-actualizadas')]
+    #[On('ia-evaluaciones-digitales-actualizadas')]
+    #[On('ia-calendario-actualizado')]
+    public function sincronizarDesdeAsistenteIa(): void
+    {
+        $this->cargarResumen();
+    }
+
+    private function cargarResumen(): void
     {
         $docente = Auth::user()?->docente;
 
