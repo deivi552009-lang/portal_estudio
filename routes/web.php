@@ -6,7 +6,10 @@ use App\Http\Controllers\EvaluacionDigitalPdfController;
 use App\Http\Controllers\GuiaEstudioArchivoController;
 use App\Http\Controllers\IaBorradorTallerArchivoController;
 use App\Http\Controllers\ProfileController;
+use App\Http\Controllers\ReporteDocenteSoporteController;
+use App\Http\Controllers\ReporteSoporteController;
 use App\Livewire\Docente\Calendario;
+use App\Livewire\Docente\ConfiguracionInasistencias;
 use App\Livewire\Docente\ConfiguracionPonderaciones;
 use App\Livewire\Docente\Dashboard;
 use App\Livewire\Docente\GrupoActividades;
@@ -17,12 +20,14 @@ use App\Livewire\Docente\GuiasEstudio;
 use App\Livewire\Docente\HistorialAsistencia;
 use App\Livewire\Docente\MonitoreoQuizParciales;
 use App\Livewire\Docente\QuizParciales;
+use App\Livewire\Docente\Reportes as DocenteReportes;
 use App\Livewire\Docente\RevisionQuizParciales;
 use App\Livewire\Estudiante\Asistencia;
 use App\Livewire\Estudiante\Calendario as EstudianteCalendario;
 use App\Livewire\Estudiante\Dashboard as EstudianteDashboard;
 use App\Livewire\Estudiante\EvaluacionesDigitales;
 use App\Livewire\Estudiante\Notas;
+use App\Livewire\Estudiante\Reportes as EstudianteReportes;
 use App\Livewire\Estudiante\Talleres;
 use Illuminate\Support\Facades\Route;
 
@@ -147,9 +152,33 @@ Route::middleware(['auth', 'role:docente'])->group(function () {
     Route::get('/docente/configuracion', ConfiguracionPonderaciones::class)
         ->name('docente.configuracion');
 
+    // Configuración de inasistencias y alertas de riesgo
+    Route::get('/docente/configuracion/inasistencias', ConfiguracionInasistencias::class)
+        ->name('docente.configuracion.inasistencias');
+
     // Calendario
     Route::get('/docente/calendario', Calendario::class)
         ->name('docente.calendario');
+
+    // Reportes de estudiantes
+    Route::get('/docente/reportes', DocenteReportes::class)
+        ->name('docente.reportes');
+
+    Route::get('/docente/reportes/{reporte}/soporte/ver', [ReporteSoporteController::class, 'ver'])
+        ->whereNumber('reporte')
+        ->name('docente.reportes.soporte.ver');
+
+    Route::get('/docente/reportes/{reporte}/soporte/descargar', [ReporteSoporteController::class, 'descargar'])
+        ->whereNumber('reporte')
+        ->name('docente.reportes.soporte.descargar');
+
+    Route::get('/docente/reportes/docentes/{reporte}/soporte/ver', [ReporteDocenteSoporteController::class, 'ver'])
+        ->whereNumber('reporte')
+        ->name('docente.reportes.docente.soporte.ver');
+
+    Route::get('/docente/reportes/docentes/{reporte}/soporte/descargar', [ReporteDocenteSoporteController::class, 'descargar'])
+        ->whereNumber('reporte')
+        ->name('docente.reportes.docente.soporte.descargar');
 
 });
 
@@ -184,6 +213,25 @@ Route::middleware(['auth', 'role:estudiante'])->group(function () {
 
     Route::get('/estudiante/calendario', EstudianteCalendario::class)
         ->name('estudiante.calendario');
+
+    Route::get('/estudiante/reportes', EstudianteReportes::class)
+        ->name('estudiante.reportes');
+
+    Route::get('/estudiante/reportes/{reporte}/soporte/ver', [ReporteSoporteController::class, 'ver'])
+        ->whereNumber('reporte')
+        ->name('estudiante.reportes.soporte.ver');
+
+    Route::get('/estudiante/reportes/{reporte}/soporte/descargar', [ReporteSoporteController::class, 'descargar'])
+        ->whereNumber('reporte')
+        ->name('estudiante.reportes.soporte.descargar');
+
+    Route::get('/estudiante/reportes/docentes/{reporte}/soporte/ver', [ReporteDocenteSoporteController::class, 'ver'])
+        ->whereNumber('reporte')
+        ->name('estudiante.reportes.docente.soporte.ver');
+
+    Route::get('/estudiante/reportes/docentes/{reporte}/soporte/descargar', [ReporteDocenteSoporteController::class, 'descargar'])
+        ->whereNumber('reporte')
+        ->name('estudiante.reportes.docente.soporte.descargar');
 });
 
 require __DIR__.'/auth.php';

@@ -1300,6 +1300,10 @@ class CalificacionAsistidaTest extends TestCase
                     '2026_12_16_000001_add_imagenes_adjuntas_to_guias_estudio_table.php',
                     '2026_12_16_000002_add_imagenes_adjuntas_to_evaluaciones_digitales_table.php',
                     '2026_12_16_000003_add_imagenes_e_individuales_to_actividades_y_borradores_tables.php',
+                    '2026_12_16_000004_create_configuracion_inasistencias_table.php',
+                    '2026_12_16_000005_create_reportes_estudiantes_table.php',
+                    '2026_12_16_000006_create_reportes_docentes_table.php',
+                    '2026_12_16_000007_add_area_to_docentes_table.php',
                 ], true)
         ));
         $this->assertSame([], $migracionesPostFase8);

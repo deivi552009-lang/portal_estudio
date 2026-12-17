@@ -1,8 +1,8 @@
 # Asistencia
-Última actualización: 2026-12-09
+Última actualización: 2026-12-16
 
 ## Qué hace
-Registra la asistencia de un grupo por fecha con observaciones/notas en los 4 estados (`presente`, `tarde`, `excusa`, `ausente`), permite cambiar de grupo desde la vista, muestra 4 tarjetas KPI en vivo y mini historial de las últimas 5 sesiones por estudiante, presenta un historial semestral con columnas fijas `Estudiante` y `Nota Final`, y permite al estudiante consultar su propia asistencia.
+Registra la asistencia de un grupo por fecha con observaciones/notas en los 4 estados (`presente`, `tarde`, `excusa`, `ausente`), permite cambiar de grupo desde la vista, muestra 4 tarjetas KPI en vivo y mini historial de las últimas 5 sesiones por estudiante, presenta un historial semestral con columnas fijas `Estudiante` y `Nota Final`, permite al estudiante consultar su propia asistencia y se integra desde el 2026-12-16 con **Configuración de Inasistencias y Alertas de Riesgo** (`/docente/configuracion/inasistencias`) y con la autorización automática de excusas desde **Reportes** (`/docente/reportes`).
 
 ## Archivos clave
 - `app/Livewire/Docente/GrupoAsistencia.php`: selección de grupo y fecha (`moverFecha(int $dias)`, `updatedFecha()` + evento `asistencias-cargadas`), carga de las últimas 5 sesiones (`ultimasSesionesPorEstudiante()`) y guardado.
@@ -14,12 +14,15 @@ Registra la asistencia de un grupo por fecha con observaciones/notas en los 4 es
 - `resources/views/components/estudiante/⚡asistencia.blade.php`: vista de asistencia del estudiante.
 - `tests/Feature/Services/AsistenciasServiceTest.php`: notas universales para los 4 estados, limpieza a `null`, mini historial de 5 puntos y flujo de servicio (3 pruebas / 13 aserciones PASS, validado tras Pint el 2026-12-09).
 - `tests/Feature/Estudiante/AsistenciaTest.php`: asistencia del estudiante (7 pruebas, 18 aserciones).
-- `app/Models/Asistencia.php`.
+- `app/Models/Asistencia.php`, `app/Models/ConfiguracionInasistencia.php`.
+- `app/Livewire/Docente/ConfiguracionInasistencias.php`, `app/Services/ConfiguracionInasistenciasService.php` y `resources/views/components/docente/⚡configuracion-inasistencias.blade.php`: configuración de límites de alerta/crítico, 4 tratamientos de excusas, toggles de notificaciones y simulación en tiempo real (`/docente/configuracion/inasistencias`, enlace desde el menú flotante del pie de `layouts/docente.blade.php`; detalle en `[[modulos/reportes]]`).
+- `app/Services/ReporteEstudianteService.php`: al aprobar un reporte de inasistencia en `/docente/reportes`, actualiza `asistencias` vía `upsert` a `presente = 'excusa'` con observación de soporte o docente (para el grupo específico o todos los grupos del docente compartidos con el estudiante cuando `grupo_id = null`).
 - `tests/Feature/Docente/AsistenciaSelectorTest.php`: selector de grupos, redirecciones, grupo ajeno y layout.
-- Migraciones: `2026_08_20_185107_crear_tabla_asistencias_definitiva.php`, `2026_09_03_163436_add_observacion_to_asistencias_table.php`.
+- `tests/Feature/Docente/ConfiguracionInasistenciasTest.php`: steppers, 4 tratamientos de excusas, simulación en vivo y aislamiento (8 pruebas).
+- Migraciones: `2026_08_20_185107_crear_tabla_asistencias_definitiva.php`, `2026_09_03_163436_add_observacion_to_asistencias_table.php`, `2026_12_16_000004_create_configuracion_inasistencias_table.php` (`[Reportado por el usuario]`).
 
 ## Tablas/modelos que usa
-`asistencias`, `grupos`, `estudiantes`, `evaluaciones` y `calificaciones` (para la nota final del historial).
+`asistencias`, `configuracion_inasistencias`, `reportes_estudiantes`, `grupos`, `estudiantes`, `evaluaciones` y `calificaciones` (para la nota final del historial). Modelos `Asistencia`, `ConfiguracionInasistencia`.
 
 ## Flujo principal
 1. `GrupoAsistencia::render()` e `HistorialAsistencia::render()` listan los grupos del docente autenticado (`whereHas('docente', user_id = Auth::id())`), con materia, ordenados por materia, año e id.
@@ -32,9 +35,10 @@ Registra la asistencia de un grupo por fecha con observaciones/notas en los 4 es
 8. El historial reúne todas las fechas con registros y arma una matriz por estudiante con columnas fijas `Estudiante` y `Nota Final`, compartiendo la misma barra superior (`Notas / Asistencia / Historial`) que Notas y Asistencia.
 9. `HistorialAsistencia` añade `nota_final` usando `CalificacionesService::notasFinales()`.
 10. `/estudiante/asistencia` (`estudiante.asistencia`) permite al estudiante consultar su propia asistencia: selector de sus materias inscritas, resumen por materia (presente, ausente, excusa, tarde) y detalle por fecha con estado y observación; el porcentaje es `(presente + tarde) / total de registros`, redondeado (`—` si no hay registros); solo lectura y solo sus registros.
+11. **Configuración de Inasistencias y excusas desde Reportes (2026-12-16):** en `/docente/configuracion/inasistencias` el docente configura `limite_alerta`, `limite_critico`, el tratamiento de excusas (`excusa_con_soporte_no_cuenta` recomendado —evalúa `excusa` con `observacion` no vacía—, `cualquier_excusa_no_cuenta`, `excusa_50_porciento`, `excusa_cuenta_igual`) y simula en tiempo real sobre sus registros de `asistencias`. Cuando el docente aprueba un reporte de inasistencia en `/docente/reportes`, `ReporteEstudianteService::responderDesdeDocente()` actualiza `asistencias` a `presente = 'excusa'` registrando en `observacion` el respaldo del soporte (`Excusa autorizada con soporte (Reporte #...)` o `Excusa autorizada por el docente (Reporte #...)`).
 
 ## Estado
-**Actualizado e integrado en `main` (2026-12-09).** El registro (con notas universales para los 4 estados, KPIs en vivo, mini historial de 5 puntos y navegación de fecha), el historial semestral rediseñado y la consulta del estudiante están implementados, validan la propiedad del grupo e incluyen barra superior unificada y confirmada en navegador.
+**Actualizado e integrado en `main` (2026-12-16).** El registro (con notas universales para los 4 estados, KPIs en vivo, mini historial de 5 puntos y navegación de fecha), el historial semestral rediseñado, la consulta del estudiante, el apartado `/docente/configuracion/inasistencias` (`2026_12_16_000004` `[Reportado por el usuario]`) y la integración de excusas aprobadas desde Reportes están implementados, probados e integrados en `main`.
 
 ## Puntos delicados o reglas que no se deben romper
 - El unique `grupo_id` + `estudiante_id` + `fecha` evita duplicados; se usa `upsert`.
@@ -52,6 +56,7 @@ Registra la asistencia de un grupo por fecha con observaciones/notas en los 4 es
 - **[Comprobado localmente]** Selector de grupos en asistencia e historial (2026-11-05): `tests/Feature/Docente/AsistenciaSelectorTest.php` actualizado y en verde junto con la suite completa el 2026-12-09.
 - **[Verificado en código] [Comprobado localmente] [Reportado por el usuario]** Rediseño de Asistencia e Historial, barra superior unificada, notas universales para los 4 estados (modal `Eliminar nota` y columna `11.5rem` truncada con tooltip), mini historial de 5 puntos y `AsistenciasServiceTest` (3/13 PASS tras Pint) confirmados en navegador el 2026-12-09 e integrados en `main`.
 - **[Comprobado localmente]** Vista de asistencia del estudiante implementada (2026-11-10): `/estudiante/asistencia` (`estudiante.asistencia`, `App\Livewire\Estudiante\Asistencia`), cubierta por `tests/Feature/Estudiante/AsistenciaTest.php` (7 pruebas, 18 aserciones) y confirmada por el usuario en el navegador.
+- **[Verificado en código] [Comprobado localmente] [Reportado por el usuario]** Apartado «Configuración de Inasistencias y Alertas de Riesgo» (`/docente/configuracion/inasistencias`, migración `2026_12_16_000004` `[Reportado por el usuario]`) e integración automática de excusas aprobadas desde `/docente/reportes` en `asistencias` cerrados e integrados en `main` el 2026-12-16 (`ConfiguracionInasistenciasTest` **8**, `ReporteEstudianteServiceTest` **6**, `ReportesEstudiantesTest` **8**).
 
 ## Por confirmar
 - Si el estado por defecto debe ser `presente` o quedar vacío hasta que el docente guarde.

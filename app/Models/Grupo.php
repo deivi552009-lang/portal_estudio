@@ -70,6 +70,16 @@ class Grupo extends Model
         return $this->hasMany(GuiaEstudio::class);
     }
 
+    public function reportesEstudiantes(): HasMany
+    {
+        return $this->hasMany(ReporteEstudiante::class);
+    }
+
+    public function reportesDocentes(): HasMany
+    {
+        return $this->hasMany(ReporteDocente::class);
+    }
+
     public function calendarioEventos(): BelongsToMany
     {
         return $this->belongsToMany(

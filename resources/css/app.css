@@ -86,11 +86,29 @@
     overflow-x: hidden;
 }
 
+.sidebar-shell[data-minimizado="true"] .sidebar-profile-text {
+    display: none;
+}
+
+.sidebar-shell[data-minimizado="true"] .sidebar-profile-row {
+    flex-direction: column;
+    justify-content: center;
+    gap: 0.5rem;
+}
+
 .sidebar-shell[data-minimizado="true"] .sidebar-toggle-icon-collapse {
     display: none;
 }
 
 .sidebar-shell:not([data-minimizado="true"]) .sidebar-toggle-icon-expand {
+    display: none;
+}
+
+.sidebar-shell[data-minimizado="true"] .sidebar-badge-pill {
+    display: none;
+}
+
+.sidebar-shell:not([data-minimizado="true"]) .sidebar-badge-dot {
     display: none;
 }
 

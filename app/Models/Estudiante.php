@@ -61,6 +61,21 @@ class Estudiante extends Model
         )->withTimestamps();
     }
 
+    public function reportesEstudiantes(): HasMany
+    {
+        return $this->hasMany(ReporteEstudiante::class);
+    }
+
+    public function reportesDocentesRecibidos(): HasMany
+    {
+        return $this->hasMany(ReporteDocente::class, 'estudiante_id');
+    }
+
+    public function lecturasReportesDocentes(): HasMany
+    {
+        return $this->hasMany(ReporteDocenteLectura::class, 'estudiante_id');
+    }
+
     /**
      * Calcula la nota final del estudiante.
      */

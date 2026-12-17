@@ -5,12 +5,14 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class Docente extends Model
 {
     protected $fillable = [
         'user_id',
         'telefono',
+        'area',
     ];
 
     public function user(): BelongsTo
@@ -56,5 +58,38 @@ class Docente extends Model
     public function guiaEstudioTemarios(): HasMany
     {
         return $this->hasMany(GuiaEstudioTemario::class);
+    }
+
+    public function configuracionInasistencia(): HasOne
+    {
+        return $this->hasOne(ConfiguracionInasistencia::class);
+    }
+
+    public function reportesEstudiantes(): HasMany
+    {
+        return $this->hasMany(ReporteEstudiante::class);
+    }
+
+    public function reportesDocentes(): HasMany
+    {
+        return $this->hasMany(ReporteDocente::class);
+    }
+
+    public function areaFormateada(): ?string
+    {
+        $area = trim((string) ($this->getAttribute('area') ?? ''));
+
+        return $area !== '' ? $area : null;
+    }
+
+    public function etiquetaConArea(): string
+    {
+        $nombre = trim((string) ($this->user?->name ?? ''));
+        $nombreTexto = $nombre !== '' ? $nombre : 'Docente';
+        $area = $this->areaFormateada();
+
+        return $area !== null
+            ? $nombreTexto.' ('.$area.')'
+            : $nombreTexto;
     }
 }
