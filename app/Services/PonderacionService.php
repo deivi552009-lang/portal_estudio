@@ -128,6 +128,8 @@ class PonderacionService
         int $evaluacionId,
         ?float $porcentaje
     ): Evaluacion {
+        $this->asegurarGrupoEditable($grupo);
+
         return DB::transaction(function () use ($grupo, $evaluacionId, $porcentaje): Evaluacion {
             $grupoActual = Grupo::query()
                 ->whereKey($grupo->id)
@@ -225,6 +227,12 @@ class PonderacionService
                 'nombre' => $nombre,
                 'porcentaje' => $porcentaje,
             ];
+        }
+
+        foreach ($grupos as $grupoObjetivo) {
+            if ($grupoObjetivo instanceof Grupo) {
+                $this->asegurarGrupoEditable($grupoObjetivo);
+            }
         }
 
         return DB::transaction(function () use ($grupos, $itemsNormalizados, $totalNuevo): Collection {
@@ -356,6 +364,8 @@ class PonderacionService
      */
     public function eliminarEvaluacion(Grupo $grupo, int $evaluacionId): void
     {
+        $this->asegurarGrupoEditable($grupo);
+
         DB::transaction(function () use ($grupo, $evaluacionId): void {
             $evaluacion = Evaluacion::query()
                 ->where('grupo_id', $grupo->id)
@@ -387,6 +397,15 @@ class PonderacionService
 
             $evaluacion->delete();
         });
+    }
+
+    private function asegurarGrupoEditable(Grupo $grupo): void
+    {
+        if (! $grupo->esEditable()) {
+            throw ValidationException::withMessages([
+                'periodo' => 'El período está cerrado en modo solo lectura. No se pueden modificar las ponderaciones de este grupo.',
+            ]);
+        }
     }
 
     private function formatearNumero(float $valor): string

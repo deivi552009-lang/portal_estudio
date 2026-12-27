@@ -1,12 +1,60 @@
 @php
+    $grupoDisponible = $grupo !== null;
     // Garantizar que las fechas estén ordenadas cronológicamente de izquierda a derecha (más antigua -> más reciente)
-    $fechasOrdenadas = collect($historial['fechas'])->sort()->values()->toArray();
-    $diaActual = trim((string) ($grupo->dia_clase ?? ''));
+    $fechasOrdenadas = collect($historial['fechas'] ?? [])->sort()->values()->toArray();
+    $horasPorFecha = $historial['horas_por_fecha'] ?? [];
+    $estudiantesHistorial = $historial['estudiantes'] ?? [];
+    $diaActual = $grupoDisponible ? trim((string) ($grupo->dia_clase ?? '')) : '';
     $totalSesiones = count($fechasOrdenadas);
-    $totalEstudiantes = count($historial['estudiantes']);
+    $totalEstudiantes = count($estudiantesHistorial);
 @endphp
 
 <div class="mx-auto w-full min-w-0 max-w-7xl space-y-5">
+
+    @include('components.docente.partials.filtro-periodo')
+
+    @include('components.docente.partials.banner-solo-lectura')
+
+    @if (! $grupoDisponible)
+        <div class="grid grid-cols-1 gap-4 rounded-2xl border border-slate-200/80 bg-white px-5 py-3.5 shadow-sm lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] lg:items-center">
+            <div>
+                <h1 class="text-base font-bold tracking-tight text-slate-900 sm:text-lg">Historial de asistencia</h1>
+                <p class="mt-0.5 text-xs text-slate-500">Sin grupos creados en este ciclo</p>
+            </div>
+            <div class="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-100/80 p-1">
+                <a href="{{ route('docente.notas') }}" class="rounded-lg px-3.5 py-1.5 text-xs font-semibold text-slate-600 transition hover:text-slate-900">Notas</a>
+                <a href="{{ route('docente.asistencia') }}" class="rounded-lg px-3.5 py-1.5 text-xs font-semibold text-slate-600 transition hover:text-slate-900">Asistencia</a>
+                <a href="{{ route('docente.asistencia.historial') }}" class="rounded-lg bg-white px-3.5 py-1.5 text-xs font-semibold text-blue-600 shadow-sm">Historial</a>
+            </div>
+            <div class="hidden lg:block"></div>
+        </div>
+
+        <div class="rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-14 text-center shadow-sm">
+            <div class="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-blue-50 text-blue-600">
+                <svg class="h-6 w-6" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l2.5 2.5" />
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M3.5 12a8.5 8.5 0 102.2-5.7L3.5 8.5M3.5 4.5v4h4" />
+                </svg>
+            </div>
+            <h2 class="mt-4 text-base font-semibold text-slate-900">
+                Aún no tienes grupos en este ciclo
+            </h2>
+            <p class="mx-auto mt-1 max-w-md text-sm text-slate-500">
+                Para consultar el historial de asistencia{{ $periodoSeleccionadoEtiqueta !== '' ? ' en ' . $periodoSeleccionadoEtiqueta : '' }}, primero crea tus grupos o importa la estructura desde un período anterior.
+            </p>
+            <div class="mt-5">
+                <a
+                    href="{{ route('docente.grupos') }}"
+                    class="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 text-xs font-semibold text-white shadow-sm transition hover:bg-blue-700"
+                >
+                    <svg class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 5v14M5 12h14" />
+                    </svg>
+                    Crear mis grupos
+                </a>
+            </div>
+        </div>
+    @else
 
     <!-- BARRA SUPERIOR INTEGRADA (POSICIÓN EXACTA DE NOTAS Y ASISTENCIA) -->
     <div class="grid grid-cols-1 gap-4 rounded-2xl border border-slate-200/80 bg-white px-5 py-3.5 shadow-sm lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] lg:items-center">
@@ -214,12 +262,40 @@
 
                         <!-- FECHAS EN ROTACIÓN VERTICAL (AJUSTADAS AL CONTENIDO) -->
                         @foreach ($fechasOrdenadas as $fecha)
+                            @php
+                                $horaMeta = $horasPorFecha[$fecha] ?? null;
+                                $horaInicioFecha = trim((string) ($horaMeta['hora_inicio'] ?? ''));
+                                $horaFinFecha = trim((string) ($horaMeta['hora_fin'] ?? ''));
+                                $duracionFecha = $horaMeta['duracion_horas'] ?? null;
+
+                                $textoHorario = '';
+                                if ($horaInicioFecha !== '' && $horaFinFecha !== '') {
+                                    $textoHorario = "{$horaInicioFecha}–{$horaFinFecha}";
+                                } elseif ($horaInicioFecha !== '') {
+                                    $textoHorario = $horaInicioFecha;
+                                } elseif ($horaFinFecha !== '') {
+                                    $textoHorario = $horaFinFecha;
+                                }
+
+                                if ($textoHorario !== '' && $duracionFecha !== null) {
+                                    $duracionFormateada = rtrim(rtrim(number_format((float) $duracionFecha, 2, '.', ''), '0'), '.');
+                                    $textoHorario .= " ({$duracionFormateada}h)";
+                                }
+                            @endphp
                             <th class="w-px whitespace-nowrap border-b border-r border-slate-200/80 bg-slate-50/70 px-1.5 py-3 text-center align-bottom">
                                 <div class="mx-auto flex h-[88px] items-end justify-center pb-0.5">
                                     <span class="eval-nombre-vertical whitespace-nowrap text-xs font-semibold leading-none text-slate-600 tabular-nums">
                                         {{ \Carbon\Carbon::parse($fecha)->format('d/m/Y') }}
                                     </span>
                                 </div>
+                                @if ($textoHorario !== '')
+                                    <div
+                                        title="{{ $textoHorario }}"
+                                        class="mt-1.5 rounded bg-slate-100 px-1 py-0.5 text-[10px] font-medium leading-tight text-slate-500 tabular-nums"
+                                    >
+                                        {{ $textoHorario }}
+                                    </div>
+                                @endif
                             </th>
                         @endforeach
 
@@ -234,7 +310,7 @@
                 </thead>
 
                 <tbody class="text-sm">
-                    @forelse ($historial['estudiantes'] as $estudiante)
+                    @forelse ($estudiantesHistorial as $estudiante)
                         @php
                             $nombreEst = (string) $estudiante['nombre'];
                             $palabrasNombre = preg_split('/\s+/u', trim($nombreEst), -1, PREG_SPLIT_NO_EMPTY) ?: [];
@@ -348,5 +424,6 @@
             @endif
         </div>
     </div>
+    @endif
 
 </div>

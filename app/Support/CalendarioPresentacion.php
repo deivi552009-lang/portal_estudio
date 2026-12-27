@@ -7,8 +7,10 @@ use App\Models\PeriodoAcademico;
 use App\Models\User;
 use App\Services\CalendarioNotificacionService;
 use App\Services\CalendarioService;
+use App\Services\PeriodoService;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
 
 final class CalendarioPresentacion
@@ -397,6 +399,34 @@ final class CalendarioPresentacion
 
     public static function subtituloPeriodoActivo(int $anio, int $mes): string
     {
+        if (PeriodoService::tablaDisponible()) {
+            $docente = Auth::user()?->docente;
+
+            if ($docente !== null) {
+                $resolverDocente = static function () use ($docente): ?string {
+                    try {
+                        $periodoConfigurado = app(PeriodoService::class)->obtenerPeriodoVigenteParaDocente($docente);
+
+                        if ($periodoConfigurado !== null && trim((string) $periodoConfigurado->nombre) !== '') {
+                            return (string) $periodoConfigurado->nombre;
+                        }
+                    } catch (\Throwable) {
+                        // Respaldo seguro a PeriodoAcademico o al mes actual.
+                    }
+
+                    return null;
+                };
+
+                $etiquetaDocente = app()->runningUnitTests()
+                    ? $resolverDocente()
+                    : Cache::remember("calendario_periodo_activo_label:docente:{$docente->id}", 300, $resolverDocente);
+
+                if (is_string($etiquetaDocente) && $etiquetaDocente !== '') {
+                    return $etiquetaDocente;
+                }
+            }
+        }
+
         $resolver = static function (): ?string {
             try {
                 $periodo = PeriodoAcademico::query()

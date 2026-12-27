@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Docente;
 
+use App\Livewire\Docente\Concerns\ConFiltroPeriodoDocente;
 use App\Models\Docente;
 use App\Models\Estudiante;
 use App\Models\EvaluacionDigital;
@@ -17,6 +18,8 @@ use Livewire\Component;
 
 class MonitoreoQuizParciales extends Component
 {
+    use ConFiltroPeriodoDocente;
+
     public const LIMITE_ACTIVIDADES_RECIENTES = 5;
 
     public ?int $grupoSeleccionadoId = null;
@@ -54,14 +57,17 @@ class MonitoreoQuizParciales extends Component
     public function mount(): void
     {
         $docente = $this->docente();
-        $grupos = $this->gruposPropios();
 
         $evaluacionQuery = request()->query('evaluacion');
         $grupoQuery = request()->query('grupo');
         $estudianteQuery = request()->query('estudiante');
 
+        $grupoContexto = null;
+        $evaluacionInicial = null;
+
         if (is_numeric($evaluacionQuery)) {
-            $evaluacion = EvaluacionDigital::query()
+            $evaluacionInicial = EvaluacionDigital::query()
+                ->with('grupo')
                 ->whereKey((int) $evaluacionQuery)
                 ->where('estado', EvaluacionDigital::ESTADO_PUBLICADA)
                 ->whereHas('grupo', function ($query) use ($docente): void {
@@ -69,11 +75,25 @@ class MonitoreoQuizParciales extends Component
                 })
                 ->first();
 
-            if ($evaluacion !== null) {
-                $this->grupoSeleccionadoId = (int) $evaluacion->grupo_id;
-                $this->evaluacionSeleccionadaId = (int) $evaluacion->id;
-                session(['docente_monitoreo_ultimo_grupo' => $this->grupoSeleccionadoId]);
+            if ($evaluacionInicial !== null) {
+                $grupoContexto = $evaluacionInicial->grupo;
             }
+        } elseif (is_numeric($grupoQuery)) {
+            $grupoContexto = Grupo::query()
+                ->where('docente_id', $docente->id)
+                ->whereKey((int) $grupoQuery)
+                ->first();
+        }
+
+        $this->inicializarFiltroPeriodo($grupoContexto);
+        $this->gruposPropiosCache = null;
+
+        $grupos = $this->gruposPropios();
+
+        if ($evaluacionInicial !== null) {
+            $this->grupoSeleccionadoId = (int) $evaluacionInicial->grupo_id;
+            $this->evaluacionSeleccionadaId = (int) $evaluacionInicial->id;
+            session(['docente_monitoreo_ultimo_grupo' => $this->grupoSeleccionadoId]);
         }
 
         if ($this->grupoSeleccionadoId === null) {
@@ -104,6 +124,24 @@ class MonitoreoQuizParciales extends Component
                 $this->seleccionarPrimerEstudianteDelGrupo();
             }
         }
+    }
+
+    protected function alCambiarPeriodoFiltro(): void
+    {
+        $this->gruposPropiosCache = null;
+        $this->evaluacionesGrupoCache = [];
+        $this->estudiantesGrupoCache = [];
+        $this->verTodasActividades = false;
+        $this->mostrarModalAnular = false;
+        $this->mensajeAnulacion = '';
+        $this->resetValidation();
+
+        $this->grupoSeleccionadoId = $this->gruposPropios()->first()?->id;
+        $this->evaluacionSeleccionadaId = null;
+        $this->estudianteSeleccionadoId = null;
+
+        $this->seleccionarEvaluacionPorDefecto();
+        $this->seleccionarPrimerEstudianteDelGrupo();
     }
 
     public function updatedGrupoSeleccionadoId(mixed $valor): void
@@ -219,6 +257,10 @@ class MonitoreoQuizParciales extends Component
             return;
         }
 
+        if (! $this->asegurarPeriodoEditable($contexto['evaluacion']->grupo)) {
+            return;
+        }
+
         $yaAnulado = EvaluacionDigitalIntento::query()
             ->where('evaluacion_digital_id', $contexto['evaluacion']->id)
             ->where('estudiante_id', $contexto['estudiante']->id)
@@ -258,6 +300,13 @@ class MonitoreoQuizParciales extends Component
             return;
         }
 
+        if (! $this->asegurarPeriodoEditable($contexto['evaluacion']->grupo)) {
+            $this->mostrarModalAnular = false;
+            $this->mensajeAnulacion = '';
+
+            return;
+        }
+
         try {
             app(MonitoreoDigitalService::class)->anularExamen(
                 $contexto['evaluacion'],
@@ -286,6 +335,10 @@ class MonitoreoQuizParciales extends Component
         $contexto = $this->resolverContextoEstudianteEvaluacion();
 
         if ($contexto === null) {
+            return;
+        }
+
+        if (! $this->asegurarPeriodoEditable($contexto['evaluacion']->grupo)) {
             return;
         }
 
@@ -472,9 +525,13 @@ class MonitoreoQuizParciales extends Component
 
         $docente = $this->docente();
 
-        $grupos = $docente
-            ->grupos()
-            ->with('materia')
+        $query = Grupo::query()
+            ->where('docente_id', $docente->id)
+            ->with('materia');
+
+        $this->aplicarFiltroPeriodoAGruposQuery($query);
+
+        $grupos = $query
             ->get()
             ->sortBy(fn (Grupo $grupo): string => mb_strtolower($grupo->materia?->nombre ?? '')
                 .'|'.$grupo->anio

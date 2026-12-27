@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Docente;
 
+use App\Livewire\Docente\Concerns\ConFiltroPeriodoDocente;
 use App\Models\CalendarioEvento;
 use App\Models\Calificacion;
 use App\Models\Docente;
@@ -26,6 +27,7 @@ use Livewire\WithFileUploads;
 
 class QuizParciales extends Component
 {
+    use ConFiltroPeriodoDocente;
     use WithFileUploads;
 
     public ?int $grupoSeleccionadoId = null;
@@ -165,7 +167,51 @@ class QuizParciales extends Component
     public function mount(): void
     {
         $this->docente();
+        $this->inicializarFiltroPeriodo();
         $this->fecha = today()->toDateString();
+        $this->firmaPreguntas = $this->hashPreguntasAgregadas($this->preguntas);
+        $this->marcarEstadoGuardado();
+    }
+
+    protected function alCambiarPeriodoFiltro(): void
+    {
+        $this->gruposPropiosCache = null;
+
+        if ($this->imagenesEvaluacion !== []) {
+            $this->servicio()->limpiarImagenesTemporalesDocente($this->docente(), $this->imagenesEvaluacion);
+        }
+
+        $this->imagenesEvaluacion = [];
+        $this->formImagenEvaluacionNueva = null;
+        $this->publicacionId = null;
+        $this->estadoFormularioSoloLectura = [];
+        $this->vistaPreviaPublicada = null;
+        $this->borradorEliminarId = null;
+        $this->preguntaEliminarIndice = null;
+        $this->borradorId = null;
+        $this->borradorGeneradaPorIa = false;
+        $this->tipoEventoCalendarioPublicacion = '';
+        $this->configuracionPersistida = null;
+        $this->reiniciarFormularioEvaluacion();
+        $this->archivoExistente = null;
+        $this->ultimoGuardado = null;
+        $this->pasoDos = false;
+        $this->configuracionAnterior = null;
+        $this->mostrarConfirmacionParcialConNotas = false;
+        $this->parcialConNotasConfirmado = false;
+        $this->mostrarConfirmacionCambio = false;
+        $this->mostrarConfirmacionPublicacion = false;
+        $this->resumenPublicacion = null;
+        $this->publicacionConCambios = false;
+        $this->borradorPendienteId = null;
+        $this->accionPendiente = '';
+        $this->limpiarSolicitudPublicacion();
+        $this->borradorPublicado = false;
+        $this->evaluacionPublicadaId = null;
+        $this->publicando = false;
+        $this->huellaBorradorGuardado = '';
+
+        $this->grupoSeleccionadoId = $this->gruposPropios()->first()?->id;
         $this->firmaPreguntas = $this->hashPreguntasAgregadas($this->preguntas);
         $this->marcarEstadoGuardado();
     }
@@ -333,6 +379,13 @@ class QuizParciales extends Component
             return;
         }
 
+        $grupoContexto = $this->grupoSeleccionadoId ? $this->grupoPropio((int) $this->grupoSeleccionadoId) : null;
+        if (! $this->asegurarPeriodoEditable($grupoContexto)) {
+            $this->parcialConNotasConfirmado = false;
+
+            return;
+        }
+
         if (! $this->validarConfiguracion()) {
             $this->parcialConNotasConfirmado = false;
 
@@ -377,6 +430,13 @@ class QuizParciales extends Component
 
     public function confirmarParcialConNotas(): void
     {
+        if (! $this->asegurarPeriodoEditable($this->grupoSeleccionadoId ? $this->grupoPropio((int) $this->grupoSeleccionadoId) : null)) {
+            $this->mostrarConfirmacionParcialConNotas = false;
+            $this->parcialConNotasConfirmado = false;
+
+            return;
+        }
+
         $this->mostrarConfirmacionParcialConNotas = false;
         $this->parcialConNotasConfirmado = true;
         $this->generarConfiguracion();
@@ -536,9 +596,17 @@ class QuizParciales extends Component
             return;
         }
 
+        if (! $this->asegurarPeriodoEditable()) {
+            return;
+        }
+
         $this->resetValidation('borrador');
 
         $borrador = $this->buscarBorradorPropio($borradorId);
+
+        if (! $this->asegurarPeriodoEditable($borrador->grupo)) {
+            return;
+        }
 
         if ($borrador->estado !== EvaluacionDigital::ESTADO_BORRADOR) {
             $this->addError(
@@ -566,6 +634,10 @@ class QuizParciales extends Component
             return;
         }
 
+        if (! $this->asegurarPeriodoEditable()) {
+            return;
+        }
+
         $this->resetValidation('borrador');
 
         try {
@@ -576,6 +648,10 @@ class QuizParciales extends Component
                 'El borrador ya no existe o no pertenece a tu cuenta.'
             );
 
+            return;
+        }
+
+        if (! $this->asegurarPeriodoEditable($borrador->grupo)) {
             return;
         }
 
@@ -619,6 +695,10 @@ class QuizParciales extends Component
             return;
         }
 
+        if (! $this->asegurarPeriodoEditable()) {
+            return;
+        }
+
         $this->resetValidation('borrador');
 
         try {
@@ -629,6 +709,10 @@ class QuizParciales extends Component
                 'El borrador ya no existe o no pertenece a tu cuenta.'
             );
 
+            return;
+        }
+
+        if (! $this->asegurarPeriodoEditable($borrador->grupo)) {
             return;
         }
 
@@ -698,6 +782,10 @@ class QuizParciales extends Component
             return;
         }
 
+        if (! $this->asegurarPeriodoEditable()) {
+            return;
+        }
+
         if ($this->tieneCambiosSinGuardar()) {
             $this->borradorPendienteId = null;
             $this->accionPendiente = 'nuevo';
@@ -745,6 +833,11 @@ class QuizParciales extends Component
     public function solicitarPublicacion(): void
     {
         if ($this->rechazarModificacionEnModoLectura()) {
+            return;
+        }
+
+        $grupoContexto = $this->grupoSeleccionadoId ? $this->grupoPropio((int) $this->grupoSeleccionadoId) : null;
+        if (! $this->asegurarPeriodoEditable($grupoContexto)) {
             return;
         }
 
@@ -845,6 +938,13 @@ class QuizParciales extends Component
     public function confirmarPublicacion(): void
     {
         if ($this->rechazarModificacionEnModoLectura()) {
+            return;
+        }
+
+        $grupoContexto = $this->grupoSeleccionadoId ? $this->grupoPropio((int) $this->grupoSeleccionadoId) : null;
+        if (! $this->asegurarPeriodoEditable($grupoContexto)) {
+            $this->cerrarConfirmacionPublicacion();
+
             return;
         }
 
@@ -982,6 +1082,12 @@ class QuizParciales extends Component
     public function publicarSolicitudPreparada(): void
     {
         if ($this->rechazarModificacionEnModoLectura()) {
+            return;
+        }
+
+        if (! $this->asegurarPeriodoEditable()) {
+            $this->invalidarSolicitudPublicacion();
+
             return;
         }
 
@@ -1531,6 +1637,11 @@ class QuizParciales extends Component
             return false;
         }
 
+        $grupoContexto = $this->grupoSeleccionadoId ? $this->grupoPropio((int) $this->grupoSeleccionadoId) : null;
+        if (! $this->asegurarPeriodoEditable($grupoContexto)) {
+            return false;
+        }
+
         $this->limpiarSolicitudPublicacion();
 
         if ($this->borradorPublicado) {
@@ -1601,6 +1712,10 @@ class QuizParciales extends Component
                 'El grupo seleccionado no pertenece a tu cuenta.'
             );
 
+            return false;
+        }
+
+        if (! $this->asegurarPeriodoEditable($grupo)) {
             return false;
         }
 
@@ -2567,6 +2682,10 @@ class QuizParciales extends Component
             return;
         }
 
+        if (! $this->asegurarPeriodoEditable($this->grupoSeleccionadoId ? $this->grupoPropio((int) $this->grupoSeleccionadoId) : null)) {
+            return;
+        }
+
         $this->resetValidation('preguntaActual');
 
         if (! $this->validarPreguntaActual()) {
@@ -2586,6 +2705,12 @@ class QuizParciales extends Component
     public function confirmarAgregarPregunta(): void
     {
         if ($this->rechazarModificacionEnModoLectura()) {
+            $this->mostrarConfirmacionPregunta = false;
+
+            return;
+        }
+
+        if (! $this->asegurarPeriodoEditable($this->grupoSeleccionadoId ? $this->grupoPropio((int) $this->grupoSeleccionadoId) : null)) {
             $this->mostrarConfirmacionPregunta = false;
 
             return;
@@ -2698,6 +2823,12 @@ class QuizParciales extends Component
             return;
         }
 
+        if (! $this->asegurarPeriodoEditable($this->grupoSeleccionadoId ? $this->grupoPropio((int) $this->grupoSeleccionadoId) : null)) {
+            $this->mostrarConfirmacionCancelarEvaluacion = false;
+
+            return;
+        }
+
         $this->mostrarConfirmacionCancelarEvaluacion = false;
 
         $this->iniciarNuevoBorrador();
@@ -2715,6 +2846,10 @@ class QuizParciales extends Component
     public function editarPregunta(int $indice): void
     {
         if ($this->rechazarModificacionEnModoLectura()) {
+            return;
+        }
+
+        if (! $this->asegurarPeriodoEditable($this->grupoSeleccionadoId ? $this->grupoPropio((int) $this->grupoSeleccionadoId) : null)) {
             return;
         }
 
@@ -2796,6 +2931,12 @@ class QuizParciales extends Component
             return;
         }
 
+        if (! $this->asegurarPeriodoEditable($this->grupoSeleccionadoId ? $this->grupoPropio((int) $this->grupoSeleccionadoId) : null)) {
+            $this->formImagenEvaluacionNueva = null;
+
+            return;
+        }
+
         if (! $this->pasoDos || $this->borradorPublicado) {
             $this->formImagenEvaluacionNueva = null;
 
@@ -2841,6 +2982,10 @@ class QuizParciales extends Component
         $this->resetValidation('formImagenEvaluacionNueva');
 
         if ($this->rechazarModificacionEnModoLectura()) {
+            return;
+        }
+
+        if (! $this->asegurarPeriodoEditable($this->grupoSeleccionadoId ? $this->grupoPropio((int) $this->grupoSeleccionadoId) : null)) {
             return;
         }
 
@@ -2969,6 +3114,10 @@ class QuizParciales extends Component
             return;
         }
 
+        if (! $this->asegurarPeriodoEditable($this->grupoSeleccionadoId ? $this->grupoPropio((int) $this->grupoSeleccionadoId) : null)) {
+            return;
+        }
+
         if (! array_key_exists($indice, $this->preguntas)) {
             return;
         }
@@ -3011,6 +3160,10 @@ class QuizParciales extends Component
     public function eliminarPregunta(int $indice): void
     {
         if ($this->rechazarModificacionEnModoLectura()) {
+            return;
+        }
+
+        if (! $this->asegurarPeriodoEditable($this->grupoSeleccionadoId ? $this->grupoPropio((int) $this->grupoSeleccionadoId) : null)) {
             return;
         }
 
@@ -3569,9 +3722,13 @@ class QuizParciales extends Component
 
         $docente = $this->docente();
 
-        $grupos = $docente
-            ->grupos()
-            ->with('materia')
+        $query = Grupo::query()
+            ->where('docente_id', $docente->id)
+            ->with('materia');
+
+        $this->aplicarFiltroPeriodoAGruposQuery($query);
+
+        $grupos = $query
             ->get()
             ->sortBy(fn (Grupo $grupo) => mb_strtolower($grupo->materia->nombre)
                 .'|'.$grupo->anio

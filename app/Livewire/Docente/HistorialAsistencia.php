@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Docente;
 
+use App\Livewire\Docente\Concerns\ConFiltroPeriodoDocente;
 use App\Models\Grupo;
 use App\Services\AsistenciasService;
 use App\Services\CalificacionesService;
@@ -10,28 +11,54 @@ use Livewire\Component;
 
 class HistorialAsistencia extends Component
 {
-    public Grupo $grupo;
+    use ConFiltroPeriodoDocente;
 
-    public array $historial = [];
+    public ?Grupo $grupo = null;
 
-    public function mount(int $grupoId): void
+    public array $historial = [
+        'fechas' => [],
+        'horas_por_fecha' => [],
+        'estudiantes' => [],
+    ];
+
+    public function mount(?int $grupoId = null): void
     {
-        $this->grupo = $this->cargarGrupo($grupoId);
+        if ($grupoId !== null) {
+            $this->grupo = $this->cargarGrupo($grupoId);
+            $this->inicializarFiltroPeriodo($this->grupo);
 
-        session(['docente_ultimo_grupo' => $this->grupo->id]);
+            session(['docente_ultimo_grupo' => $this->grupo->id]);
 
-        $this->historial = $this->asistenciasService()
-            ->historialSemestral($this->grupo);
+            $this->cargarHistorial();
 
-        $notasFinales = $this->calificacionesService()
-            ->notasFinales($this->grupo);
-
-        foreach ($this->historial['estudiantes'] as &$estudiante) {
-            $estudiante['nota_final'] =
-                $notasFinales[$estudiante['id']] ?? null;
+            return;
         }
 
-        unset($estudiante);
+        $this->inicializarFiltroPeriodo();
+        $this->grupo = $this->obtenerPrimerGrupoDelPeriodo();
+
+        if ($this->grupo !== null) {
+            session(['docente_ultimo_grupo' => $this->grupo->id]);
+
+            $this->cargarHistorial();
+        }
+    }
+
+    protected function alCambiarPeriodoFiltro(): void
+    {
+        $primerGrupo = $this->obtenerPrimerGrupoDelPeriodo();
+
+        if ($primerGrupo !== null) {
+            $this->redirectRoute(
+                'docente.grupo.asistencia.historial',
+                ['grupoId' => $primerGrupo->id],
+                navigate: true
+            );
+
+            return;
+        }
+
+        $this->redirectRoute('docente.asistencia.historial', navigate: true);
     }
 
     public function seleccionarGrupo(int $grupoId): void
@@ -47,22 +74,83 @@ class HistorialAsistencia extends Component
 
     public function render()
     {
-        $grupos = Grupo::query()
-            ->with('materia')
-            ->whereHas('docente', function ($query) {
-                $query->where('user_id', Auth::id());
-            })
-            ->orderBy('anio')
-            ->orderBy('id')
-            ->get()
-            ->sortBy(fn (Grupo $grupo) => mb_strtolower($grupo->materia->nombre)
-                .'|'.$grupo->anio
-                .'|'.$grupo->id)
-            ->values();
+        $docente = Auth::user()?->docente;
+
+        $grupos = $docente
+            ? $this->aplicarFiltroPeriodoAGruposQuery(
+                $docente->grupos()->with('materia')
+            )
+                ->orderBy('anio')
+                ->orderBy('semestre')
+                ->orderBy('id')
+                ->get()
+                ->sortBy(fn (Grupo $grupo) => mb_strtolower($grupo->materia->nombre)
+                    .'|'.$grupo->anio
+                    .'|'.$grupo->semestre
+                    .'|'.$grupo->id)
+                ->values()
+            : collect();
+
+        if ($docente) {
+            $docente->setRelation('grupos', $grupos);
+        }
 
         return view('components.docente.⚡historial-asistencia', [
             'grupos' => $grupos,
         ])->layout('layouts.docente');
+    }
+
+    private function cargarHistorial(): void
+    {
+        if ($this->grupo === null) {
+            $this->historial = [
+                'fechas' => [],
+                'horas_por_fecha' => [],
+                'estudiantes' => [],
+            ];
+
+            return;
+        }
+
+        $this->historial = $this->asistenciasService()
+            ->historialSemestral($this->grupo);
+
+        $notasFinales = $this->calificacionesService()
+            ->notasFinales($this->grupo);
+
+        foreach ($this->historial['estudiantes'] as &$estudiante) {
+            $estudiante['nota_final'] =
+                $notasFinales[$estudiante['id']] ?? null;
+        }
+
+        unset($estudiante);
+    }
+
+    private function obtenerPrimerGrupoDelPeriodo(): ?Grupo
+    {
+        $docente = Auth::user()?->docente;
+
+        if (! $docente) {
+            return null;
+        }
+
+        return $this->aplicarFiltroPeriodoAGruposQuery(
+            $docente->grupos()->with([
+                'materia',
+                'docente.user',
+                'estudiantes.user',
+                'evaluaciones',
+            ])
+        )
+            ->orderBy('anio')
+            ->orderBy('semestre')
+            ->orderBy('id')
+            ->get()
+            ->sortBy(fn (Grupo $grupo) => mb_strtolower($grupo->materia->nombre)
+                .'|'.$grupo->anio
+                .'|'.$grupo->semestre
+                .'|'.$grupo->id)
+            ->first();
     }
 
     private function cargarGrupo(int $grupoId): Grupo

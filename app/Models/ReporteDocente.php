@@ -11,12 +11,15 @@ class ReporteDocente extends Model
 {
     public const DESTINATARIO_GRUPO = 'grupo';
 
+    public const DESTINATARIO_TODOS_GRUPOS = 'todos_grupos';
+
     public const DESTINATARIO_INDIVIDUAL = 'individual';
 
     public const DESTINATARIO_ADMINISTRACION = 'administracion';
 
     public const DESTINATARIOS = [
         self::DESTINATARIO_GRUPO,
+        self::DESTINATARIO_TODOS_GRUPOS,
         self::DESTINATARIO_INDIVIDUAL,
         self::DESTINATARIO_ADMINISTRACION,
     ];

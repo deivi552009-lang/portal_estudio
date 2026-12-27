@@ -82,6 +82,17 @@
             </p>
         </div>
 
+        <div class="space-y-3">
+            @include('components.docente.partials.filtro-periodo')
+            @include('components.docente.partials.banner-solo-lectura', ['detalle' => 'Este ciclo está cerrado. Puedes consultar el historial de reportes y soportes, pero no crear, responder, aprobar ni rechazar reportes.'])
+        </div>
+
+        @error('periodo')
+            <div class="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-800">
+                {{ $message }}
+            </div>
+        @enderror
+
         {{-- BARRA SEGMENTADA SUPERIOR --}}
         <div class="inline-flex max-w-full flex-wrap items-center gap-1 rounded-xl border border-slate-200/80 bg-slate-100 p-1">
             <button
@@ -328,7 +339,7 @@
                                     @endif
 
                                     {{-- Botones de acción inline cuando está en revisión --}}
-                                    @if ($esPendiente)
+                                    @if ($esPendiente && ! $periodoSoloLectura)
                                         <div @click.stop class="flex flex-wrap items-center justify-end gap-2 pt-1">
                                             @if ($esInasistencia)
                                                 <button
@@ -367,7 +378,7 @@
                                     @endif
 
                                     {{-- Formulario inline al pulsar Responder o Rechazar --}}
-                                    @if ($mostrarInline)
+                                    @if ($mostrarInline && ! $periodoSoloLectura)
                                         <div
                                             @click.stop
                                             class="mt-2 space-y-2.5 rounded-xl border border-slate-200 bg-white p-3.5 shadow-sm"
@@ -686,6 +697,8 @@
                     </h2>
                 </div>
 
+                <fieldset @disabled($periodoSoloLectura) class="space-y-4 disabled:opacity-60">
+
                 {{-- Dirigido a --}}
                 <div class="space-y-2">
                     <p class="text-xs font-semibold text-slate-700">
@@ -715,32 +728,124 @@
 
                 {{-- Destinatario dinámico --}}
                 <div class="space-y-1.5">
-                    @if ($destinatarioTipo === ReporteDocente::DESTINATARIO_GRUPO)
-                        <label
-                            for="docente-nuevo-grupo"
-                            class="block text-xs font-semibold text-slate-700"
-                        >
-                            Destinatario
-                        </label>
-                    @else
-                        <p class="block text-xs font-semibold text-slate-700">
-                            {{ $destinatarioTipo === ReporteDocente::DESTINATARIO_INDIVIDUAL ? 'Seleccionar estudiantes' : 'Destinatario' }}
-                        </p>
-                    @endif
+                    <p class="block text-xs font-semibold text-slate-700">
+                        {{ $destinatarioTipo === ReporteDocente::DESTINATARIO_INDIVIDUAL ? 'Seleccionar estudiantes' : 'Destinatario' }}
+                    </p>
 
                     @if ($destinatarioTipo === ReporteDocente::DESTINATARIO_GRUPO)
-                        <select
-                            id="docente-nuevo-grupo"
-                            wire:model="nuevoGrupoId"
-                            @disabled(count($gruposOpciones) === 0)
-                            class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-700 transition focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400"
+                        <div
+                            wire:key="doc-dest-grupo-box"
+                            x-data="{
+                                esGrupoSeleccionado(valor) {
+                                    return String(this.$wire.nuevoGrupoId ?? '') === String(valor);
+                                },
+                            }"
+                            class="space-y-2 rounded-2xl border border-slate-200 bg-slate-50/60 p-3"
                         >
-                            @forelse ($gruposOpciones as $grupoOpc)
-                                <option value="{{ $grupoOpc['id'] }}">{{ $grupoOpc['nombre_corto'] }}</option>
-                            @empty
-                                <option value="">No tienes grupos creados</option>
-                            @endforelse
-                        </select>
+                            @if (count($gruposOpciones) === 0)
+                                <div class="rounded-xl border border-dashed border-slate-200 bg-white px-3 py-5 text-center text-xs text-slate-500">
+                                    No tienes grupos creados
+                                </div>
+                            @else
+                                @php
+                                    $totalGruposOpc = count($gruposOpciones);
+                                    $totalEstudiantesOpc = count($estudiantesOpciones);
+                                @endphp
+
+                                {{-- Opción destacada: Todos --}}
+                                <label
+                                    wire:key="doc-rep-grupo-todos"
+                                    :class="esGrupoSeleccionado('todos')
+                                        ? 'border-blue-300 bg-blue-50/80 ring-1 ring-blue-100'
+                                        : 'border-slate-200/80 bg-white hover:border-slate-300 hover:bg-slate-50/70'"
+                                    class="flex cursor-pointer items-center justify-between gap-3 rounded-xl border px-3 py-2.5 transition"
+                                >
+                                    <input
+                                        type="radio"
+                                        name="nuevoGrupoId"
+                                        wire:model="nuevoGrupoId"
+                                        value="todos"
+                                        class="sr-only"
+                                    >
+
+                                    <div class="flex min-w-0 items-center gap-2.5">
+                                        <div
+                                            :class="esGrupoSeleccionado('todos')
+                                                ? 'bg-blue-600 text-white'
+                                                : 'bg-blue-50 text-blue-600'"
+                                            class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition"
+                                        >
+                                            <svg class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24" aria-hidden="true">
+                                                <path stroke-linecap="round" stroke-linejoin="round" d="M17 20h5v-1a4 4 0 00-5-3.87M9 20H4v-1a4 4 0 015-3.87m6-4a4 4 0 11-8 0 4 4 0 018 0zm6 3a3 3 0 11-6 0 3 3 0 016 0z" />
+                                            </svg>
+                                        </div>
+
+                                        <div class="min-w-0">
+                                            <p class="text-xs font-bold text-slate-900 sm:text-sm">Todos</p>
+                                            <p class="truncate text-[11px] text-slate-500">
+                                                Enviar a todos tus grupos ({{ $totalGruposOpc }} {{ $totalGruposOpc === 1 ? 'grupo' : 'grupos' }} · {{ $totalEstudiantesOpc }} {{ $totalEstudiantesOpc === 1 ? 'estudiante' : 'estudiantes' }})
+                                            </p>
+                                        </div>
+                                    </div>
+
+                                    <span
+                                        :class="esGrupoSeleccionado('todos') ? 'border-blue-600 bg-blue-600' : 'border-slate-300 bg-white'"
+                                        class="flex h-4 w-4 shrink-0 items-center justify-center rounded-full border transition"
+                                    >
+                                        <span
+                                            x-show="esGrupoSeleccionado('todos')"
+                                            x-cloak
+                                            class="h-1.5 w-1.5 rounded-full bg-white"
+                                        ></span>
+                                    </span>
+                                </label>
+
+                                {{-- Lista desplazable de grupos del docente --}}
+                                <div class="max-h-56 space-y-1.5 overflow-y-auto pr-1">
+                                    @foreach ($gruposOpciones as $grupoOpc)
+                                        @php
+                                            $valorGrupo = (string) $grupoOpc['id'];
+                                        @endphp
+                                        <label
+                                            wire:key="doc-rep-grupo-{{ $valorGrupo }}"
+                                            :class="esGrupoSeleccionado('{{ $valorGrupo }}')
+                                                ? 'border-blue-300 bg-blue-50/80 ring-1 ring-blue-100'
+                                                : 'border-slate-200/80 bg-white hover:border-slate-300 hover:bg-slate-50/70'"
+                                            class="flex cursor-pointer items-center justify-between gap-2.5 rounded-xl border px-3 py-2 transition"
+                                        >
+                                            <input
+                                                type="radio"
+                                                name="nuevoGrupoId"
+                                                wire:model="nuevoGrupoId"
+                                                value="{{ $valorGrupo }}"
+                                                class="sr-only"
+                                            >
+
+                                            <div class="flex min-w-0 items-center gap-2.5">
+                                                <span
+                                                    :class="esGrupoSeleccionado('{{ $valorGrupo }}') ? 'border-blue-600 bg-blue-600' : 'border-slate-300 bg-white'"
+                                                    class="flex h-4 w-4 shrink-0 items-center justify-center rounded-full border transition"
+                                                >
+                                                    <span
+                                                        x-show="esGrupoSeleccionado('{{ $valorGrupo }}')"
+                                                        x-cloak
+                                                        class="h-1.5 w-1.5 rounded-full bg-white"
+                                                    ></span>
+                                                </span>
+
+                                                <span class="truncate text-xs font-semibold text-slate-800 sm:text-sm">
+                                                    {{ $grupoOpc['nombre_corto'] }}
+                                                </span>
+                                            </div>
+
+                                            <span class="shrink-0 rounded-full border border-slate-200 bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600">
+                                                {{ $grupoOpc['total_estudiantes'] }} est.
+                                            </span>
+                                        </label>
+                                    @endforeach
+                                </div>
+                            @endif
+                        </div>
 
                         @error('nuevoGrupoId')
                             <p class="text-xs font-medium text-red-600">{{ $message }}</p>
@@ -748,55 +853,106 @@
 
                     @elseif ($destinatarioTipo === ReporteDocente::DESTINATARIO_INDIVIDUAL)
                         <div
-                            x-data="{ busqueda: '' }"
-                            class="space-y-2 rounded-xl border border-slate-200 bg-slate-50/50 p-3"
+                            wire:key="doc-dest-individual-box"
+                            x-data="{
+                                limite: 5,
+                                busqueda: '',
+                                items: @js(array_values(array_column($estudiantesOpciones, 'busqueda'))),
+                                indicesVisibles() {
+                                    const termino = this.busqueda.trim().toLowerCase();
+                                    const indices = [];
+                                    for (let i = 0; i < this.items.length; i++) {
+                                        if (termino === '' || String(this.items[i] ?? '').includes(termino)) {
+                                            indices.push(i);
+                                        }
+                                    }
+                                    return indices;
+                                },
+                                esVisible(idx) {
+                                    const pos = this.indicesVisibles().indexOf(idx);
+                                    return pos >= 0 && pos < this.limite;
+                                },
+                                totalCoincidencias() {
+                                    return this.indicesVisibles().length;
+                                },
+                                restantes() {
+                                    return Math.max(0, this.totalCoincidencias() - this.limite);
+                                },
+                                estaSeleccionado(id) {
+                                    const lista = this.$wire.nuevoEstudianteIds || [];
+                                    const objetivo = String(id);
+                                    return lista.some((item) => String(item) === objetivo);
+                                },
+                            }"
+                            class="space-y-2.5 rounded-2xl border border-slate-200 bg-slate-50/60 p-3.5"
                         >
                             @if (count($estudiantesOpciones) === 0)
-                                <div class="rounded-lg border border-dashed border-slate-200 bg-white px-3 py-5 text-center text-xs text-slate-500">
+                                <div class="rounded-xl border border-dashed border-slate-200 bg-white px-3 py-5 text-center text-xs text-slate-500">
                                     No tienes estudiantes inscritos en tus grupos.
                                 </div>
                             @else
+                                {{-- Buscador integrado con lupa a la izquierda y botón × para limpiar --}}
                                 <div class="relative">
-                                    <input
-                                        type="text"
-                                        x-model="busqueda"
-                                        placeholder="Buscar estudiante..."
-                                        aria-label="Buscar estudiante"
-                                        class="w-full rounded-xl border border-slate-200 bg-white py-2 pl-3 pr-9 text-xs text-slate-700 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100 sm:text-sm"
-                                    >
-                                    <span class="pointer-events-none absolute inset-y-0 right-3 flex items-center text-slate-400">
+                                    <span class="pointer-events-none absolute inset-y-0 left-3 flex items-center text-slate-400">
                                         <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
                                         </svg>
                                     </span>
+
+                                    <input
+                                        type="text"
+                                        x-model="busqueda"
+                                        @input="limite = 5"
+                                        placeholder="Buscar estudiante..."
+                                        aria-label="Buscar estudiante"
+                                        class="w-full rounded-xl border border-slate-200 bg-white py-2 pl-9 pr-8 text-xs text-slate-700 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100 sm:text-sm"
+                                    >
+
+                                    <button
+                                        type="button"
+                                        x-show="busqueda !== ''"
+                                        x-cloak
+                                        @click="busqueda = ''; limite = 5"
+                                        aria-label="Limpiar búsqueda"
+                                        title="Limpiar búsqueda"
+                                        class="absolute inset-y-0 right-2 my-auto inline-flex h-6 w-6 items-center justify-center rounded-lg text-sm font-bold text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
+                                    >
+                                        ×
+                                    </button>
                                 </div>
 
-                                <div class="flex items-center justify-between gap-2 text-xs font-semibold">
-                                    <p class="text-blue-600">
-                                        <span x-text="($wire.nuevoEstudianteIds || []).length">{{ count($nuevoEstudianteIds) }}</span>
-                                        de {{ count($estudiantesOpciones) }} seleccionados
-                                    </p>
+                                {{-- Cabecera informativa con pill de seleccionados --}}
+                                <div class="flex flex-wrap items-center justify-between gap-2">
+                                    <span class="inline-flex items-center gap-1 rounded-full border border-blue-200 bg-blue-50 px-2.5 py-0.5 text-[11px] font-semibold text-blue-700">
+                                        <span x-text="($wire.nuevoEstudianteIds || []).length">0</span>
+                                        <span>de {{ count($estudiantesOpciones) }} seleccionados</span>
+                                    </span>
 
                                     <button
                                         type="button"
                                         x-show="($wire.nuevoEstudianteIds || []).length > 0"
                                         x-cloak
                                         @click="$wire.set('nuevoEstudianteIds', [], false)"
-                                        class="text-[11px] font-medium text-slate-500 transition hover:text-slate-800"
+                                        class="text-[11px] font-semibold text-slate-500 transition hover:text-blue-600"
                                     >
                                         Limpiar selección
                                     </button>
                                 </div>
 
-                                <div class="max-h-52 space-y-1.5 overflow-y-auto pr-1">
-                                    @foreach ($estudiantesOpciones as $estOpc)
+                                {{-- Listado paginado de 5 en 5 --}}
+                                <div class="max-h-[420px] space-y-1.5 overflow-y-auto pr-1">
+                                    @foreach ($estudiantesOpciones as $idx => $estOpc)
                                         <label
                                             wire:key="doc-rep-est-{{ $estOpc['id'] }}"
-                                            x-show="busqueda.trim() === '' || {{ \Illuminate\Support\Js::from($estOpc['busqueda']) }}.includes(busqueda.trim().toLowerCase())"
-                                            class="flex cursor-pointer items-center justify-between gap-2.5 rounded-xl border border-slate-200/80 bg-white px-3 py-2 transition hover:border-blue-300 hover:bg-blue-50/30"
+                                            x-show="esVisible({{ $idx }})"
+                                            @if ($idx >= 5) x-cloak @endif
+                                            :class="estaSeleccionado('{{ $estOpc['id'] }}')
+                                                ? 'border-blue-300 bg-blue-50/70 ring-1 ring-blue-100'
+                                                : 'border-slate-200/80 bg-white hover:border-slate-300 hover:bg-slate-50/70'"
+                                            class="flex cursor-pointer items-center justify-between gap-2.5 rounded-xl border px-3 py-2 transition"
                                         >
                                             <div class="flex min-w-0 items-center gap-2.5">
-                                                <div class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[11px] font-bold text-white {{ $estOpc['color_avatar'] }}">
+                                                <div class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[11px] font-bold text-white shadow-sm ring-2 ring-white {{ $estOpc['color_avatar'] }}">
                                                     {{ $estOpc['iniciales'] }}
                                                 </div>
                                                 <div class="min-w-0">
@@ -815,6 +971,39 @@
                                             >
                                         </label>
                                     @endforeach
+                                </div>
+
+                                {{-- Estado vacío de búsqueda --}}
+                                <div
+                                    x-show="totalCoincidencias() === 0"
+                                    x-cloak
+                                    class="rounded-xl border border-dashed border-slate-200 bg-white px-3 py-4 text-center text-xs text-slate-500"
+                                >
+                                    No se encontraron estudiantes con ese criterio.
+                                </div>
+
+                                {{-- Paginación progresiva Ver más / Ver menos --}}
+                                <div x-show="restantes() > 0" x-cloak class="flex justify-center pt-1">
+                                    <button
+                                        type="button"
+                                        @click="limite += 5"
+                                        class="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-semibold text-blue-600 shadow-sm transition hover:border-blue-300 hover:bg-blue-50/70"
+                                    >
+                                        <span>Ver más (<span x-text="restantes() === 1 ? '1 restante' : restantes() + ' restantes'"></span>)</span>
+                                        <svg class="h-3.5 w-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+                                            <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" />
+                                        </svg>
+                                    </button>
+                                </div>
+
+                                <div x-show="limite > 5 && restantes() === 0" x-cloak class="flex justify-center pt-0.5">
+                                    <button
+                                        type="button"
+                                        @click="limite = 5"
+                                        class="text-[11px] font-semibold text-slate-500 transition hover:text-slate-800"
+                                    >
+                                        Ver menos
+                                    </button>
                                 </div>
                             @endif
                         </div>
@@ -971,13 +1160,14 @@
                         type="submit"
                         wire:loading.attr="disabled"
                         wire:target="enviarReporteDocente,nuevoSoporte"
-                        @disabled(! $tablaDocentesDisponible)
+                        @disabled(! $tablaDocentesDisponible || $periodoSoloLectura)
                         class="inline-flex items-center justify-center rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
                     >
                         <span wire:loading.remove wire:target="enviarReporteDocente">Enviar reporte</span>
                         <span wire:loading wire:target="enviarReporteDocente">Enviando...</span>
                     </button>
                 </div>
+                </fieldset>
             </form>
         </section>
 

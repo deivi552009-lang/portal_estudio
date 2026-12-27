@@ -606,6 +606,12 @@ class GuiaEstudioService
             ]);
         }
 
+        if (! $grupo->esEditable() || ($guia?->grupo !== null && ! $guia->grupo->esEditable())) {
+            throw ValidationException::withMessages([
+                'periodo' => 'El período está cerrado en modo solo lectura. No se pueden crear ni editar guías de estudio.',
+            ]);
+        }
+
         $titulo = trim((string) ($datos['titulo'] ?? ''));
         $descripcion = trim((string) ($datos['descripcion'] ?? ''));
         $tema = trim((string) ($datos['tema'] ?? ''));
@@ -1482,6 +1488,12 @@ class GuiaEstudioService
         $guia->loadMissing('grupo');
         $this->autorizarPropiedad($guia, $docente);
 
+        if ($guia->grupo !== null && ! $guia->grupo->esEditable()) {
+            throw ValidationException::withMessages([
+                'periodo' => 'El período está cerrado en modo solo lectura. No se pueden archivar guías de estudio.',
+            ]);
+        }
+
         return DB::transaction(function () use ($guia, $docente): GuiaEstudio {
             $registro = GuiaEstudio::query()
                 ->with('grupo')
@@ -1520,6 +1532,12 @@ class GuiaEstudioService
     {
         $guia->loadMissing('grupo');
         $this->autorizarPropiedad($guia, $docente);
+
+        if ($guia->grupo !== null && ! $guia->grupo->esEditable()) {
+            throw ValidationException::withMessages([
+                'periodo' => 'El período está cerrado en modo solo lectura. No se pueden restaurar guías de estudio.',
+            ]);
+        }
 
         return DB::transaction(function () use ($guia, $docente): GuiaEstudio {
             $registro = GuiaEstudio::query()
@@ -1561,6 +1579,12 @@ class GuiaEstudioService
     {
         $guia->loadMissing('grupo');
         $this->autorizarPropiedad($guia, $docente);
+
+        if ($guia->grupo !== null && ! $guia->grupo->esEditable()) {
+            throw ValidationException::withMessages([
+                'periodo' => 'El período está cerrado en modo solo lectura. No se pueden publicar guías de estudio.',
+            ]);
+        }
 
         return DB::transaction(function () use ($guia, $docente): GuiaEstudio {
             $registro = GuiaEstudio::query()
@@ -1638,6 +1662,12 @@ class GuiaEstudioService
     {
         $guia->loadMissing('grupo');
         $this->autorizarPropiedad($guia, $docente);
+
+        if ($guia->grupo !== null && ! $guia->grupo->esEditable()) {
+            throw ValidationException::withMessages([
+                'periodo' => 'El período está cerrado en modo solo lectura. No se pueden eliminar guías de estudio.',
+            ]);
+        }
 
         $rutaArchivo = null;
         $rutasImagenes = [];

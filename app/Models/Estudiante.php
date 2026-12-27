@@ -76,21 +76,51 @@ class Estudiante extends Model
         return $this->hasMany(ReporteDocenteLectura::class, 'estudiante_id');
     }
 
-    /**
-     * Calcula la nota final del estudiante.
-     */
-    public function notaFinal(): float
+    public function cobrosEstudiantes(): HasMany
     {
-        return (float) $this->calificaciones()
-            ->with('evaluacion')
+        return $this->hasMany(CobroEstudiante::class);
+    }
+
+    public function pagosCobro(): HasMany
+    {
+        return $this->hasMany(PagoCobro::class);
+    }
+
+    public function notificacionesCobro(): HasMany
+    {
+        return $this->hasMany(CobroNotificacion::class);
+    }
+
+    /**
+     * Calcula la nota final del estudiante acotada estrictamente al grupo indicado.
+     */
+    public function notaFinal(?int $grupoId = null): float
+    {
+        $query = $this->calificaciones()->with('evaluacion');
+
+        if ($grupoId !== null) {
+            $query->whereHas('evaluacion', function ($evaluacionQuery) use ($grupoId): void {
+                $evaluacionQuery
+                    ->where('grupo_id', $grupoId)
+                    ->whereNotNull('porcentaje');
+            });
+        }
+
+        $total = $query
             ->get()
-            ->sum(function ($calificacion) {
-                if (! $calificacion->evaluacion || $calificacion->nota === null) {
-                    return 0;
+            ->sum(function ($calificacion): float {
+                if (
+                    ! $calificacion->evaluacion
+                    || $calificacion->nota === null
+                    || $calificacion->evaluacion->porcentaje === null
+                ) {
+                    return 0.0;
                 }
 
                 return (float) $calificacion->nota
                     * ((float) $calificacion->evaluacion->porcentaje / 100);
             });
+
+        return round((float) $total, 2);
     }
 }

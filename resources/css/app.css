@@ -44,6 +44,10 @@
     display: none;
 }
 
+.sidebar-shell[data-minimizado="true"] .sidebar-section-items {
+    display: block !important;
+}
+
 .sidebar-shell[data-minimizado="true"] .sidebar-header {
     height: auto;
     flex-direction: column;

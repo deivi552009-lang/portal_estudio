@@ -21,6 +21,17 @@
 
         </div>
 
+        <div class="mb-5 space-y-3">
+            @include('components.docente.partials.filtro-periodo')
+            @include('components.docente.partials.banner-solo-lectura')
+        </div>
+
+        @error('periodo')
+            <div class="mb-5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-800">
+                {{ $message }}
+            </div>
+        @enderror
+
 
         {{-- MENSAJE --}}
         @if (session('mensaje'))
@@ -59,8 +70,9 @@
 
                     <form
                         wire:submit="crearActividad"
-                        class="mt-6 space-y-5"
+                        class="mt-6"
                     >
+                        <fieldset @disabled($periodoSoloLectura) class="space-y-5 {{ $periodoSoloLectura ? 'opacity-60' : '' }}">
 
                         {{-- GRUPO / MATERIA --}}
                         <div>
@@ -371,9 +383,10 @@
 
                             <button
                                 type="submit"
+                                @disabled($periodoSoloLectura)
                                 wire:loading.attr="disabled"
                                 wire:target="crearActividad,archivo"
-                                class="flex-1 rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-emerald-700 disabled:opacity-50"
+                                class="flex-1 rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
                             >
                                 <span wire:loading.remove wire:target="crearActividad">
                                     Publicar actividad
@@ -386,6 +399,7 @@
 
                         </div>
 
+                        </fieldset>
                     </form>
 
                 </div>
@@ -494,23 +508,25 @@
                                                 </a>
                                             @endif
 
-                                            <button
-                                                type="button"
-                                                wire:click="prepararPublicacionBorradorIa({{ $borrador->id }})"
-                                                wire:loading.attr="disabled"
-                                                class="rounded-lg bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-emerald-700 disabled:opacity-50"
-                                            >
-                                                Editar / Publicar
-                                            </button>
+                                            @if (! $periodoSoloLectura)
+                                                <button
+                                                    type="button"
+                                                    wire:click="prepararPublicacionBorradorIa({{ $borrador->id }})"
+                                                    wire:loading.attr="disabled"
+                                                    class="rounded-lg bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-emerald-700 disabled:opacity-50"
+                                                >
+                                                    Editar / Publicar
+                                                </button>
 
-                                            <button
-                                                type="button"
-                                                wire:click="descartarBorradorIa({{ $borrador->id }})"
-                                                wire:loading.attr="disabled"
-                                                class="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-600 transition hover:bg-slate-50 disabled:opacity-50"
-                                            >
-                                                Descartar
-                                            </button>
+                                                <button
+                                                    type="button"
+                                                    wire:click="descartarBorradorIa({{ $borrador->id }})"
+                                                    wire:loading.attr="disabled"
+                                                    class="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-600 transition hover:bg-slate-50 disabled:opacity-50"
+                                                >
+                                                    Descartar
+                                                </button>
+                                            @endif
                                         </div>
                                     </div>
                                 </div>
@@ -722,27 +738,29 @@
                                 Ver entrega completa
                             </button>
 
-    <button
-    type="button"
-    wire:click="abrirMensajeIndividual({{ $respuesta->id }})"
-    title="{{ $respuesta->mensaje_docente ? 'Editar mensaje para este estudiante' : 'Escribir mensaje para este estudiante' }}"
-    aria-label="Escribir o editar mensaje individual"
-    class="inline-flex items-center justify-center rounded-lg border border-amber-200 bg-amber-50 p-2 text-amber-700 transition hover:bg-amber-100"
-    >
-    <svg
-        class="h-5 w-5"
-        fill="none"
-        stroke="currentColor"
-        viewBox="0 0 24 24"
-    >
-        <path
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            stroke-width="1.8"
-            d="M21 11.5a8.4 8.4 0 01-.9 3.8 8.5 8.5 0 01-7.6 4.7 8.4 8.4 0 01-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 01-.9-3.8 8.5 8.5 0 014.7-7.6 8.4 8.4 0 013.8-.9h.5a8.5 8.5 0 018 8v.5z"
-        />
-    </svg>
-    </button>
+                            @if (! $periodoSoloLectura)
+                                <button
+                                    type="button"
+                                    wire:click="abrirMensajeIndividual({{ $respuesta->id }})"
+                                    title="{{ $respuesta->mensaje_docente ? 'Editar mensaje para este estudiante' : 'Escribir mensaje para este estudiante' }}"
+                                    aria-label="Escribir o editar mensaje individual"
+                                    class="inline-flex items-center justify-center rounded-lg border border-amber-200 bg-amber-50 p-2 text-amber-700 transition hover:bg-amber-100"
+                                >
+                                    <svg
+                                        class="h-5 w-5"
+                                        fill="none"
+                                        stroke="currentColor"
+                                        viewBox="0 0 24 24"
+                                    >
+                                        <path
+                                            stroke-linecap="round"
+                                            stroke-linejoin="round"
+                                            stroke-width="1.8"
+                                            d="M21 11.5a8.4 8.4 0 01-.9 3.8 8.5 8.5 0 01-7.6 4.7 8.4 8.4 0 01-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 01-.9-3.8 8.5 8.5 0 014.7-7.6 8.4 8.4 0 013.8-.9h.5a8.5 8.5 0 018 8v.5z"
+                                        />
+                                    </svg>
+                                </button>
+                            @endif
 
 
                         </div>
@@ -768,8 +786,9 @@
                                             max="5"
                                             step="0.1"
                                             wire:model="notas.{{ $respuesta->id }}"
+                                            @disabled($periodoSoloLectura)
                                             placeholder="Ej. 4.5"
-                                            class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-100"
+                                            class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-100 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-500"
                                         >
 
                                         @error('nota')
@@ -779,15 +798,17 @@
                                         @enderror
                                     </div>
 
-                                    <button
-                                        type="button"
-                                        wire:click="guardarNota({{ $respuesta->id }})"
-                                        wire:loading.attr="disabled"
-                                        wire:target="guardarNota({{ $respuesta->id }})"
-                                        class="rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
-                                    >
-                                        Guardar calificación
-                                    </button>
+                                    @if (! $periodoSoloLectura)
+                                        <button
+                                            type="button"
+                                            wire:click="guardarNota({{ $respuesta->id }})"
+                                            wire:loading.attr="disabled"
+                                            wire:target="guardarNota({{ $respuesta->id }})"
+                                            class="rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+                                        >
+                                            Guardar calificación
+                                        </button>
+                                    @endif
 
                                 </div>
 
@@ -804,8 +825,9 @@
                                         rows="2"
                                         maxlength="2000"
                                         wire:model="comentarios.{{ $respuesta->id }}"
+                                        @disabled($periodoSoloLectura)
                                         placeholder="Observación visible para el estudiante junto a su nota."
-                                        class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-100"
+                                        class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-100 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-500"
                                     ></textarea>
 
                                     @error('comentario')
@@ -1062,51 +1084,52 @@
                     {{-- ACCIONES --}}
                     <div class="flex shrink-0 items-center gap-1.5">
 
-                        <button
-                            type="button"
-                            wire:click="editar({{ $actividad->id }})"
-                            title="Editar actividad"
-                            class="flex h-9 w-9 items-center justify-center rounded-lg border border-indigo-200 bg-indigo-50 text-indigo-600 transition hover:bg-indigo-100"
-                        >
-                            <svg
-                                class="h-4 w-4"
-                                fill="none"
-                                stroke="currentColor"
-                                viewBox="0 0 24 24"
+                        @if (! $periodoSoloLectura)
+                            <button
+                                type="button"
+                                wire:click="editar({{ $actividad->id }})"
+                                title="Editar actividad"
+                                class="flex h-9 w-9 items-center justify-center rounded-lg border border-indigo-200 bg-indigo-50 text-indigo-600 transition hover:bg-indigo-100"
                             >
-                                <path
-                                    stroke-linecap="round"
-                                    stroke-linejoin="round"
-                                    stroke-width="1.8"
-                                    d="M16.862 3.487a2.1 2.1 0 013 2.975L8.5 17.824 4 19l1.176-4.5L16.862 3.487z"
-                                />
-                            </svg>
-                        </button>
+                                <svg
+                                    class="h-4 w-4"
+                                    fill="none"
+                                    stroke="currentColor"
+                                    viewBox="0 0 24 24"
+                                >
+                                    <path
+                                        stroke-linecap="round"
+                                        stroke-linejoin="round"
+                                        stroke-width="1.8"
+                                        d="M16.862 3.487a2.1 2.1 0 013 2.975L8.5 17.824 4 19l1.176-4.5L16.862 3.487z"
+                                    />
+                                </svg>
+                            </button>
 
-
-@if (mb_strtolower($actividad->tipo, 'UTF-8') === 'taller')
-    <button
-        type="button"
-        wire:click="abrirModalMensaje({{ $actividad->id }})"
-        title="{{ $actividad->mensaje_docente ? 'Editar mensaje del taller' : 'Añadir mensaje al taller' }}"
-        aria-label="Añadir o editar mensaje del taller"
-        class="flex h-9 w-9 items-center justify-center rounded-lg border border-amber-200 bg-amber-50 text-amber-700 transition hover:bg-amber-100"
-    >
-        <svg
-            class="h-4 w-4"
-            fill="none"
-            stroke="currentColor"
-            viewBox="0 0 24 24"
-        >
-            <path
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                stroke-width="1.8"
-                d="M21 11.5a8.4 8.4 0 01-.9 3.8 8.5 8.5 0 01-7.6 4.7 8.4 8.4 0 01-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 01-.9-3.8 8.5 8.5 0 014.7-7.6 8.4 8.4 0 013.8-.9h.5a8.5 8.5 0 018 8v.5z"
-            />
-        </svg>
-    </button>
-@endif
+                            @if (mb_strtolower($actividad->tipo, 'UTF-8') === 'taller')
+                                <button
+                                    type="button"
+                                    wire:click="abrirModalMensaje({{ $actividad->id }})"
+                                    title="{{ $actividad->mensaje_docente ? 'Editar mensaje del taller' : 'Añadir mensaje al taller' }}"
+                                    aria-label="Añadir o editar mensaje del taller"
+                                    class="flex h-9 w-9 items-center justify-center rounded-lg border border-amber-200 bg-amber-50 text-amber-700 transition hover:bg-amber-100"
+                                >
+                                    <svg
+                                        class="h-4 w-4"
+                                        fill="none"
+                                        stroke="currentColor"
+                                        viewBox="0 0 24 24"
+                                    >
+                                        <path
+                                            stroke-linecap="round"
+                                            stroke-linejoin="round"
+                                            stroke-width="1.8"
+                                            d="M21 11.5a8.4 8.4 0 01-.9 3.8 8.5 8.5 0 01-7.6 4.7 8.4 8.4 0 01-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 01-.9-3.8 8.5 8.5 0 014.7-7.6 8.4 8.4 0 013.8-.9h.5a8.5 8.5 0 018 8v.5z"
+                                        />
+                                    </svg>
+                                </button>
+                            @endif
+                        @endif
 
 
 <button
@@ -1132,26 +1155,28 @@
     Respuestas
 </button>
 
-                        <button
-                            type="button"
-                            wire:click="solicitarEliminacion({{ $actividad->id }})"
-                            title="Eliminar actividad"
-                            class="flex h-9 w-9 items-center justify-center rounded-lg border border-red-200 bg-red-50 text-red-500 transition hover:bg-red-100"
-                        >
-                            <svg
-                                class="h-4 w-4"
-                                fill="none"
-                                stroke="currentColor"
-                                viewBox="0 0 24 24"
+                        @if (! $periodoSoloLectura)
+                            <button
+                                type="button"
+                                wire:click="solicitarEliminacion({{ $actividad->id }})"
+                                title="Eliminar actividad"
+                                class="flex h-9 w-9 items-center justify-center rounded-lg border border-red-200 bg-red-50 text-red-500 transition hover:bg-red-100"
                             >
-                                <path
-                                    stroke-linecap="round"
-                                    stroke-linejoin="round"
-                                    stroke-width="1.8"
-                                    d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"
-                                />
-                            </svg>
-                        </button>
+                                <svg
+                                    class="h-4 w-4"
+                                    fill="none"
+                                    stroke="currentColor"
+                                    viewBox="0 0 24 24"
+                                >
+                                    <path
+                                        stroke-linecap="round"
+                                        stroke-linejoin="round"
+                                        stroke-width="1.8"
+                                        d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"
+                                    />
+                                </svg>
+                            </button>
+                        @endif
 
                     </div>
 
@@ -1226,7 +1251,8 @@
                     <button
                         type="button"
                         wire:click="eliminarActividad"
-                        class="rounded-lg bg-red-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-red-700"
+                        @disabled($periodoSoloLectura)
+                        class="rounded-lg bg-red-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50"
                     >
                         Sí, eliminar
                     </button>
@@ -1324,8 +1350,9 @@
                 <button
                     type="button"
                     wire:click="guardarMensajeDocente"
+                    @disabled($periodoSoloLectura)
                     wire:loading.attr="disabled"
-                    class="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+                    class="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                     Guardar
                 </button>
@@ -1374,9 +1401,10 @@
                 <button
                     type="button"
                     wire:click="guardarMensajeIndividual"
+                    @disabled($periodoSoloLectura)
                     wire:loading.attr="disabled"
                     wire:target="guardarMensajeIndividual"
-                    class="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+                    class="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                     Guardar
                 </button>
@@ -1952,9 +1980,10 @@
                     <button
                         type="button"
                         wire:click="guardarCambiosBorradorIa"
+                        @disabled($periodoSoloLectura)
                         wire:loading.attr="disabled"
                         wire:target="guardarCambiosBorradorIa,confirmarPublicacionBorradorIa,borradorImagenNueva"
-                        class="rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-2 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100 disabled:opacity-50"
+                        class="rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-2 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100 disabled:cursor-not-allowed disabled:opacity-50"
                     >
                         <span wire:loading.remove wire:target="guardarCambiosBorradorIa">Guardar borrador y actualizar PDF</span>
                         <span wire:loading wire:target="guardarCambiosBorradorIa">Guardando...</span>
@@ -1963,9 +1992,10 @@
                     <button
                         type="button"
                         wire:click="confirmarPublicacionBorradorIa"
+                        @disabled($periodoSoloLectura)
                         wire:loading.attr="disabled"
                         wire:target="guardarCambiosBorradorIa,confirmarPublicacionBorradorIa,borradorImagenNueva"
-                        class="rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-emerald-700 disabled:opacity-50"
+                        class="rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
                     >
                         <span wire:loading.remove wire:target="confirmarPublicacionBorradorIa">Publicar actividad</span>
                         <span wire:loading wire:target="confirmarPublicacionBorradorIa">Publicando...</span>
@@ -2264,9 +2294,10 @@
 
                     <button
                         type="submit"
+                        @disabled($periodoSoloLectura)
                         wire:loading.attr="disabled"
                         wire:target="actualizarActividad"
-                        class="rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-emerald-700 disabled:opacity-50"
+                        class="rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
                     >
                         <span wire:loading.remove wire:target="actualizarActividad">Guardar cambios</span>
                         <span wire:loading wire:target="actualizarActividad">Guardando...</span>

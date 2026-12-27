@@ -1304,6 +1304,17 @@ class CalificacionAsistidaTest extends TestCase
                     '2026_12_16_000005_create_reportes_estudiantes_table.php',
                     '2026_12_16_000006_create_reportes_docentes_table.php',
                     '2026_12_16_000007_add_area_to_docentes_table.php',
+                    '2026_12_21_000001_create_cobros_y_pagos_tables.php',
+                    '2026_12_21_000002_add_matricula_distribucion_columns_to_cobros_estudiantes_table.php',
+                    '2026_12_22_000001_add_tarifa_origen_id_to_tarifas_cobro_table.php',
+                    '2026_12_22_000002_update_descuentos_cobro_for_becas_and_null_on_delete.php',
+                    '2026_12_22_000003_add_fechas_inicio_y_financiamiento_cobros.php',
+                    '2026_12_22_000004_add_beca_breakdown_to_pagos_cobro_table.php',
+                    '2026_12_23_000001_create_informes_financieros_table.php',
+                    '2026_12_26_000001_create_periodos_table.php',
+                    '2026_12_26_000002_add_periodo_y_alerta_mes_siguiente_to_tarifas_cobro_table.php',
+                    '2026_12_27_000001_add_periodo_y_aula_to_grupos_table.php',
+                    '2026_12_27_000002_add_ciclo_vida_periodos_schema.php',
                 ], true)
         ));
         $this->assertSame([], $migracionesPostFase8);

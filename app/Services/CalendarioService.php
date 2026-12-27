@@ -10,6 +10,8 @@ use App\Models\Estudiante;
 use App\Models\Evaluacion;
 use App\Models\EvaluacionDigital;
 use App\Models\Grupo;
+use App\Models\Periodo;
+use App\Models\TarifaCobro;
 use App\Models\User;
 use Carbon\CarbonInterface;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -427,7 +429,8 @@ class CalendarioService
         Docente $docente,
         CarbonInterface $inicio,
         CarbonInterface $fin,
-        ?int $grupoFiltroId = null
+        ?int $grupoFiltroId = null,
+        ?int $periodoId = null
     ): array {
         [$inicioDia, $finDia] = $this->normalizarRangoDias($inicio, $fin);
 
@@ -444,6 +447,12 @@ class CalendarioService
                 ->with('materia')
                 ->where('docente_id', $docente->id)
                 ->get();
+        }
+
+        if ($periodoId !== null && Grupo::columnaPeriodoDisponible()) {
+            $gruposDocente = $gruposDocente
+                ->filter(static fn (Grupo $g): bool => (int) $g->periodo_id === $periodoId)
+                ->values();
         }
 
         $gruposVisibles = $grupoFiltroId !== null
@@ -478,6 +487,18 @@ class CalendarioService
                 ->get();
 
             $gruposPorEvento = $this->cargarGruposPorEvento($eventos, $gruposDocente);
+
+            if ($periodoId !== null) {
+                $eventos = $this->filtrarEventosPorPeriodoSeleccionado(
+                    $eventos,
+                    (int) $docente->id,
+                    $periodoId,
+                    $gruposDocente,
+                    $gruposPorEvento
+                );
+            } else {
+                $eventos = $this->filtrarEventosPeriodoVigentes($eventos);
+            }
 
             foreach ($eventos as $evento) {
                 $items[] = $this->normalizarEvento(
@@ -563,6 +584,7 @@ class CalendarioService
                 })
                 ->get();
 
+            $eventos = $this->filtrarEventosPeriodoVigentes($eventos);
             $gruposPorEvento = $this->cargarGruposPorEvento($eventos, $gruposVisibles);
 
             $actividadesIndividualesOcultas = [];
@@ -628,7 +650,8 @@ class CalendarioService
         CarbonInterface $finRango,
         ?int $grupoFiltroId = null,
         int $limiteImportantes = 3,
-        ?CarbonInterface $desdeImportantes = null
+        ?CarbonInterface $desdeImportantes = null,
+        ?int $periodoId = null
     ): array {
         [$inicioVista, $finVista] = $this->normalizarRangoDias($inicioRango, $finRango);
         [$inicioImp, $finImp] = $this->rangoProximos60Dias($desdeImportantes);
@@ -637,7 +660,7 @@ class CalendarioService
         $finUnion = $finVista->gt($finImp) ? $finVista->copy() : $finImp->copy();
 
         if ($inicioUnion->diffInDays($finUnion) <= 150) {
-            $todos = $this->obtenerItemsEnRangoParaDocente($docente, $inicioUnion, $finUnion, $grupoFiltroId);
+            $todos = $this->obtenerItemsEnRangoParaDocente($docente, $inicioUnion, $finUnion, $grupoFiltroId, $periodoId);
 
             return $this->particionarItemsCalendario(
                 $todos,
@@ -650,12 +673,13 @@ class CalendarioService
         }
 
         return [
-            'items_rango' => $this->obtenerItemsEnRangoParaDocente($docente, $inicioVista, $finVista, $grupoFiltroId),
+            'items_rango' => $this->obtenerItemsEnRangoParaDocente($docente, $inicioVista, $finVista, $grupoFiltroId, $periodoId),
             'eventos_importantes' => $this->eventosImportantesProximosParaDocente(
                 $docente,
                 $limiteImportantes,
                 $desdeImportantes,
-                $grupoFiltroId
+                $grupoFiltroId,
+                $periodoId
             ),
         ];
     }
@@ -715,10 +739,11 @@ class CalendarioService
         Docente $docente,
         int $limite = 3,
         ?CarbonInterface $desde = null,
-        ?int $grupoFiltroId = null
+        ?int $grupoFiltroId = null,
+        ?int $periodoId = null
     ): array {
         [$inicio, $fin] = $this->rangoProximos60Dias($desde);
-        $items = $this->obtenerItemsEnRangoParaDocente($docente, $inicio, $fin, $grupoFiltroId);
+        $items = $this->obtenerItemsEnRangoParaDocente($docente, $inicio, $fin, $grupoFiltroId, $periodoId);
 
         return $this->filtrarYLimitarImportantes($items, $limite);
     }
@@ -1386,7 +1411,19 @@ class CalendarioService
 
         $grupoIds = $gruposAsociados->pluck('id')->map(fn ($id): int => (int) $id)->values()->all();
 
-        $subtitulo = $this->resolverSubtituloEvento($evento, $gruposAsociados, $editable);
+        $esDocente = $editable;
+
+        if (
+            self::columnasOrigenDisponibles()
+            && (
+                in_array($evento->origen_tipo, CalendarioEvento::ORIGENES_PERIODO, true)
+                || CalendarioEvento::esOrigenCobroMensualidad($evento->origen_tipo)
+            )
+        ) {
+            $editable = false;
+        }
+
+        $subtitulo = $this->resolverSubtituloEvento($evento, $gruposAsociados, $esDocente);
 
         $descripcion = is_string($evento->descripcion) && trim($evento->descripcion) !== ''
             ? trim($evento->descripcion)
@@ -1419,6 +1456,252 @@ class CalendarioService
             'alcance' => (string) $evento->alcance,
             'tipo' => (string) $evento->tipo,
         ];
+    }
+
+    /**
+     * Filtra los eventos automáticos de período conservando únicamente aquellos cuyo período está vigente hoy.
+     *
+     * @param  Collection<int, CalendarioEvento>  $eventos
+     * @return Collection<int, CalendarioEvento>
+     */
+    /**
+     * Filtra los eventos de calendario estrictamente al período/ciclo seleccionado por el docente.
+     *
+     * @param  Collection<int, CalendarioEvento>  $eventos
+     * @param  Collection<int, Grupo>  $gruposDelPeriodo
+     * @param  array<int, Collection<int, Grupo>>  $gruposPorEvento
+     * @return Collection<int, CalendarioEvento>
+     */
+    private function filtrarEventosPorPeriodoSeleccionado(
+        Collection $eventos,
+        int $docenteId,
+        int $periodoId,
+        Collection $gruposDelPeriodo,
+        array $gruposPorEvento
+    ): Collection {
+        if ($eventos->isEmpty()) {
+            return $eventos;
+        }
+
+        $tieneOrigen = self::columnasOrigenDisponibles();
+        $tablaPeriodosDisponible = PeriodoService::tablaDisponible();
+
+        $periodoSeleccionado = $tablaPeriodosDisponible
+            ? Periodo::query()->delDocente($docenteId)->whereKey($periodoId)->first()
+            : null;
+
+        $inicioVentana = null;
+        $finVentana = null;
+
+        if ($periodoSeleccionado instanceof Periodo) {
+            $candidatasInicio = array_filter([
+                $periodoSeleccionado->matricula_inicio?->toDateString(),
+                $periodoSeleccionado->matricula_extra_inicio?->toDateString(),
+                $periodoSeleccionado->clases_inicio?->toDateString(),
+            ]);
+
+            $candidatasFin = array_filter([
+                $periodoSeleccionado->clases_fin?->toDateString(),
+                $periodoSeleccionado->cierre_notas_fecha?->toDateString(),
+                $periodoSeleccionado->matricula_fin?->toDateString(),
+                $periodoSeleccionado->matricula_extra_fin?->toDateString(),
+            ]);
+
+            if ($candidatasInicio !== []) {
+                sort($candidatasInicio);
+                $inicioVentana = $candidatasInicio[0];
+            }
+
+            if ($candidatasFin !== []) {
+                rsort($candidatasFin);
+                $finVentana = $candidatasFin[0];
+            }
+        }
+
+        $validarCobrosMensualidad = $tieneOrigen
+            && CobrosService::tablasDisponibles()
+            && CobrosService::columnasPeriodoYAlertaMesSiguienteDisponibles()
+            && $tablaPeriodosDisponible;
+
+        $idsTarifasCobro = $validarCobrosMensualidad
+            ? $eventos
+                ->filter(static fn (CalendarioEvento $e): bool => CalendarioEvento::esOrigenCobroMensualidad($e->origen_tipo))
+                ->pluck('origen_id')
+                ->filter(static fn ($id): bool => is_numeric($id) && (int) $id > 0)
+                ->map(static fn ($id): int => (int) $id)
+                ->unique()
+                ->values()
+                ->all()
+            : [];
+
+        $tarifasPorId = $idsTarifasCobro !== []
+            ? TarifaCobro::query()->whereIn('id', $idsTarifasCobro)->get(['id', 'periodo_id', 'activa'])->keyBy('id')
+            : collect();
+
+        $grupoIdsPeriodo = $gruposDelPeriodo
+            ->pluck('id')
+            ->map(static fn ($id): int => (int) $id)
+            ->all();
+        $sinGrupos = $grupoIdsPeriodo === [];
+
+        return $eventos
+            ->filter(static function (CalendarioEvento $evento) use (
+                $tieneOrigen,
+                $periodoId,
+                $periodoSeleccionado,
+                $inicioVentana,
+                $finVentana,
+                $validarCobrosMensualidad,
+                $tarifasPorId,
+                $gruposPorEvento,
+                $grupoIdsPeriodo,
+                $sinGrupos
+            ): bool {
+                $origenTipo = $tieneOrigen ? (string) ($evento->origen_tipo ?? '') : '';
+
+                // 1. Hitos automáticos de período: únicamente los del período seleccionado.
+                if ($origenTipo !== '' && in_array($origenTipo, CalendarioEvento::ORIGENES_PERIODO, true)) {
+                    return (int) $evento->origen_id === $periodoId;
+                }
+
+                // 2. Días límite de cobros de mensualidad: únicamente tarifas del período seleccionado.
+                if ($origenTipo !== '' && CalendarioEvento::esOrigenCobroMensualidad($origenTipo)) {
+                    if (! $validarCobrosMensualidad) {
+                        return false;
+                    }
+
+                    $tarifa = $tarifasPorId->get((int) $evento->origen_id);
+
+                    return $tarifa instanceof TarifaCobro
+                        && (bool) $tarifa->activa
+                        && (int) ($tarifa->periodo_id ?? 0) === $periodoId;
+                }
+
+                // 3. Eventos con alcance por grupos (incluyendo IA): solo si pertenecen a un grupo del período.
+                if ($evento->alcance === CalendarioEvento::ALCANCE_GRUPOS) {
+                    if ($sinGrupos) {
+                        return false;
+                    }
+
+                    $asociados = $gruposPorEvento[(int) $evento->id] ?? collect();
+
+                    return $asociados->contains(
+                        static fn (Grupo $g): bool => in_array((int) $g->id, $grupoIdsPeriodo, true)
+                    );
+                }
+
+                // 4. Eventos generales (todos_grupos / todos_alumnos): acotados a la ventana y creación del ciclo.
+                $fechaEvento = $evento->fecha?->toDateString();
+
+                if ($inicioVentana !== null && $fechaEvento !== null && $fechaEvento < $inicioVentana) {
+                    return false;
+                }
+
+                if ($finVentana !== null && $fechaEvento !== null && $fechaEvento > $finVentana) {
+                    return false;
+                }
+
+                if (
+                    $sinGrupos
+                    && $evento->alcance === CalendarioEvento::ALCANCE_TODOS_GRUPOS
+                    && $periodoSeleccionado instanceof Periodo
+                    && $periodoSeleccionado->created_at !== null
+                    && $evento->created_at !== null
+                    && $evento->created_at->lt($periodoSeleccionado->created_at)
+                ) {
+                    return false;
+                }
+
+                return true;
+            })
+            ->values();
+    }
+
+    private function filtrarEventosPeriodoVigentes(Collection $eventos): Collection
+    {
+        if ($eventos->isEmpty() || ! self::columnasOrigenDisponibles()) {
+            return $eventos;
+        }
+
+        $idsPeriodos = $eventos
+            ->filter(static fn (CalendarioEvento $evento): bool => in_array($evento->origen_tipo, CalendarioEvento::ORIGENES_PERIODO, true))
+            ->pluck('origen_id')
+            ->filter(static fn ($id): bool => is_numeric($id) && (int) $id > 0)
+            ->map(static fn ($id): int => (int) $id)
+            ->unique()
+            ->values()
+            ->all();
+
+        $tieneEventosPeriodo = $eventos->contains(
+            static fn (CalendarioEvento $evento): bool => in_array($evento->origen_tipo, CalendarioEvento::ORIGENES_PERIODO, true)
+        );
+
+        $idsTarifasCobro = $eventos
+            ->filter(static fn (CalendarioEvento $evento): bool => CalendarioEvento::esOrigenCobroMensualidad($evento->origen_tipo))
+            ->pluck('origen_id')
+            ->filter(static fn ($id): bool => is_numeric($id) && (int) $id > 0)
+            ->map(static fn ($id): int => (int) $id)
+            ->unique()
+            ->values()
+            ->all();
+
+        $tieneEventosCobroMensualidad = $eventos->contains(
+            static fn (CalendarioEvento $evento): bool => CalendarioEvento::esOrigenCobroMensualidad($evento->origen_tipo)
+        );
+
+        if (! $tieneEventosPeriodo && ! $tieneEventosCobroMensualidad) {
+            return $eventos;
+        }
+
+        $hoy = Carbon::now(self::ZONA_HORARIA)->startOfDay();
+        $tablaPeriodosDisponible = PeriodoService::tablaDisponible();
+
+        $periodos = ($tieneEventosPeriodo && $tablaPeriodosDisponible && $idsPeriodos !== [])
+            ? Periodo::query()->whereIn('id', $idsPeriodos)->get()->keyBy('id')
+            : collect();
+
+        $validarCobrosMensualidad = $tieneEventosCobroMensualidad
+            && CobrosService::tablasDisponibles()
+            && CobrosService::columnasPeriodoYAlertaMesSiguienteDisponibles()
+            && $tablaPeriodosDisponible;
+
+        $tarifasCobro = ($validarCobrosMensualidad && $idsTarifasCobro !== [])
+            ? TarifaCobro::query()->with('periodo')->whereIn('id', $idsTarifasCobro)->get()->keyBy('id')
+            : collect();
+
+        return $eventos
+            ->filter(static function (CalendarioEvento $evento) use ($periodos, $tablaPeriodosDisponible, $validarCobrosMensualidad, $tarifasCobro, $hoy): bool {
+                if (in_array($evento->origen_tipo, CalendarioEvento::ORIGENES_PERIODO, true)) {
+                    if (! $tablaPeriodosDisponible) {
+                        return false;
+                    }
+
+                    $periodo = $periodos->get((int) $evento->origen_id);
+
+                    return $periodo instanceof Periodo && $periodo->esVigenteEn($hoy);
+                }
+
+                if (CalendarioEvento::esOrigenCobroMensualidad($evento->origen_tipo)) {
+                    if (! $validarCobrosMensualidad) {
+                        return true;
+                    }
+
+                    $tarifa = $tarifasCobro->get((int) $evento->origen_id);
+
+                    if (! $tarifa instanceof TarifaCobro || ! $tarifa->activa) {
+                        return false;
+                    }
+
+                    if ($tarifa->periodo !== null && ! $tarifa->periodo->esVigenteEn($hoy)) {
+                        return false;
+                    }
+
+                    return true;
+                }
+
+                return true;
+            })
+            ->values();
     }
 
     /**

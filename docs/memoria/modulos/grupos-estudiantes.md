@@ -1,5 +1,5 @@
 # Grupos y estudiantes
-Última actualización: 2026-12-09
+Última actualización: 2026-12-27
 
 ## Qué hace
 Permite al docente crear, editar y eliminar sus grupos, definir materia, jornada, día de clase y horario, y agregar o quitar estudiantes. Desde el 2026-12-09, al crear un grupo ya no se generan automáticamente evaluaciones `P1–P4/A` (el docente configura sus ponderaciones por grupo en `/docente/configuracion`).
@@ -12,6 +12,14 @@ Permite al docente crear, editar y eliminar sus grupos, definir materia, jornada
 - Migraciones: `2026_08_13_155103_create_grupos_table.php`, `2026_08_13_155456_create_grupo_estudiante_table.php`, `2026_09_10_165549_add_horario_to_grupos_table.php`, `2026_09_10_174931_create_periodos_academicos_table.php`, `2026_11_05_230849_add_jornada_and_dia_clase_to_grupos_table.php`.
 - `tests/Feature/Docente/GrupoHorarioTest.php`: jornada, día y validación de cruces.
 - `tests/Feature/Docente/GrupoEliminacionArchivosTest.php`: limpieza de archivos al eliminar.
+- `tests/Feature/Docente/GrupoCicloAulaYMatriculaTest.php`: ciclo académico, aula y regla de matrícula con Cobros activo (2026-12-27).
+- Migración adicional: `2026_12_27_000001_add_periodo_y_aula_to_grupos_table.php` (`grupos.periodo_id` FK nullable a `periodos`, `grupos.aula` `string(120)` nullable; `[Reportado por el usuario]`) y `2026_12_27_000002_add_ciclo_vida_periodos_schema.php` (`grupos.estado`, `grupos.cerrado_at`; `[Pendiente de migración]`).
+
+## Ciclo académico, aula, regla de matrícula, importación y solo lectura (2026-12-27)
+- El campo «Período académico» se renombró a **«Ciclo académico»** como `<select>` de ciclos activos y vigentes de `PeriodoService` (`grupos.periodo_id`); se añadió **«Nombre del aula para la clase»** (`grupos.aula`). Ambos se muestran en encabezado y tarjetas de `MIS GRUPOS`.
+- En `GrupoEstudiantesService`: `cobrosActivoParaDocente()` y `mapaEstudiantesMatriculados()`. Cuando **Cobros y Pagos** está activo, `agregarEstudiante()` exige estudiante matriculado (badges `Matriculado`/`Sin matrícula` en UI); si está desactivado, no restringe. `buscarEstudiantes()` usa `ilike` en PostgreSQL y `like` en SQLite.
+- «Importar estructura de período anterior» (`PeriodoService::importarEstructuraDesdePeriodoAnterior()`) copia estructura de grupos sin arrastrar alumnos ni horas previas.
+- Con `ConFiltroPeriodoDocente`, los grupos filtran por Año/Ciclo en sesión y quedan en modo solo lectura (`banner-solo-lectura`) cuando el período está cerrado (`Grupo::esEditable()` bloquea agregar/quitar estudiantes en `GrupoEstudiantesService`).
 
 ## Campos de jornada y día
 - `grupos.jornada` string(20) nullable: `Diurna`, `Nocturna` o `Sabatina`.
@@ -62,7 +70,7 @@ Permite al docente crear, editar y eliminar sus grupos, definir materia, jornada
 - **[Comprobado localmente]** El filtro por rol se hace por nombre (`Estudiante`) desde 2026-11-03; cubierto por `tests/Feature/Services/GrupoEstudiantesServiceTest.php`.
 - **[Comprobado en base remota]** El supuesto duplicado de P1 con IDs 3 y 4 no se reproduce: el ID 3 no existe y no hay P1 duplicados por grupo. No se modificaron registros.
 - **[Verificado en código]** Ponderación configurable por grupo implementada el 2026-12-09 (sustituye la ponderación fija `P1–P4/A`).
-- **[Diseño pendiente]** Períodos académicos: creación, asignación, históricos y separación entre períodos; no asumir criterios académicos.
+- **[Verificado en código] [Comprobado localmente]** Ciclo académico (`grupos.periodo_id`), aula (`grupos.aula`), validación de matrícula cuando Cobros y Pagos está activo (`GrupoEstudiantesService`, `GrupoCicloAulaYMatriculaTest`), compatibilidad `ilike`/`like`, importación de estructura sin alumnos ni horas y modo solo lectura en período cerrado implementados el 2026-12-27. Migración `2026_12_27_000001` reportada como aplicada (`[Reportado por el usuario]`); `2026_12_27_000002` pendiente/por confirmar en Supabase.
 
 ## Por confirmar
 - Si se implementará la gestión global de estudiantes y materias.

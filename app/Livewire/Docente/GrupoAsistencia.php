@@ -2,29 +2,72 @@
 
 namespace App\Livewire\Docente;
 
+use App\Livewire\Docente\Concerns\ConFiltroPeriodoDocente;
 use App\Models\Grupo;
 use App\Services\AsistenciasService;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Validator;
 use Livewire\Component;
 
 class GrupoAsistencia extends Component
 {
-    public Grupo $grupo;
+    use ConFiltroPeriodoDocente;
+
+    public ?Grupo $grupo = null;
 
     public string $fecha = '';
 
     public array $asistencias = [];
 
-    public function mount(int $grupoId): void
+    public string $horaInicioClase = '';
+
+    public string $horaFinClase = '';
+
+    public function mount(?int $grupoId = null): void
     {
-        $this->grupo = $this->cargarGrupo($grupoId);
-
-        session(['docente_ultimo_grupo' => $this->grupo->id]);
-
         $this->fecha = today()->toDateString();
 
-        $this->cargarAsistencias();
+        if ($grupoId !== null) {
+            $this->grupo = $this->cargarGrupo($grupoId);
+            $this->inicializarFiltroPeriodo($this->grupo);
+
+            session(['docente_ultimo_grupo' => $this->grupo->id]);
+
+            $this->cargarAsistencias();
+
+            return;
+        }
+
+        $this->inicializarFiltroPeriodo();
+        $this->grupo = $this->obtenerPrimerGrupoDelPeriodo();
+
+        if ($this->grupo !== null) {
+            session(['docente_ultimo_grupo' => $this->grupo->id]);
+
+            $this->cargarAsistencias();
+        }
+    }
+
+    protected function alCambiarPeriodoFiltro(): void
+    {
+        $this->horaInicioClase = '';
+        $this->horaFinClase = '';
+        $this->asistencias = [];
+
+        $primerGrupo = $this->obtenerPrimerGrupoDelPeriodo();
+
+        if ($primerGrupo !== null) {
+            $this->redirectRoute(
+                'docente.grupo.asistencia',
+                ['grupoId' => $primerGrupo->id],
+                navigate: true
+            );
+
+            return;
+        }
+
+        $this->redirectRoute('docente.asistencia', navigate: true);
     }
 
     public function seleccionarGrupo(int $grupoId): void
@@ -40,11 +83,19 @@ class GrupoAsistencia extends Component
 
     public function updatedFecha(): void
     {
+        if ($this->grupo === null) {
+            return;
+        }
+
         $this->cargarAsistencias();
     }
 
     public function moverFecha(int $dias): void
     {
+        if ($this->grupo === null) {
+            return;
+        }
+
         $this->resetErrorBag('fecha');
 
         try {
@@ -62,30 +113,76 @@ class GrupoAsistencia extends Component
 
     public function cargarAsistencias(): void
     {
+        if ($this->grupo === null) {
+            $this->asistencias = [];
+            $this->horaInicioClase = '';
+            $this->horaFinClase = '';
+
+            return;
+        }
+
         $this->validate([
             'fecha' => ['required', 'date'],
         ]);
 
         $this->grupo->loadMissing('estudiantes');
 
-        $this->asistencias = $this->asistenciasService()
-            ->asistenciaPorFecha(
+        $sesion = $this->asistenciasService()
+            ->sesionPorFecha(
                 $this->grupo,
                 $this->fecha
             );
 
+        $this->asistencias = $sesion['asistencias'];
+        $this->horaInicioClase = $sesion['hora_inicio'];
+        $this->horaFinClase = $sesion['hora_fin'];
+
         $this->dispatch(
             'asistencias-cargadas',
             asistencias: $this->asistencias,
-            fecha: $this->fecha
+            fecha: $this->fecha,
+            horaInicio: $this->horaInicioClase,
+            horaFin: $this->horaFinClase,
+            guardado: false
         );
     }
 
-    public function guardarAsistencias(array $asistencias): void
-    {
+    public function guardarAsistencias(
+        array $asistencias,
+        ?string $horaInicio = null,
+        ?string $horaFin = null
+    ): void {
+        if ($this->grupo === null) {
+            return;
+        }
+
+        $this->resetErrorBag(['periodo', 'horaInicio', 'horaFin']);
+
+        if (! $this->asegurarPeriodoEditable($this->grupo, 'periodo')) {
+            return;
+        }
+
         $this->validate([
             'fecha' => ['required', 'date'],
         ]);
+
+        $horaInicioValor = trim((string) ($horaInicio ?? $this->horaInicioClase));
+        $horaFinValor = trim((string) ($horaFin ?? $this->horaFinClase));
+
+        Validator::make(
+            [
+                'horaInicio' => $horaInicioValor !== '' ? $horaInicioValor : null,
+                'horaFin' => $horaFinValor !== '' ? $horaFinValor : null,
+            ],
+            [
+                'horaInicio' => ['nullable', 'date_format:H:i'],
+                'horaFin' => ['nullable', 'date_format:H:i'],
+            ],
+            [
+                'horaInicio.date_format' => 'La hora de inicio debe tener formato HH:MM.',
+                'horaFin.date_format' => 'La hora de fin debe tener formato HH:MM.',
+            ]
+        )->validate();
 
         $this->grupo->loadMissing('estudiantes');
 
@@ -93,29 +190,30 @@ class GrupoAsistencia extends Component
             ->guardarAsistencias(
                 $this->grupo,
                 $this->fecha,
-                $asistencias
+                $asistencias,
+                $horaInicioValor !== '' ? $horaInicioValor : null,
+                $horaFinValor !== '' ? $horaFinValor : null
             );
 
-        $this->asistencias = $this->asistenciasService()
-            ->asistenciaPorFecha(
+        $sesion = $this->asistenciasService()
+            ->sesionPorFecha(
                 $this->grupo,
                 $this->fecha
             );
+
+        $this->asistencias = $sesion['asistencias'];
+        $this->horaInicioClase = $sesion['hora_inicio'];
+        $this->horaFinClase = $sesion['hora_fin'];
     }
 
     public function render()
     {
-        $this->grupo->loadMissing([
-            'materia',
-            'docente.user',
-            'estudiantes.user',
-        ]);
-
         $docente = Auth::user()?->docente;
 
         $grupos = $docente
-            ? $docente->grupos()
-                ->with('materia')
+            ? $this->aplicarFiltroPeriodoAGruposQuery(
+                $docente->grupos()->with('materia')
+            )
                 ->orderBy('anio')
                 ->orderBy('semestre')
                 ->orderBy('id')
@@ -131,13 +229,49 @@ class GrupoAsistencia extends Component
             $docente->setRelation('grupos', $grupos);
         }
 
-        $ultimasAsistencias = $this->asistenciasService()
-            ->ultimasSesionesPorEstudiante($this->grupo);
+        $ultimasAsistencias = [];
+
+        if ($this->grupo !== null) {
+            $this->grupo->loadMissing([
+                'materia',
+                'docente.user',
+                'estudiantes.user',
+            ]);
+
+            $ultimasAsistencias = $this->asistenciasService()
+                ->ultimasSesionesPorEstudiante($this->grupo);
+        }
 
         return view('components.docente.⚡grupo-asistencia', [
             'grupos' => $grupos,
             'ultimasAsistencias' => $ultimasAsistencias,
         ])->layout('layouts.docente');
+    }
+
+    private function obtenerPrimerGrupoDelPeriodo(): ?Grupo
+    {
+        $docente = Auth::user()?->docente;
+
+        if (! $docente) {
+            return null;
+        }
+
+        return $this->aplicarFiltroPeriodoAGruposQuery(
+            $docente->grupos()->with([
+                'materia',
+                'docente.user',
+                'estudiantes.user',
+            ])
+        )
+            ->orderBy('anio')
+            ->orderBy('semestre')
+            ->orderBy('id')
+            ->get()
+            ->sortBy(fn (Grupo $grupo) => mb_strtolower($grupo->materia->nombre)
+                .'|'.$grupo->anio
+                .'|'.$grupo->semestre
+                .'|'.$grupo->id)
+            ->first();
     }
 
     private function cargarGrupo(int $grupoId): Grupo

@@ -31,6 +31,17 @@
             </div>
         @endif
 
+        <div class="mb-5 space-y-3">
+            @include('components.docente.partials.filtro-periodo')
+            @include('components.docente.partials.banner-solo-lectura', ['detalle' => 'Este ciclo está cerrado. Puedes consultar respuestas e historial de calificaciones, pero no valorar preguntas ni modificar o trasladar notas.'])
+        </div>
+
+        @error('periodo')
+            <div class="mb-5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-800">
+                {{ $message }}
+            </div>
+        @enderror
+
         @error('grupo')
             <div class="mb-5 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-700">
                 {{ $message }}
@@ -118,9 +129,9 @@
                             wire:click="guardarTodo"
                             wire:loading.attr="disabled"
                             wire:target="guardarTodo"
-                            @disabled($sugeridasListasCount === 0)
-                            class="mt-3 w-full rounded-lg px-3 py-2 text-sm font-semibold text-white transition {{ $sugeridasListasCount > 0 ? 'bg-emerald-600 hover:bg-emerald-700' : 'cursor-not-allowed bg-slate-300 text-slate-500' }} disabled:opacity-60"
-                            @if ($sugeridasListasCount === 0) style="background-color: #cbd5e1; color: #64748b;" @endif
+                            @disabled($sugeridasListasCount === 0 || $periodoSoloLectura)
+                            class="mt-3 w-full rounded-lg px-3 py-2 text-sm font-semibold text-white transition {{ ($sugeridasListasCount > 0 && ! $periodoSoloLectura) ? 'bg-emerald-600 hover:bg-emerald-700' : 'cursor-not-allowed bg-slate-300 text-slate-500' }} disabled:opacity-60"
+                            @if ($sugeridasListasCount === 0 || $periodoSoloLectura) style="background-color: #cbd5e1; color: #64748b;" @endif
                         >
                             <span wire:loading.remove wire:target="guardarTodo">
                                 Guardar todo
@@ -288,7 +299,8 @@
                                                     Valoración
                                                     <select
                                                         wire:model.live="valoraciones.{{ $pregunta['respuesta_id'] }}"
-                                                        class="ml-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 focus:border-blue-500 focus:outline-none"
+                                                        @disabled($periodoSoloLectura)
+                                                        class="ml-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 focus:border-blue-500 focus:outline-none disabled:cursor-not-allowed disabled:bg-slate-100"
                                                     >
                                                         <option value="">Sin calificar</option>
                                                         @for ($valoracion = 0; $valoracion <= 10; $valoracion++)
@@ -349,8 +361,8 @@
                             <button
                                 type="button"
                                 wire:click="guardarCalificacion"
-                                @disabled(! $sugerida['completa'])
-                                class="rounded-lg px-5 py-2.5 text-sm font-semibold text-white transition {{ $sugerida['completa'] ? 'bg-blue-600 hover:bg-blue-700' : 'cursor-not-allowed bg-slate-400' }}"
+                                @disabled(! $sugerida['completa'] || $periodoSoloLectura)
+                                class="rounded-lg px-5 py-2.5 text-sm font-semibold text-white transition {{ ($sugerida['completa'] && ! $periodoSoloLectura) ? 'bg-blue-600 hover:bg-blue-700' : 'cursor-not-allowed bg-slate-400' }}"
                             >
                                 Guardar calificación
                             </button>
@@ -411,7 +423,8 @@
                         <button
                             type="button"
                             wire:click="confirmarTrasladoNota"
-                            class="rounded-lg bg-amber-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-amber-700"
+                            @disabled($periodoSoloLectura)
+                            class="rounded-lg bg-amber-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-amber-700 disabled:cursor-not-allowed disabled:opacity-50"
                         >
                             Sí, reemplazar
                         </button>

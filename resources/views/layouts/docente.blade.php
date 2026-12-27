@@ -87,7 +87,28 @@
             </div>
 
             {{-- Navegación --}}
-            <nav class="sidebar-nav flex-1 space-y-1 overflow-x-hidden overflow-y-auto px-3 py-2">
+            <nav
+                class="sidebar-nav flex-1 space-y-1 overflow-x-hidden overflow-y-auto px-3 py-2"
+                x-data="{
+                    secciones: { principal: true, gestion_academica: true, configuracion: true },
+                    init() {
+                        try {
+                            const guardado = JSON.parse(localStorage.getItem('portal_estudio_sidebar_docente_secciones') || '{}');
+                            if (guardado && typeof guardado === 'object') {
+                                this.secciones.principal = guardado.principal !== false;
+                                this.secciones.gestion_academica = guardado.gestion_academica !== false;
+                                this.secciones.configuracion = guardado.configuracion !== false;
+                            }
+                        } catch (e) {}
+                    },
+                    alternarSeccion(clave) {
+                        this.secciones[clave] = ! this.secciones[clave];
+                        try {
+                            localStorage.setItem('portal_estudio_sidebar_docente_secciones', JSON.stringify(this.secciones));
+                        } catch (e) {}
+                    }
+                }"
+            >
 
                 @php
                     $docente = auth()->user()?->docente;
@@ -95,44 +116,102 @@
                     $candidatoGrupoNavId = request()->route('grupoId')
                         ?? session('docente_ultimo_grupo');
 
+                    $periodoFiltroNavId = session('docente_filtro_periodo_id');
+                    $filtrarPorPeriodoNav = is_numeric($periodoFiltroNavId)
+                        && (int) $periodoFiltroNavId > 0
+                        && \App\Models\Grupo::columnaPeriodoDisponible();
+
                     /*
                      * Solo se usa el grupo de la sesión si pertenece al docente.
                      * Si el componente de la página ya cargó los grupos del docente
                      * en memoria, se resuelve sin una consulta SQL adicional.
                      */
+                    $grupoNavSinGruposEnPeriodo = false;
+
                     if ($docente && $docente->relationLoaded('grupos')) {
                         $gruposNav = $docente->getRelation('grupos');
-                        $grupoNavId = is_numeric($candidatoGrupoNavId)
-                            && $gruposNav->contains('id', (int) $candidatoGrupoNavId)
-                            ? (int) $candidatoGrupoNavId
-                            : null;
+                        $gruposDelPeriodoNav = $filtrarPorPeriodoNav
+                            ? $gruposNav->where('periodo_id', (int) $periodoFiltroNavId)->values()
+                            : $gruposNav;
 
-                        if (!$grupoNavId && $gruposNav->isNotEmpty()) {
-                            $grupoNavId = $gruposNav
-                                ->sort(function ($a, $b) {
-                                    return [$b->anio, $a->semestre, $a->id]
-                                        <=> [$a->anio, $b->semestre, $b->id];
-                                })
-                                ->first()?->id;
+                        if ($filtrarPorPeriodoNav && $gruposDelPeriodoNav->isEmpty()) {
+                            $grupoNavId = null;
+                            $grupoNavSinGruposEnPeriodo = true;
+                        } else {
+                            $grupoNavId = is_numeric($candidatoGrupoNavId)
+                                && $gruposDelPeriodoNav->contains('id', (int) $candidatoGrupoNavId)
+                                ? (int) $candidatoGrupoNavId
+                                : null;
+
+                            if (!$grupoNavId && $gruposDelPeriodoNav->isNotEmpty()) {
+                                $grupoNavId = $gruposDelPeriodoNav
+                                    ->sort(function ($a, $b) {
+                                        return [$b->anio, $a->semestre, $a->id]
+                                            <=> [$a->anio, $b->semestre, $b->id];
+                                    })
+                                    ->first()?->id;
+                            }
                         }
                     } else {
-                        $grupoNavId = $docente && $candidatoGrupoNavId
-                            ? $docente->grupos()->whereKey($candidatoGrupoNavId)->value('id')
-                            : null;
+                        $grupoNavId = null;
+
+                        if ($docente && $candidatoGrupoNavId) {
+                            $queryCandidato = $docente->grupos()->whereKey($candidatoGrupoNavId);
+                            if ($filtrarPorPeriodoNav) {
+                                $queryCandidato->where('periodo_id', (int) $periodoFiltroNavId);
+                            }
+                            $grupoNavId = $queryCandidato->value('id');
+                        }
 
                         if (!$grupoNavId && $docente) {
-                            $grupoNavId = $docente->grupos()
+                            $queryFallback = $docente->grupos();
+                            if ($filtrarPorPeriodoNav) {
+                                $queryFallback->where('periodo_id', (int) $periodoFiltroNavId);
+                            }
+                            $grupoNavId = $queryFallback
                                 ->orderByDesc('anio')
                                 ->orderBy('semestre')
                                 ->orderBy('id')
                                 ->value('id');
+
+                            if (!$grupoNavId && $filtrarPorPeriodoNav) {
+                                $grupoNavSinGruposEnPeriodo = true;
+                            }
                         }
                     }
+
+                    $rutaNotasNav = $grupoNavId
+                        ? route('docente.grupo.notas', $grupoNavId)
+                        : route('docente.notas');
+                    $rutaAsistenciaNav = $grupoNavId
+                        ? route('docente.grupo.asistencia', $grupoNavId)
+                        : route('docente.asistencia');
+                    $rutaHistorialNav = $grupoNavId
+                        ? route('docente.grupo.asistencia.historial', $grupoNavId)
+                        : route('docente.asistencia.historial');
                 @endphp
 
-                <p class="sidebar-section-title px-3 pb-1 pt-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                    Principal
-                </p>
+                <button
+                    type="button"
+                    @click="alternarSeccion('principal')"
+                    :aria-expanded="secciones.principal ? 'true' : 'false'"
+                    class="sidebar-section-title group flex w-full items-center justify-between rounded-lg px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400 transition hover:bg-slate-100/80 hover:text-slate-600"
+                >
+                    <span>Principal</span>
+                    <svg
+                        class="h-3.5 w-3.5 shrink-0 text-slate-400 transition-transform duration-200 group-hover:text-slate-600"
+                        :class="secciones.principal ? 'rotate-0' : '-rotate-90'"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        viewBox="0 0 24 24"
+                        aria-hidden="true"
+                    >
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M6 9l6 6 6-6" />
+                    </svg>
+                </button>
+
+                <div class="sidebar-section-items space-y-1" x-show="secciones.principal" x-transition.opacity.duration.150ms>
 
                 {{-- Dashboard --}}
                 <a href="{{ route('docente.dashboard') }}"
@@ -162,10 +241,10 @@
                 </a>
 
                 {{-- Notas --}}
-                <a href="{{ $grupoNavId ? route('docente.grupo.notas', $grupoNavId) : route('docente.grupos') }}"
+                <a href="{{ $rutaNotasNav }}"
                    title="Notas"
                    class="sidebar-item flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition
-                          {{ request()->routeIs('docente.grupo.notas')
+                          {{ request()->routeIs('docente.grupo.notas', 'docente.notas')
                               ? 'bg-blue-50 text-blue-600'
                               : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900' }}">
                     <svg class="h-5 w-5 shrink-0" fill="none" stroke="currentColor" stroke-width="1.75" viewBox="0 0 24 24">
@@ -175,10 +254,10 @@
                 </a>
 
                 {{-- Tomar asistencia --}}
-                <a href="{{ $grupoNavId ? route('docente.grupo.asistencia', $grupoNavId) : route('docente.grupos') }}"
+                <a href="{{ $rutaAsistenciaNav }}"
                    title="Tomar asistencia"
                    class="sidebar-item flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition
-                          {{ request()->routeIs('docente.grupo.asistencia')
+                          {{ request()->routeIs('docente.grupo.asistencia', 'docente.asistencia')
                               ? 'bg-blue-50 text-blue-600'
                               : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900' }}">
                     <svg class="h-5 w-5 shrink-0" fill="none" stroke="currentColor" stroke-width="1.75" viewBox="0 0 24 24">
@@ -257,10 +336,10 @@
                 </div>
 
                 {{-- Historial --}}
-                <a href="{{ $grupoNavId ? route('docente.grupo.asistencia.historial', $grupoNavId) : route('docente.grupos') }}"
+                <a href="{{ $rutaHistorialNav }}"
                    title="Historial"
                    class="sidebar-item flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition
-                          {{ request()->routeIs('docente.grupo.asistencia.historial')
+                          {{ request()->routeIs('docente.grupo.asistencia.historial', 'docente.asistencia.historial')
                               ? 'bg-blue-50 text-blue-600'
                               : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900' }}">
                     <svg class="h-5 w-5 shrink-0" fill="none" stroke="currentColor" stroke-width="1.75" viewBox="0 0 24 24">
@@ -298,9 +377,29 @@
                     <span class="sidebar-label truncate">Calendario</span>
                 </a>
 
-                <p class="sidebar-section-title px-3 pb-1 pt-4 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                    Gestión académica
-                </p>
+                </div>
+
+                <button
+                    type="button"
+                    @click="alternarSeccion('gestion_academica')"
+                    :aria-expanded="secciones.gestion_academica ? 'true' : 'false'"
+                    class="sidebar-section-title group mt-3 flex w-full items-center justify-between rounded-lg px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400 transition hover:bg-slate-100/80 hover:text-slate-600"
+                >
+                    <span>Gestión académica</span>
+                    <svg
+                        class="h-3.5 w-3.5 shrink-0 text-slate-400 transition-transform duration-200 group-hover:text-slate-600"
+                        :class="secciones.gestion_academica ? 'rotate-0' : '-rotate-90'"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        viewBox="0 0 24 24"
+                        aria-hidden="true"
+                    >
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M6 9l6 6 6-6" />
+                    </svg>
+                </button>
+
+                <div class="sidebar-section-items space-y-1" x-show="secciones.gestion_academica" x-transition.opacity.duration.150ms>
 
                 @php
                     $reportesPendientesDocente = $docente
@@ -336,6 +435,99 @@
                         x-text="conteo > 99 ? '99+' : conteo"
                     >{{ $reportesPendientesDocente > 0 ? ($reportesPendientesDocente > 99 ? '99+' : $reportesPendientesDocente) : '' }}</span>
                 </a>
+
+                @php
+                    $cobrosMoraDocente = $docente
+                        ? \App\Services\CobrosService::contarMoraDocente((int) $docente->id)
+                        : 0;
+                @endphp
+
+                {{-- Cobros y Pagos --}}
+                <a href="{{ route('docente.cobros-pagos') }}"
+                   title="Cobros y Pagos"
+                   x-data="{ conteo: {{ $cobrosMoraDocente }} }"
+                   @cobros-docente-badge-actualizado.window="const c = $event.detail?.conteo ?? $event.detail?.[0]?.conteo; if (typeof c === 'number') conteo = c"
+                   class="sidebar-item flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition
+                          {{ request()->routeIs('docente.cobros-pagos') || request()->routeIs('docente.cobros.recibo.*') || request()->routeIs('docente.cobros.soporte.*')
+                              ? 'bg-blue-50 text-blue-600'
+                              : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900' }}">
+                    <span class="relative flex h-5 w-5 shrink-0 items-center justify-center">
+                        <svg class="h-5 w-5 shrink-0" fill="none" stroke="currentColor" stroke-width="1.75" viewBox="0 0 24 24">
+                            <rect x="2.5" y="5.5" width="19" height="13" rx="2" />
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M2.5 10h19M7 14.5h3" />
+                        </svg>
+                        <span
+                            x-show="conteo > 0"
+                            @if ($cobrosMoraDocente <= 0) x-cloak @endif
+                            class="sidebar-badge-dot absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-amber-500 ring-2 ring-white"
+                            aria-hidden="true"
+                        ></span>
+                    </span>
+                    <span class="sidebar-label truncate">Cobros y Pagos</span>
+                    <span
+                        x-show="conteo > 0"
+                        @if ($cobrosMoraDocente <= 0) x-cloak @endif
+                        class="sidebar-badge-pill ml-auto inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-amber-100 px-1.5 text-[11px] font-bold text-amber-800"
+                        x-text="conteo > 99 ? '99+' : conteo"
+                    >{{ $cobrosMoraDocente > 0 ? ($cobrosMoraDocente > 99 ? '99+' : $cobrosMoraDocente) : '' }}</span>
+                </a>
+
+                {{-- Sub-enlace Análisis y Control --}}
+                <div class="sidebar-subwrap ml-5 border-l border-slate-200 pl-3">
+                    <a href="{{ route('docente.cobros.analisis') }}"
+                       title="Análisis y Control"
+                       class="sidebar-item relative flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium transition
+                              {{ request()->routeIs('docente.cobros.analisis*')
+                                  ? 'bg-blue-50 text-blue-600'
+                                  : 'text-slate-500 hover:bg-slate-100 hover:text-slate-900' }}">
+                        <span class="relative flex h-5 w-5 shrink-0 items-center justify-center">
+                            <svg class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="1.75" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M3 17l6-6 4 4 8-8" />
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M15 7h6v6" />
+                            </svg>
+                        </span>
+                        <span class="sidebar-label truncate">Análisis y Control</span>
+                    </a>
+                </div>
+
+                </div>
+
+                <button
+                    type="button"
+                    @click="alternarSeccion('configuracion')"
+                    :aria-expanded="secciones.configuracion ? 'true' : 'false'"
+                    class="sidebar-section-title group mt-3 flex w-full items-center justify-between rounded-lg px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400 transition hover:bg-slate-100/80 hover:text-slate-600"
+                >
+                    <span>Configuración</span>
+                    <svg
+                        class="h-3.5 w-3.5 shrink-0 text-slate-400 transition-transform duration-200 group-hover:text-slate-600"
+                        :class="secciones.configuracion ? 'rotate-0' : '-rotate-90'"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        viewBox="0 0 24 24"
+                        aria-hidden="true"
+                    >
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M6 9l6 6 6-6" />
+                    </svg>
+                </button>
+
+                <div class="sidebar-section-items space-y-1" x-show="secciones.configuracion" x-transition.opacity.duration.150ms>
+
+                {{-- Configuración de Períodos --}}
+                <a href="{{ route('docente.configuracion.periodos') }}"
+                   title="Configuración de Períodos"
+                   class="sidebar-item flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition
+                          {{ request()->routeIs('docente.configuracion.periodos*')
+                              ? 'bg-blue-50 text-blue-600'
+                              : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900' }}">
+                    <svg class="h-5 w-5 shrink-0" fill="none" stroke="currentColor" stroke-width="1.75" viewBox="0 0 24 24">
+                        <rect x="3.5" y="5" width="17" height="15.5" rx="2" />
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M8 3v4M16 3v4M3.5 10h17M8.5 14h3M8.5 17h7" />
+                    </svg>
+                    <span class="sidebar-label truncate">Configuración de Períodos</span>
+                </a>
+                </div>
 
             </nav>
 

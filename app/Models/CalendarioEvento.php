@@ -45,6 +45,32 @@ class CalendarioEvento extends Model
 
     public const ORIGEN_EVALUACION_DIGITAL_IA = 'evaluacion_digital_ia';
 
+    public const ORIGEN_PERIODO_MATRICULA_INICIO = 'periodo_matricula_inicio';
+
+    public const ORIGEN_PERIODO_MATRICULA_FIN = 'periodo_matricula_fin';
+
+    public const ORIGEN_PERIODO_MATRICULA_EXTRA_INICIO = 'periodo_matricula_extra_inicio';
+
+    public const ORIGEN_PERIODO_MATRICULA_EXTRA_FIN = 'periodo_matricula_extra_fin';
+
+    public const ORIGEN_PERIODO_CIERRE_NOTAS = 'periodo_cierre_notas';
+
+    public const ORIGEN_PERIODO_CLASES_INICIO = 'periodo_clases_inicio';
+
+    public const ORIGEN_PERIODO_CLASES_FIN = 'periodo_clases_fin';
+
+    public const ORIGEN_COBRO_MENSUALIDAD_PREFIJO = 'cobro_mensualidad_cuota_';
+
+    public const ORIGENES_PERIODO = [
+        self::ORIGEN_PERIODO_MATRICULA_INICIO,
+        self::ORIGEN_PERIODO_MATRICULA_FIN,
+        self::ORIGEN_PERIODO_MATRICULA_EXTRA_INICIO,
+        self::ORIGEN_PERIODO_MATRICULA_EXTRA_FIN,
+        self::ORIGEN_PERIODO_CIERRE_NOTAS,
+        self::ORIGEN_PERIODO_CLASES_INICIO,
+        self::ORIGEN_PERIODO_CLASES_FIN,
+    ];
+
     public const ALCANCE_GRUPOS = 'grupos';
 
     public const ALCANCE_TODOS_GRUPOS = 'todos_grupos';
@@ -82,6 +108,12 @@ class CalendarioEvento extends Model
         'notificar_el_dia' => 'boolean',
         'aviso_enviado_at' => 'datetime',
     ];
+
+    public static function esOrigenCobroMensualidad(?string $origenTipo): bool
+    {
+        return is_string($origenTipo)
+            && str_starts_with($origenTipo, self::ORIGEN_COBRO_MENSUALIDAD_PREFIJO);
+    }
 
     public function docente(): BelongsTo
     {

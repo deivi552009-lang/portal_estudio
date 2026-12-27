@@ -23,15 +23,47 @@
                 </p>
             </div>
 
-            <button
-                type="button"
-                onclick="document.getElementById('crear-grupo').scrollIntoView({ behavior: 'smooth' })"
-                class="inline-flex items-center justify-center gap-2 rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-700"
-            >
-                <span class="text-lg leading-none">+</span>
-                Nuevo grupo
-            </button>
+            <div class="flex flex-wrap items-center gap-2">
+                @if ($tienePeriodosConfigurados && ! $periodoSoloLectura && $periodosOrigenImportacion->isNotEmpty())
+                    <button
+                        type="button"
+                        wire:click="abrirModalImportarEstructura"
+                        class="inline-flex items-center justify-center gap-2 rounded-lg border border-indigo-200 bg-white px-4 py-2.5 text-sm font-semibold text-indigo-700 shadow-sm transition hover:bg-indigo-50"
+                    >
+                        <svg class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5m0 0l5-5m-5 5V4" />
+                        </svg>
+                        Importar estructura de período anterior
+                    </button>
+                @endif
 
+                <button
+                    type="button"
+                    onclick="document.getElementById('crear-grupo').scrollIntoView({ behavior: 'smooth' })"
+                    @disabled($periodoSoloLectura)
+                    class="inline-flex items-center justify-center gap-2 rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-500 disabled:shadow-none"
+                >
+                    <span class="text-lg leading-none">+</span>
+                    Nuevo grupo
+                </button>
+            </div>
+
+        </div>
+
+
+        {{-- ====================================================== --}}
+        {{-- FILTRO Y ESTADO DEL PERÍODO                            --}}
+        {{-- ====================================================== --}}
+
+        <div class="mb-6 space-y-3">
+            @include('components.docente.partials.filtro-periodo')
+            @include('components.docente.partials.banner-solo-lectura')
+
+            @error('periodo')
+                <div class="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+                    {{ $message }}
+                </div>
+            @enderror
         </div>
 
 
@@ -121,6 +153,11 @@
                         "
                         class="space-y-5"
                     >
+                        @if ($periodoSoloLectura)
+                            <div class="rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs font-medium text-amber-800">
+                                El período seleccionado está cerrado. La creación y edición de grupos están deshabilitadas en modo solo lectura.
+                            </div>
+                        @endif
 
                         {{-- Materia --}}
                         <div>
@@ -138,7 +175,8 @@
                                 wire:model="nombreMateria"
                                 placeholder="Ej. Programación Web"
                                 autocomplete="off"
-                                class="w-full rounded-lg border border-gray-300 px-3 py-2.5 text-sm text-gray-800 outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
+                                @disabled($periodoSoloLectura)
+                                class="w-full rounded-lg border border-gray-300 px-3 py-2.5 text-sm text-gray-800 outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 disabled:cursor-not-allowed disabled:bg-gray-100 disabled:text-gray-500"
                             >
 
                             <p class="mt-1.5 text-xs text-gray-500">
@@ -154,38 +192,107 @@
                         </div>
 
 
-                        {{-- Período --}}
+                        {{-- Ciclo académico --}}
                         <div>
 
-                            <label class="mb-1.5 block text-sm font-medium text-gray-700">
-                                Período académico
+                            <label
+                                for="periodoId"
+                                class="mb-1.5 block text-sm font-medium text-gray-700"
+                            >
+                                Ciclo académico
                             </label>
 
-                            <div class="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2.5 text-sm">
+                            @if ($ciclosDisponibles->isNotEmpty())
 
-                                @if ($periodoActivo)
+                                <select
+                                    id="periodoId"
+                                    wire:model="periodoId"
+                                    @disabled($periodoSoloLectura)
+                                    class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-800 outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 disabled:cursor-not-allowed disabled:bg-gray-100 disabled:text-gray-500"
+                                >
+                                    <option value="">Selecciona un ciclo académico</option>
 
-                                    <span class="font-semibold text-gray-700">
-                                        Semestre {{ $periodoActivo->semestre }}
-                                    </span>
+                                    @foreach ($ciclosDisponibles as $ciclo)
+                                        <option value="{{ $ciclo->id }}">
+                                            {{ $ciclo->etiquetaCicloAcademico() }}
+                                        </option>
+                                    @endforeach
+                                </select>
 
-                                    <span class="mx-1 text-gray-400">
-                                        ·
-                                    </span>
+                            @else
 
-                                    <span class="text-gray-600">
-                                        {{ $periodoActivo->anio }}
-                                    </span>
+                                <div class="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2.5 text-sm">
 
-                                @else
+                                    @if ($periodoActivo)
 
-                                    <span class="text-amber-600">
-                                        No existe un período académico activo.
-                                    </span>
+                                        <span class="font-semibold text-gray-700">
+                                            Semestre {{ $periodoActivo->semestre }}
+                                        </span>
 
-                                @endif
+                                        <span class="mx-1 text-gray-400">
+                                            ·
+                                        </span>
 
-                            </div>
+                                        <span class="text-gray-600">
+                                            {{ $periodoActivo->anio }}
+                                        </span>
+
+                                    @else
+
+                                        <span class="text-amber-600">
+                                            No existen ciclos académicos disponibles.
+                                        </span>
+
+                                    @endif
+
+                                    @if (Route::has('docente.configuracion.periodos'))
+                                        <a
+                                            href="{{ route('docente.configuracion.periodos') }}"
+                                            class="ml-2 text-xs font-semibold text-indigo-600 hover:underline"
+                                        >
+                                            Configurar ciclos
+                                        </a>
+                                    @endif
+
+                                </div>
+
+                            @endif
+
+                            @error('periodoId')
+                                <p class="mt-1 text-xs text-red-600">
+                                    {{ $message }}
+                                </p>
+                            @enderror
+
+                        </div>
+
+
+                        {{-- Nombre del aula para la clase --}}
+                        <div>
+
+                            <label
+                                for="aula"
+                                class="mb-1.5 block text-sm font-medium text-gray-700"
+                            >
+                                Nombre del aula para la clase
+                            </label>
+
+                            <input
+                                id="aula"
+                                type="text"
+                                wire:model="aula"
+                                maxlength="120"
+                                placeholder="Ej. Salón 204 - Bloque B"
+                                autocomplete="off"
+                                @disabled($periodoSoloLectura)
+                                class="w-full rounded-lg border border-gray-300 px-3 py-2.5 text-sm text-gray-800 outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 disabled:cursor-not-allowed disabled:bg-gray-100 disabled:text-gray-500"
+                            >
+
+                            @error('aula')
+                                <p class="mt-1 text-xs text-red-600">
+                                    {{ $message }}
+                                </p>
+                            @enderror
 
                         </div>
 
@@ -204,7 +311,8 @@
                                 id="fechaCreacion"
                                 type="date"
                                 wire:model="fechaCreacion"
-                                class="w-full rounded-lg border border-gray-300 px-3 py-2.5 text-sm text-gray-800 outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
+                                @disabled($periodoSoloLectura)
+                                class="w-full rounded-lg border border-gray-300 px-3 py-2.5 text-sm text-gray-800 outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 disabled:cursor-not-allowed disabled:bg-gray-100 disabled:text-gray-500"
                             >
 
                             @error('fechaCreacion')
@@ -231,7 +339,8 @@
                                 <select
                                     id="jornada"
                                     wire:model="jornada"
-                                    class="w-full rounded-lg border border-gray-300 px-3 py-2.5 text-sm text-gray-800 outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
+                                    @disabled($periodoSoloLectura)
+                                    class="w-full rounded-lg border border-gray-300 px-3 py-2.5 text-sm text-gray-800 outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 disabled:cursor-not-allowed disabled:bg-gray-100 disabled:text-gray-500"
                                 >
                                     <option value="">Selecciona una jornada</option>
 
@@ -265,7 +374,8 @@
                                 <select
                                     id="diaClase"
                                     wire:model="diaClase"
-                                    class="w-full rounded-lg border border-gray-300 px-3 py-2.5 text-sm text-gray-800 outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
+                                    @disabled($periodoSoloLectura)
+                                    class="w-full rounded-lg border border-gray-300 px-3 py-2.5 text-sm text-gray-800 outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 disabled:cursor-not-allowed disabled:bg-gray-100 disabled:text-gray-500"
                                 >
                                     <option value="">Selecciona un día</option>
 
@@ -305,7 +415,8 @@
                                     id="horaInicio"
                                     type="time"
                                     wire:model="horaInicio"
-                                    class="w-full rounded-lg border border-gray-300 px-3 py-2.5 text-sm text-gray-800 outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
+                                    @disabled($periodoSoloLectura)
+                                    class="w-full rounded-lg border border-gray-300 px-3 py-2.5 text-sm text-gray-800 outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 disabled:cursor-not-allowed disabled:bg-gray-100 disabled:text-gray-500"
                                 >
 
                                 @error('horaInicio')
@@ -330,7 +441,8 @@
                                     id="horaFin"
                                     type="time"
                                     wire:model="horaFin"
-                                    class="w-full rounded-lg border border-gray-300 px-3 py-2.5 text-sm text-gray-800 outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
+                                    @disabled($periodoSoloLectura)
+                                    class="w-full rounded-lg border border-gray-300 px-3 py-2.5 text-sm text-gray-800 outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 disabled:cursor-not-allowed disabled:bg-gray-100 disabled:text-gray-500"
                                 >
 
                                 @error('horaFin')
@@ -363,6 +475,7 @@
                             <button
                                 type="submit"
                                 wire:loading.attr="disabled"
+                                @disabled($periodoSoloLectura)
                                 class="inline-flex items-center justify-center gap-2 rounded-lg bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-60"
                             >
 
@@ -388,6 +501,9 @@
                 {{-- ================================================= --}}
 
                 @if ($grupo)
+                    @php
+                        $grupoSoloLectura = $periodoSoloLectura || ! $grupo->esEditable();
+                    @endphp
 
                     <section class="rounded-xl border border-gray-200 bg-white p-6 shadow-sm">
 
@@ -404,9 +520,14 @@
                                     <div class="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm text-gray-500">
 
                                         <span>
-                                            Semestre {{ $grupo->semestre }}
-                                            · {{ $grupo->anio }}
+                                            {{ $grupo->etiquetaCiclo() }}
                                         </span>
+
+                                        @if (! empty($grupo->aula))
+                                            <span>
+                                                Aula: {{ $grupo->aula }}
+                                            </span>
+                                        @endif
 
                                         @if ($grupo->hora_inicio && $grupo->hora_fin)
 
@@ -465,10 +586,27 @@
                                     wire:model.live.debounce.300ms="busqueda"
                                     placeholder="Nombre o correo electrónico..."
                                     autocomplete="off"
-                                    class="w-full rounded-lg border border-gray-300 py-2.5 pl-10 pr-3 text-sm text-gray-800 outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
+                                    @disabled($grupoSoloLectura)
+                                    class="w-full rounded-lg border border-gray-300 py-2.5 pl-10 pr-3 text-sm text-gray-800 outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 disabled:cursor-not-allowed disabled:bg-gray-100 disabled:text-gray-500"
                                 >
 
                             </div>
+
+                            @if ($grupoSoloLectura)
+                                <p class="mt-1.5 text-xs font-medium text-amber-700">
+                                    Período cerrado: no puedes agregar ni retirar estudiantes en este grupo.
+                                </p>
+                            @elseif ($cobrosActivo)
+                                <p class="mt-1.5 text-xs text-blue-700">
+                                    Cobros y Pagos está activo: solo se pueden agregar estudiantes matriculados.
+                                </p>
+                            @endif
+
+                            @error('agregarEstudiante')
+                                <div class="mt-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-700">
+                                    {{ $message }}
+                                </div>
+                            @enderror
 
                         </div>
 
@@ -488,14 +626,32 @@
                                     <div class="divide-y divide-gray-100 rounded-lg border border-gray-200">
 
                                         @foreach ($estudiantes as $estudiante)
+                                            @php
+                                                $estaMatriculadoRes = ! $cobrosActivo
+                                                    || (bool) ($estudiantesMatriculadosMap[(int) $estudiante->id] ?? false);
+                                            @endphp
 
                                             <div class="flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
 
                                                 <div class="min-w-0">
 
-                                                    <p class="truncate text-sm font-semibold text-gray-800">
-                                                        {{ $estudiante->user->name }}
-                                                    </p>
+                                                    <div class="flex flex-wrap items-center gap-2">
+                                                        <p class="truncate text-sm font-semibold text-gray-800">
+                                                            {{ $estudiante->user->name }}
+                                                        </p>
+
+                                                        @if ($cobrosActivo)
+                                                            @if ($estaMatriculadoRes)
+                                                                <span class="inline-flex rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
+                                                                    Matriculado
+                                                                </span>
+                                                            @else
+                                                                <span class="inline-flex rounded-full bg-rose-50 px-2 py-0.5 text-[10px] font-semibold text-rose-700">
+                                                                    Sin matrícula
+                                                                </span>
+                                                            @endif
+                                                        @endif
+                                                    </div>
 
                                                     <p class="truncate text-xs text-gray-500">
                                                         {{ $estudiante->user->email }}
@@ -510,6 +666,16 @@
                                                         Ya pertenece al grupo
                                                     </span>
 
+                                                @elseif ($cobrosActivo && ! $estaMatriculadoRes)
+
+                                                    <button
+                                                        type="button"
+                                                        disabled
+                                                        class="inline-flex w-fit cursor-not-allowed items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-600 opacity-80"
+                                                    >
+                                                        No matriculado
+                                                    </button>
+
                                                 @else
 
                                                     <button
@@ -517,6 +683,7 @@
                                                         wire:click="agregar({{ $estudiante->id }})"
                                                         wire:loading.attr="disabled"
                                                         wire:target="agregar({{ $estudiante->id }})"
+                                                        @disabled($grupoSoloLectura)
                                                         class="inline-flex w-fit items-center gap-1 rounded-lg bg-indigo-600 px-3 py-2 text-xs font-semibold text-white transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-60"
                                                     >
 
@@ -618,6 +785,7 @@
                                                     wire:click="quitar({{ $estudiante->id }})"
                                                     wire:loading.attr="disabled"
                                                     wire:target="quitar({{ $estudiante->id }})"
+                                                    @disabled($grupoSoloLectura)
                                                     class="shrink-0 rounded-lg border border-red-200 px-3 py-1.5 text-xs font-semibold text-red-600 transition hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-60"
                                                 >
 
@@ -752,8 +920,14 @@
                             </div>
 
                             <div class="mt-1 text-sm text-slate-500">
-                                Sem {{ $grupoItem->semestre }} · {{ $grupoItem->anio }}
+                                {{ $grupoItem->etiquetaCiclo() }}
                             </div>
+
+                            @if (! empty($grupoItem->aula))
+                                <div class="mt-0.5 truncate text-xs text-slate-500">
+                                    Aula: {{ $grupoItem->aula }}
+                                </div>
+                            @endif
 
                             @if ($grupoItem->hora_inicio && $grupoItem->hora_fin)
 
@@ -805,9 +979,10 @@
     <button
         type="button"
         wire:click="editar({{ $grupoItem->id }})"
+        @disabled($periodoSoloLectura || ! $grupoItem->esEditable())
         title="Editar grupo"
         aria-label="Editar grupo"
-        class="flex h-9 w-9 items-center justify-center rounded-lg text-gray-500 transition hover:text-indigo-600"
+        class="flex h-9 w-9 items-center justify-center rounded-lg text-gray-500 transition hover:text-indigo-600 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:text-gray-500"
     >
 
         <svg
@@ -828,9 +1003,10 @@
     <button
         type="button"
         wire:click="solicitarEliminacion({{ $grupoItem->id }})"
+        @disabled($periodoSoloLectura || ! $grupoItem->esEditable())
         title="Eliminar grupo"
         aria-label="Eliminar grupo"
-        class="flex h-9 w-9 items-center justify-center rounded-lg text-gray-500 transition hover:text-red-600"
+        class="flex h-9 w-9 items-center justify-center rounded-lg text-gray-500 transition hover:text-red-600 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:text-gray-500"
     >
 
         <svg
@@ -957,6 +1133,125 @@
 
     @endif
 
+
+    {{-- ========================================================== --}}
+    {{-- MODAL IMPORTAR ESTRUCTURA DE PERÍODO ANTERIOR              --}}
+    {{-- ========================================================== --}}
+
+    @if ($mostrarModalImportarEstructura)
+
+        <div
+            class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4"
+        >
+
+            <div
+                class="w-full max-w-lg rounded-2xl bg-white p-6 shadow-2xl"
+            >
+
+                <div class="flex items-start justify-between gap-4">
+                    <div>
+                        <h3 class="text-lg font-bold text-gray-800">
+                            Importar estructura de período anterior
+                        </h3>
+
+                        <p class="mt-1 text-sm text-gray-500">
+                            Copia tus asignaturas hacia el período activo seleccionado ({{ $periodoSeleccionadoEtiqueta }}).
+                        </p>
+                    </div>
+
+                    <button
+                        type="button"
+                        wire:click="cerrarModalImportarEstructura"
+                        aria-label="Cerrar modal"
+                        class="rounded-lg p-1 text-gray-400 transition hover:bg-gray-100 hover:text-gray-600"
+                    >
+                        <svg class="h-5 w-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+                        </svg>
+                    </button>
+                </div>
+
+                <div class="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs leading-5 text-amber-900">
+                    <strong class="font-semibold">Importante:</strong> esta acción <strong>NO</strong> copia estudiantes, notas, asistencias, actividades, quizzes ni horas de clase (<code class="font-semibold">hora_inicio</code> y <code class="font-semibold">hora_fin</code> quedan vacíos para que asignes los nuevos horarios).
+                </div>
+
+                <form wire:submit.prevent="confirmarImportarEstructura" class="mt-5 space-y-4">
+                    <div>
+                        <label
+                            for="importarPeriodoOrigenId"
+                            class="mb-1.5 block text-sm font-medium text-gray-700"
+                        >
+                            Período de origen
+                        </label>
+
+                        <select
+                            id="importarPeriodoOrigenId"
+                            wire:model="importarPeriodoOrigenId"
+                            class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-800 outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
+                        >
+                            <option value="">Selecciona un período anterior</option>
+                            @foreach ($periodosOrigenImportacion as $periodoOrigen)
+                                <option value="{{ $periodoOrigen->id }}">
+                                    {{ $periodoOrigen->etiquetaFiltro() }}
+                                </option>
+                            @endforeach
+                        </select>
+
+                        @error('importarPeriodoOrigenId')
+                            <p class="mt-1 text-xs font-medium text-red-600">
+                                {{ $message }}
+                            </p>
+                        @enderror
+                    </div>
+
+                    <label class="flex items-start gap-2.5 rounded-xl border border-gray-200 bg-gray-50 px-3.5 py-3 text-sm text-gray-700 cursor-pointer">
+                        <input
+                            type="checkbox"
+                            wire:model="importarCopiarEvaluaciones"
+                            class="mt-0.5 h-4 w-4 rounded border-gray-300 text-indigo-600 focus:ring-indigo-500"
+                        >
+                        <span>
+                            Copiar estructura de evaluaciones y porcentajes (sin calificaciones)
+                        </span>
+                    </label>
+
+                    @error('importar')
+                        <div class="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-700">
+                            {{ $message }}
+                        </div>
+                    @enderror
+
+                    <div class="flex justify-end gap-3 pt-2">
+                        <button
+                            type="button"
+                            wire:click="cerrarModalImportarEstructura"
+                            class="rounded-lg border border-gray-300 px-4 py-2 text-sm font-semibold text-gray-700 transition hover:bg-gray-50"
+                        >
+                            Cancelar
+                        </button>
+
+                        <button
+                            type="submit"
+                            wire:loading.attr="disabled"
+                            wire:target="confirmarImportarEstructura"
+                            class="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-60"
+                        >
+                            <span wire:loading.remove wire:target="confirmarImportarEstructura">
+                                Importar estructura
+                            </span>
+
+                            <span wire:loading wire:target="confirmarImportarEstructura">
+                                Importando...
+                            </span>
+                        </button>
+                    </div>
+                </form>
+
+            </div>
+
+        </div>
+
+    @endif
 
     {{-- ========================================================== --}}
     {{-- MODAL CONFIRMAR ELIMINACIÓN                               --}}

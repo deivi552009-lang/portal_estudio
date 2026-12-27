@@ -1,4 +1,4 @@
-<div class="min-h-screen bg-slate-50" @if (! $mostrarModalAnular) wire:poll.visible.5s @endif>
+<div class="min-h-screen bg-slate-50" @if (! $mostrarModalAnular && ! $periodoSoloLectura) wire:poll.visible.5s @endif>
     <div class="mx-auto max-w-7xl px-6 py-6">
 
         {{-- ENCABEZADO --}}
@@ -47,6 +47,17 @@
                 {{ session('mensaje') }}
             </div>
         @endif
+
+        <div class="mb-5 space-y-3">
+            @include('components.docente.partials.filtro-periodo')
+            @include('components.docente.partials.banner-solo-lectura', ['detalle' => 'Este ciclo está cerrado. Puedes consultar el historial de monitoreo y alertas, pero no anular exámenes ni cancelar anulaciones.'])
+        </div>
+
+        @error('periodo')
+            <div class="mb-5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-800">
+                {{ $message }}
+            </div>
+        @enderror
 
         @error('grupo')
             <div class="mb-5 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-700">
@@ -236,7 +247,7 @@
                                         </span>
                                     @endif
 
-                                    @if ($evaluacionSeleccionada !== null)
+                                    @if ($evaluacionSeleccionada !== null && ! $periodoSoloLectura)
                                         @if ($resumen['anulado'])
                                             <button
                                                 type="button"
@@ -552,6 +563,7 @@
                             wire:click="confirmarAnularExamen"
                             wire:loading.attr="disabled"
                             wire:target="confirmarAnularExamen"
+                            @disabled($periodoSoloLectura)
                             class="rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-60"
                         >
                             Anular

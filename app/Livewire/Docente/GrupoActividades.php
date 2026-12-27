@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Docente;
 
+use App\Livewire\Docente\Concerns\ConFiltroPeriodoDocente;
 use App\Models\Actividad;
 use App\Models\ActividadRespuesta;
 use App\Models\CalendarioEvento;
@@ -29,6 +30,7 @@ use Livewire\WithFileUploads;
 
 class GrupoActividades extends Component
 {
+    use ConFiltroPeriodoDocente;
     use WithFileUploads;
 
     /**
@@ -177,11 +179,51 @@ class GrupoActividades extends Component
         $this->fechaLimite = today()->toDateString();
         $this->horaLimite = '23:59';
 
+        $grupoContexto = null;
+
         if ($grupoId) {
+            $grupoContexto = Grupo::query()
+                ->whereKey($grupoId)
+                ->whereHas('docente', function ($query) {
+                    $query->where('user_id', Auth::id());
+                })
+                ->first();
+
             $this->grupoSeleccionadoId = $grupoId;
 
             session(['docente_ultimo_grupo' => $grupoId]);
         }
+
+        $this->inicializarFiltroPeriodo($grupoContexto);
+    }
+
+    protected function alCambiarPeriodoFiltro(): void
+    {
+        $gruposQuery = Grupo::query()
+            ->whereHas('docente', function ($query) {
+                $query->where('user_id', Auth::id());
+            })
+            ->orderByDesc('anio')
+            ->orderBy('semestre')
+            ->orderBy('id');
+
+        if ($this->tienePeriodosConfigurados) {
+            $this->aplicarFiltroPeriodoAGruposQuery($gruposQuery);
+        }
+
+        $primerGrupoId = $gruposQuery->value('id');
+
+        $this->grupoSeleccionadoId = $primerGrupoId !== null ? (int) $primerGrupoId : null;
+        $this->filtroGrupoId = $primerGrupoId !== null ? (int) $primerGrupoId : null;
+
+        $this->limpiarFormulario();
+        $this->cancelarPublicacionBorradorIa();
+        $this->cancelarEliminacion();
+        $this->cancelarModalMensaje();
+        $this->cancelarMensajeIndividual();
+        $this->cerrarRespuestas();
+        $this->cerrarDetalleRespuesta();
+        $this->resetValidation();
     }
 
     public function updatedGrupoSeleccionadoId($valor): void
@@ -243,9 +285,18 @@ class GrupoActividades extends Component
 
     public function crearActividad(): void
     {
+        if (! $this->asegurarPeriodoEditable()) {
+            return;
+        }
+
         $datos = $this->validarFormulario();
 
         $grupo = $this->obtenerGrupoSeleccionado();
+
+        if (! $this->asegurarPeriodoEditable($grupo)) {
+            return;
+        }
+
         $docente = $this->obtenerDocenteParaGrupo($grupo);
         $porcentaje = $this->porcentajeTaller === '' ? 0.0 : (float) $this->porcentajeTaller;
 
@@ -284,7 +335,11 @@ class GrupoActividades extends Component
 
     public function editar(int $actividadId): void
     {
-        $relaciones = ['evaluacion'];
+        if (! $this->asegurarPeriodoEditable()) {
+            return;
+        }
+
+        $relaciones = ['evaluacion', 'grupo'];
 
         if (ActividadesService::columnasIndividualesDisponibles()) {
             $relaciones[] = 'estudiantes.user:id,name,email';
@@ -299,6 +354,10 @@ class GrupoActividades extends Component
                 });
             })
             ->firstOrFail();
+
+        if (! $this->asegurarPeriodoEditable($actividad->grupo)) {
+            return;
+        }
 
         $this->actividadEditandoId = $actividad->id;
 
@@ -355,6 +414,10 @@ class GrupoActividades extends Component
             return;
         }
 
+        if (! $this->asegurarPeriodoEditable()) {
+            return;
+        }
+
         $datos = $this->validarFormularioEdicionPublicada();
 
         $actividad = Actividad::query()
@@ -370,6 +433,11 @@ class GrupoActividades extends Component
         // Verificamos que el nuevo grupo seleccionado
         // también pertenezca al docente.
         $grupo = $this->obtenerGrupoSeleccionado();
+
+        if (! $this->asegurarPeriodoEditable($actividad->grupo) || ! $this->asegurarPeriodoEditable($grupo)) {
+            return;
+        }
+
         $docente = $this->obtenerDocenteParaGrupo($grupo);
         $porcentaje = $this->porcentajeTaller === '' ? 0.0 : (float) $this->porcentajeTaller;
 
@@ -409,12 +477,21 @@ class GrupoActividades extends Component
 
     public function abrirModalMensaje(int $actividadId): void
     {
+        if (! $this->asegurarPeriodoEditable()) {
+            return;
+        }
+
         $actividad = Actividad::query()
+            ->with('grupo')
             ->whereKey($actividadId)
             ->whereHas('grupo.docente', function ($query) {
                 $query->where('user_id', Auth::id());
             })
             ->firstOrFail();
+
+        if (! $this->asegurarPeriodoEditable($actividad->grupo)) {
+            return;
+        }
 
         if (mb_strtolower($actividad->tipo, 'UTF-8') !== 'taller') {
             abort(403, 'Esta opción solo está disponible para talleres.');
@@ -427,16 +504,25 @@ class GrupoActividades extends Component
 
     public function guardarMensajeDocente(): void
     {
+        if (! $this->asegurarPeriodoEditable()) {
+            return;
+        }
+
         $datos = $this->validate([
             'mensajeDocente' => ['nullable', 'string', 'max:5000'],
         ]);
 
         $actividad = Actividad::query()
+            ->with('grupo')
             ->whereKey($this->actividadMensajeId)
             ->whereHas('grupo.docente', function ($query) {
                 $query->where('user_id', Auth::id());
             })
             ->firstOrFail();
+
+        if (! $this->asegurarPeriodoEditable($actividad->grupo)) {
+            return;
+        }
 
         if (mb_strtolower($actividad->tipo, 'UTF-8') !== 'taller') {
             abort(403, 'Esta opción solo está disponible para talleres.');
@@ -503,7 +589,12 @@ class GrupoActividades extends Component
 
     public function solicitarEliminacion(int $actividadId): void
     {
+        if (! $this->asegurarPeriodoEditable()) {
+            return;
+        }
+
         $actividad = Actividad::query()
+            ->with('grupo')
             ->whereKey($actividadId)
             ->whereHas('grupo', function ($query) {
                 $query->whereHas('docente', function ($q) {
@@ -511,6 +602,10 @@ class GrupoActividades extends Component
                 });
             })
             ->firstOrFail();
+
+        if (! $this->asegurarPeriodoEditable($actividad->grupo)) {
+            return;
+        }
 
         $this->actividadEliminarId = $actividad->id;
         $this->mostrarConfirmacionEliminar = true;
@@ -528,7 +623,12 @@ class GrupoActividades extends Component
             return;
         }
 
+        if (! $this->asegurarPeriodoEditable()) {
+            return;
+        }
+
         $actividad = Actividad::query()
+            ->with('grupo')
             ->whereKey($this->actividadEliminarId)
             ->whereHas('grupo', function ($query) {
                 $query->whereHas('docente', function ($q) {
@@ -536,6 +636,10 @@ class GrupoActividades extends Component
                 });
             })
             ->firstOrFail();
+
+        if (! $this->asegurarPeriodoEditable($actividad->grupo)) {
+            return;
+        }
 
         $archivo = $actividad->archivo;
         $actividadId = $actividad->id;
@@ -763,12 +867,21 @@ class GrupoActividades extends Component
             return;
         }
 
+        if (! $this->asegurarPeriodoEditable()) {
+            return;
+        }
+
         $docente = $this->autorizarDocenteBorradores();
         $this->limpiarImagenesTemporalesBorrador($docente);
 
         $borrador = IaBorradorTaller::delDocente($docente)
             ->borradores()
+            ->with('grupo')
             ->findOrFail($borradorId);
+
+        if (! $this->asegurarPeriodoEditable($borrador->grupo)) {
+            return;
+        }
 
         $this->borradorPublicarId = (int) $borrador->id;
         $this->borradorGrupoId = (int) $borrador->grupo_id;
@@ -899,6 +1012,12 @@ class GrupoActividades extends Component
             return;
         }
 
+        if (! $this->asegurarPeriodoEditable()) {
+            $this->borradorImagenNueva = null;
+
+            return;
+        }
+
         if (! $this->mostrarModalPublicarBorrador || ! $this->borradorPublicarId) {
             $this->borradorImagenNueva = null;
 
@@ -956,6 +1075,11 @@ class GrupoActividades extends Component
     public function eliminarImagenBorradorIa(string $clave): void
     {
         $this->resetValidation('borradorImagenNueva');
+
+        if (! $this->asegurarPeriodoEditable()) {
+            return;
+        }
+
         $claveNorm = mb_strtolower(trim($clave), 'UTF-8');
 
         if (preg_match('/^img\d+$/', $claveNorm) !== 1) {
@@ -1006,10 +1130,19 @@ class GrupoActividades extends Component
             return;
         }
 
+        if (! $this->asegurarPeriodoEditable()) {
+            return;
+        }
+
         $docente = $this->autorizarDocenteBorradores();
         $borrador = IaBorradorTaller::delDocente($docente)
             ->borradores()
+            ->with('grupo')
             ->findOrFail($this->borradorPublicarId);
+
+        if (! $this->asegurarPeriodoEditable($borrador->grupo)) {
+            return;
+        }
 
         $this->borradorTipoPersonalizado = trim($this->borradorTipoPersonalizado);
 
@@ -1122,8 +1255,18 @@ class GrupoActividades extends Component
             return;
         }
 
+        if (! $this->asegurarPeriodoEditable()) {
+            return;
+        }
+
         $docente = $this->autorizarDocenteBorradores();
-        $borrador = IaBorradorTaller::delDocente($docente)->findOrFail($this->borradorPublicarId);
+        $borrador = IaBorradorTaller::delDocente($docente)
+            ->with('grupo')
+            ->findOrFail($this->borradorPublicarId);
+
+        if (! $this->asegurarPeriodoEditable($borrador->grupo)) {
+            return;
+        }
 
         $this->borradorTipoPersonalizado = trim($this->borradorTipoPersonalizado);
 
@@ -1333,8 +1476,18 @@ class GrupoActividades extends Component
             return;
         }
 
+        if (! $this->asegurarPeriodoEditable()) {
+            return;
+        }
+
         $docente = $this->autorizarDocenteBorradores();
-        $borrador = IaBorradorTaller::delDocente($docente)->findOrFail($borradorId);
+        $borrador = IaBorradorTaller::delDocente($docente)
+            ->with('grupo')
+            ->findOrFail($borradorId);
+
+        if (! $this->asegurarPeriodoEditable($borrador->grupo)) {
+            return;
+        }
 
         $resultado = app(ActividadesService::class)->publicarBorradorEnActividades(
             docente: $docente,
@@ -1363,8 +1516,18 @@ class GrupoActividades extends Component
             return;
         }
 
+        if (! $this->asegurarPeriodoEditable()) {
+            return;
+        }
+
         $docente = $this->autorizarDocenteBorradores();
-        $borrador = IaBorradorTaller::delDocente($docente)->findOrFail($borradorId);
+        $borrador = IaBorradorTaller::delDocente($docente)
+            ->with('grupo')
+            ->findOrFail($borradorId);
+
+        if (! $this->asegurarPeriodoEditable($borrador->grupo)) {
+            return;
+        }
 
         app(ActividadesService::class)->descartarBorradorIa($docente, $borrador);
 
@@ -1434,15 +1597,23 @@ class GrupoActividades extends Component
 
     public function guardarNota(int $respuestaId): void
     {
+        if (! $this->asegurarPeriodoEditable()) {
+            return;
+        }
+
         $nota = $this->notas[$respuestaId] ?? null;
         $comentario = $this->comentarios[$respuestaId] ?? null;
         $respuesta = ActividadRespuesta::query()
-            ->with('actividad')
+            ->with('actividad.grupo')
             ->whereKey($respuestaId)
             ->whereHas('actividad.grupo.docente', function ($query) {
                 $query->where('user_id', Auth::id());
             })
             ->firstOrFail();
+
+        if (! $this->asegurarPeriodoEditable($respuesta->actividad?->grupo)) {
+            return;
+        }
 
         if (
             mb_strtolower($respuesta->actividad->tipo, 'UTF-8') !== 'taller'
@@ -1496,13 +1667,21 @@ class GrupoActividades extends Component
 
     public function abrirMensajeIndividual(int $respuestaId): void
     {
+        if (! $this->asegurarPeriodoEditable()) {
+            return;
+        }
+
         $respuesta = ActividadRespuesta::query()
-            ->with('actividad')
+            ->with('actividad.grupo')
             ->whereKey($respuestaId)
             ->whereHas('actividad.grupo.docente', function ($query) {
                 $query->where('user_id', Auth::id());
             })
             ->firstOrFail();
+
+        if (! $this->asegurarPeriodoEditable($respuesta->actividad?->grupo)) {
+            return;
+        }
 
         if (mb_strtolower($respuesta->actividad->tipo, 'UTF-8') !== 'taller') {
             abort(403, 'Los mensajes individuales solo están disponibles para talleres.');
@@ -1515,6 +1694,10 @@ class GrupoActividades extends Component
 
     public function guardarMensajeIndividual(): void
     {
+        if (! $this->asegurarPeriodoEditable()) {
+            return;
+        }
+
         $datos = $this->validate([
             'mensajeDocenteIndividual' => ['nullable', 'string', 'max:5000'],
         ]);
@@ -1524,12 +1707,16 @@ class GrupoActividades extends Component
         }
 
         $respuesta = ActividadRespuesta::query()
-            ->with('actividad')
+            ->with('actividad.grupo')
             ->whereKey($this->respuestaMensajeId)
             ->whereHas('actividad.grupo.docente', function ($query) {
                 $query->where('user_id', Auth::id());
             })
             ->firstOrFail();
+
+        if (! $this->asegurarPeriodoEditable($respuesta->actividad?->grupo)) {
+            return;
+        }
 
         if (mb_strtolower($respuesta->actividad->tipo, 'UTF-8') !== 'taller') {
             abort(403, 'Los mensajes individuales solo están disponibles para talleres.');
@@ -1559,8 +1746,7 @@ class GrupoActividades extends Component
 
     public function render()
     {
-
-        $grupos = Grupo::query()
+        $gruposQuery = Grupo::query()
             ->with([
                 'materia',
                 'docente.user',
@@ -1574,12 +1760,21 @@ class GrupoActividades extends Component
                         ]);
                 },
             ])
+            ->when(
+                $this->tienePeriodosConfigurados && Grupo::columnaPeriodoDisponible(),
+                fn ($query) => $query->with('periodo')
+            )
             ->whereHas('docente', function ($query) {
                 $query->where('user_id', Auth::id());
             })
             ->orderByDesc('anio')
-            ->orderBy('semestre')
-            ->get();
+            ->orderBy('semestre');
+
+        if ($this->tienePeriodosConfigurados) {
+            $this->aplicarFiltroPeriodoAGruposQuery($gruposQuery);
+        }
+
+        $grupos = $gruposQuery->get();
 
         $actividades = $grupos
             ->flatMap(function ($grupo) {
@@ -1692,15 +1887,25 @@ class GrupoActividades extends Component
         $docenteActual = $grupos->first()?->docente ?? Auth::user()?->docente;
 
         if ($docenteActual instanceof Docente && self::tablaBorradoresIaDisponible()) {
-            $borradoresIa = IaBorradorTaller::delDocente($docenteActual)
-                ->borradores()
-                ->with(['grupo.materia', 'guiaEstudio:id,titulo'])
-                ->when(
-                    $this->filtroGrupoId !== null,
-                    fn ($query) => $query->where('grupo_id', $this->filtroGrupoId)
-                )
-                ->latest('id')
-                ->get();
+            $gruposIdsPeriodo = $grupos->pluck('id')->map(static fn ($id): int => (int) $id)->all();
+
+            if ($this->tienePeriodosConfigurados && $gruposIdsPeriodo === []) {
+                $borradoresIa = collect();
+            } else {
+                $borradoresIa = IaBorradorTaller::delDocente($docenteActual)
+                    ->borradores()
+                    ->with(['grupo.materia', 'guiaEstudio:id,titulo'])
+                    ->when(
+                        $this->tienePeriodosConfigurados,
+                        fn ($query) => $query->whereIn('grupo_id', $gruposIdsPeriodo)
+                    )
+                    ->when(
+                        $this->filtroGrupoId !== null,
+                        fn ($query) => $query->where('grupo_id', $this->filtroGrupoId)
+                    )
+                    ->latest('id')
+                    ->get();
+            }
         }
 
         $disponibleBorrador = 0.0;

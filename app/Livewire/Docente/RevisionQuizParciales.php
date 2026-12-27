@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Docente;
 
+use App\Livewire\Docente\Concerns\ConFiltroPeriodoDocente;
 use App\Models\Docente;
 use App\Models\EvaluacionDigital;
 use App\Models\EvaluacionDigitalIntento;
@@ -19,6 +20,8 @@ use Livewire\Component;
 
 class RevisionQuizParciales extends Component
 {
+    use ConFiltroPeriodoDocente;
+
     public ?int $grupoSeleccionadoId = null;
 
     public string $filtroEstado = 'pendientes';
@@ -41,6 +44,7 @@ class RevisionQuizParciales extends Component
     public function mount(): void
     {
         $this->docente();
+        $this->inicializarFiltroPeriodo();
 
         $grupos = $this->gruposPropios();
         $ultimoGrupo = (int) session('docente_revision_ultimo_grupo', 0);
@@ -50,6 +54,14 @@ class RevisionQuizParciales extends Component
             ?? $grupos->first()?->id;
 
         $this->filtroEstado = 'pendientes';
+    }
+
+    protected function alCambiarPeriodoFiltro(): void
+    {
+        $this->gruposPropiosCache = null;
+        $grupos = $this->gruposPropios();
+        $this->grupoSeleccionadoId = $grupos->first()?->id;
+        $this->limpiarSeleccion();
     }
 
     public function updatedGrupoSeleccionadoId(mixed $valor): void
@@ -150,6 +162,10 @@ class RevisionQuizParciales extends Component
             return;
         }
 
+        if (! $this->asegurarPeriodoEditable($intento->evaluacionDigital?->grupo)) {
+            return;
+        }
+
         try {
             app(CorreccionDigitalService::class)->guardarValoraciones(
                 $intento,
@@ -237,6 +253,12 @@ class RevisionQuizParciales extends Component
             return;
         }
 
+        if (! $this->asegurarPeriodoEditable($intento->evaluacionDigital?->grupo)) {
+            $this->trasladoPendiente = null;
+
+            return;
+        }
+
         $servicio = app(TrasladoNotaParcialService::class);
         $destino = $servicio->destino($intento);
 
@@ -282,15 +304,21 @@ class RevisionQuizParciales extends Component
 
         $docente = $this->docente();
 
+        $grupoSeleccionado = $this->gruposPropios($docente)->firstWhere('id', $this->grupoSeleccionadoId);
+
         if (
             $this->grupoSeleccionadoId === null
-            || ! $this->gruposPropios($docente)->contains('id', $this->grupoSeleccionadoId)
+            || $grupoSeleccionado === null
         ) {
             $this->addError(
                 'grupo',
                 'El grupo seleccionado no pertenece al docente autenticado.'
             );
 
+            return;
+        }
+
+        if (! $this->asegurarPeriodoEditable($grupoSeleccionado)) {
             return;
         }
 
@@ -433,9 +461,13 @@ class RevisionQuizParciales extends Component
             return $this->gruposPropiosCache;
         }
 
-        $grupos = $docente
-            ->grupos()
-            ->with('materia')
+        $query = Grupo::query()
+            ->where('docente_id', $docente->id)
+            ->with('materia');
+
+        $this->aplicarFiltroPeriodoAGruposQuery($query);
+
+        $grupos = $query
             ->get()
             ->sortBy(fn (Grupo $grupo) => mb_strtolower($grupo->materia->nombre)
                 .'|'.$grupo->anio

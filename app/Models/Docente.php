@@ -75,6 +75,36 @@ class Docente extends Model
         return $this->hasMany(ReporteDocente::class);
     }
 
+    public function configuracionCobro(): HasOne
+    {
+        return $this->hasOne(ConfiguracionCobro::class);
+    }
+
+    public function tarifasCobro(): HasMany
+    {
+        return $this->hasMany(TarifaCobro::class);
+    }
+
+    public function descuentosCobro(): HasMany
+    {
+        return $this->hasMany(DescuentoCobro::class);
+    }
+
+    public function cobrosEstudiantes(): HasMany
+    {
+        return $this->hasMany(CobroEstudiante::class);
+    }
+
+    public function pagosCobro(): HasMany
+    {
+        return $this->hasMany(PagoCobro::class);
+    }
+
+    public function periodos(): HasMany
+    {
+        return $this->hasMany(Periodo::class);
+    }
+
     public function areaFormateada(): ?string
     {
         $area = trim((string) ($this->getAttribute('area') ?? ''));

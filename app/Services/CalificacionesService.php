@@ -6,6 +6,7 @@ use App\Models\Calificacion;
 use App\Models\Evaluacion;
 use App\Models\Grupo;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class CalificacionesService
 {
@@ -40,6 +41,8 @@ class CalificacionesService
         string $nombre,
         ?float $porcentaje = null
     ): Evaluacion {
+        $this->asegurarGrupoEditable($grupo);
+
         $porcentajeValidado = app(PonderacionService::class)
             ->validarPorcentaje($grupo, $porcentaje);
 
@@ -53,6 +56,8 @@ class CalificacionesService
 
     public function eliminarActividad(Grupo $grupo, int $evaluacionId): void
     {
+        $this->asegurarGrupoEditable($grupo);
+
         Evaluacion::query()
             ->whereKey($evaluacionId)
             ->where('grupo_id', $grupo->id)
@@ -61,6 +66,7 @@ class CalificacionesService
 
     public function guardarNotas(Grupo $grupo, array $datosNotas): void
     {
+        $this->asegurarGrupoEditable($grupo);
         $evaluacionesPermitidas = array_flip($grupo->evaluaciones->pluck('id')->all());
         $estudiantesPermitidos = array_flip($grupo->estudiantes->pluck('id')->all());
         $filasParaGuardar = [];
@@ -191,5 +197,14 @@ class CalificacionesService
         }
 
         return $notasFinales;
+    }
+
+    private function asegurarGrupoEditable(Grupo $grupo): void
+    {
+        if (! $grupo->esEditable()) {
+            throw ValidationException::withMessages([
+                'periodo' => 'El período está cerrado en modo solo lectura. No se pueden modificar evaluaciones ni calificaciones regulares.',
+            ]);
+        }
     }
 }

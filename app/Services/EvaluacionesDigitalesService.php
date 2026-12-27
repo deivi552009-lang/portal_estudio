@@ -587,6 +587,12 @@ class EvaluacionesDigitalesService
     {
         $this->autorizarGrupo($grupo);
 
+        if (! $grupo->esEditable()) {
+            throw ValidationException::withMessages([
+                'periodo' => 'El período está cerrado en modo solo lectura. No se pueden crear evaluaciones digitales.',
+            ]);
+        }
+
         $datos = $this->normalizarDatos($datos);
         $configuracion = $this->configuracionDesde($datos, null);
 
@@ -713,6 +719,12 @@ class EvaluacionesDigitalesService
     ): EvaluacionDigital {
         $borrador->loadMissing('grupo.docente');
         $this->autorizarGrupo($borrador->grupo);
+
+        if (! $borrador->grupo->esEditable()) {
+            throw ValidationException::withMessages([
+                'periodo' => 'El período está cerrado en modo solo lectura. No se pueden editar evaluaciones digitales.',
+            ]);
+        }
 
         $datos = $this->normalizarDatos($datos);
 
@@ -856,6 +868,13 @@ class EvaluacionesDigitalesService
 
         $borrador->loadMissing('grupo.docente');
         $this->autorizarGrupo($borrador->grupo);
+
+        if (! $borrador->grupo->esEditable()) {
+            throw ValidationException::withMessages([
+                'periodo' => 'El período está cerrado en modo solo lectura. No se pueden publicar evaluaciones digitales.',
+            ]);
+        }
+
         $recienPublicada = false;
 
         try {

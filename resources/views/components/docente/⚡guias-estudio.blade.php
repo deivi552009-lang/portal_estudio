@@ -1,6 +1,17 @@
 <div class="min-h-screen bg-slate-50">
     <div class="mx-auto max-w-7xl px-6 py-6">
 
+        <div class="mb-5 space-y-3">
+            @include('components.docente.partials.filtro-periodo')
+            @include('components.docente.partials.banner-solo-lectura')
+        </div>
+
+        @error('periodo')
+            <div class="mb-5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-800">
+                {{ $message }}
+            </div>
+        @enderror
+
         @if (session()->has('mensaje'))
             <div class="mb-5 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-700">
                 {{ session('mensaje') }}
@@ -193,7 +204,8 @@
                         <button
                             type="button"
                             wire:click="abrirNuevaGuia"
-                            @if ($grupos->isEmpty()) disabled @endif
+                            @if ($grupos->isEmpty() || $periodoSoloLectura) disabled @endif
+                            @if ($periodoSoloLectura) title="Período cerrado · Modo solo lectura" @endif
                             class="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
                         >
                             <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -560,8 +572,9 @@
                                                             <button
                                                                 type="button"
                                                                 wire:click="alternarUnidadCompletada({{ $numeroUnidad }})"
+                                                                @disabled($periodoSoloLectura)
                                                                 wire:loading.attr="disabled"
-                                                                class="inline-flex items-center gap-1 rounded-xl px-2.5 py-1 text-xs font-semibold transition {{ $completado ? 'border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100' : 'border border-slate-200 bg-white text-slate-600 hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700' }}"
+                                                                class="inline-flex items-center gap-1 rounded-xl px-2.5 py-1 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-60 {{ $completado ? 'border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100' : 'border border-slate-200 bg-white text-slate-600 hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700' }}"
                                                             >
                                                                 @if ($completado)
                                                                     <span>✓ Completado</span>
@@ -584,25 +597,27 @@
                                                     Puedes pedirle al Asistente IA que extraiga la estructura del documento y la guarde aquí automáticamente.
                                                 </p>
 
-                                                <div class="mt-4 flex flex-wrap items-center justify-center gap-2.5">
-                                                    <button
-                                                        type="button"
-                                                        data-prompt="{{ $promptGenerarTemario }}"
-                                                        data-grupo-id="{{ (int) $guiaTemario->grupo_id }}"
-                                                        @click="$dispatch('abrir-asistente-ia-prompt', { prompt: $el.dataset.prompt, grupoId: Number($el.dataset.grupoId) })"
-                                                        class="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-blue-700"
-                                                    >
-                                                        <span>Generar temario con IA</span>
-                                                    </button>
+                                                @if (! $periodoSoloLectura)
+                                                    <div class="mt-4 flex flex-wrap items-center justify-center gap-2.5">
+                                                        <button
+                                                            type="button"
+                                                            data-prompt="{{ $promptGenerarTemario }}"
+                                                            data-grupo-id="{{ (int) $guiaTemario->grupo_id }}"
+                                                            @click="$dispatch('abrir-asistente-ia-prompt', { prompt: $el.dataset.prompt, grupoId: Number($el.dataset.grupoId) })"
+                                                            class="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-blue-700"
+                                                        >
+                                                            <span>Generar temario con IA</span>
+                                                        </button>
 
-                                                    <button
-                                                        type="button"
-                                                        wire:click="iniciarEdicionTemario"
-                                                        class="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
-                                                    >
-                                                        <span>Crear manualmente</span>
-                                                    </button>
-                                                </div>
+                                                        <button
+                                                            type="button"
+                                                            wire:click="iniciarEdicionTemario"
+                                                            class="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
+                                                        >
+                                                            <span>Crear manualmente</span>
+                                                        </button>
+                                                    </div>
+                                                @endif
                                             @else
                                                 <div class="mx-auto max-w-md rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-800">
                                                     <p class="font-semibold">Generación automática no disponible</p>
@@ -719,7 +734,7 @@
                                             Generado por el Asistente IA · Se puede editar y actualizar en cualquier momento.
                                         </p>
 
-                                        @if ($temarioActual !== null && ! $editandoTemario && $tablaTemariosDisponible)
+                                        @if ($temarioActual !== null && ! $editandoTemario && $tablaTemariosDisponible && ! $periodoSoloLectura)
                                             <button
                                                 type="button"
                                                 wire:click="iniciarEdicionTemario"
@@ -739,7 +754,8 @@
                                             <button
                                                 type="button"
                                                 wire:click="agregarUnidadTemario"
-                                                class="inline-flex w-full items-center justify-center gap-1 rounded-xl border border-blue-200 bg-white px-3 py-2 text-xs font-semibold text-blue-700 transition hover:bg-blue-50"
+                                                @disabled($periodoSoloLectura)
+                                                class="inline-flex w-full items-center justify-center gap-1 rounded-xl border border-blue-200 bg-white px-3 py-2 text-xs font-semibold text-blue-700 transition hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-50"
                                             >
                                                 + Agregar unidad
                                             </button>
@@ -747,8 +763,9 @@
                                             <button
                                                 type="button"
                                                 wire:click="guardarEdicionTemario"
+                                                @disabled($periodoSoloLectura)
                                                 wire:loading.attr="disabled"
-                                                class="w-full rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-blue-700 disabled:opacity-50"
+                                                class="w-full rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
                                             >
                                                 Guardar cambios
                                             </button>
@@ -983,7 +1000,7 @@
                                                         <span>Ver temas</span>
                                                     </button>
 
-                                                    @if ($guia->esBorrador() || $guia->estaPublicada())
+                                                    @if (! $periodoSoloLectura && ($guia->esBorrador() || $guia->estaPublicada()))
                                                         <button
                                                             type="button"
                                                             wire:click="abrirEditarGuia({{ $guia->id }})"
@@ -998,6 +1015,7 @@
                                                     @endif
 
                                                     {{-- Menú Más opciones (⋮) --}}
+                                                    @if ($guia->esArchivo() || ! $periodoSoloLectura)
                                                     <div class="relative shrink-0" x-data="{ open: false }" @click.outside="open = false">
                                                         <button
                                                             type="button"
@@ -1032,65 +1050,68 @@
                                                                 </a>
                                                             @endif
 
-                                                            @if ($guia->esBorrador())
+                                                            @if (! $periodoSoloLectura)
+                                                                @if ($guia->esBorrador())
+                                                                    <button
+                                                                        type="button"
+                                                                        wire:click="publicarGuia({{ $guia->id }})"
+                                                                        @click="open = false"
+                                                                        class="flex w-full items-center gap-2 px-3.5 py-2 text-left text-xs font-medium text-emerald-700 hover:bg-emerald-50"
+                                                                    >
+                                                                        <svg class="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7" />
+                                                                        </svg>
+                                                                        <span>Publicar</span>
+                                                                    </button>
+                                                                @endif
+
+                                                                @if (! $guia->estaArchivada())
+                                                                    <button
+                                                                        type="button"
+                                                                        wire:click="solicitarArchivar({{ $guia->id }})"
+                                                                        @click="open = false"
+                                                                        class="flex w-full items-center gap-2 px-3.5 py-2 text-left text-xs font-medium text-slate-700 hover:bg-slate-50"
+                                                                    >
+                                                                        <svg class="h-3.5 w-3.5 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M5 8h14M5 8a2 2 0 110-4h14a2 2 0 110 4M5 8v10a2 2 0 002 2h10a2 2 0 002-2V8m-9 4h4" />
+                                                                        </svg>
+                                                                        <span>Archivar</span>
+                                                                    </button>
+                                                                @endif
+
+                                                                @if ($guia->estaArchivada())
+                                                                    <button
+                                                                        type="button"
+                                                                        wire:click="restaurarGuia({{ $guia->id }})"
+                                                                        @click="open = false"
+                                                                        title="Restaurar guía"
+                                                                        aria-label="Restaurar guía"
+                                                                        class="flex w-full items-center gap-2 px-3.5 py-2 text-left text-xs font-medium text-emerald-700 hover:bg-emerald-50"
+                                                                    >
+                                                                        <svg class="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M3 10h10a8 8 0 018 8v2M3 10l6 6m-6-6l6-6" />
+                                                                        </svg>
+                                                                        <span>Restaurar</span>
+                                                                    </button>
+                                                                @endif
+
                                                                 <button
                                                                     type="button"
-                                                                    wire:click="publicarGuia({{ $guia->id }})"
+                                                                    wire:click="solicitarEliminar({{ $guia->id }})"
                                                                     @click="open = false"
-                                                                    class="flex w-full items-center gap-2 px-3.5 py-2 text-left text-xs font-medium text-emerald-700 hover:bg-emerald-50"
+                                                                    title="Eliminar guía"
+                                                                    aria-label="Eliminar guía"
+                                                                    class="flex w-full items-center gap-2 px-3.5 py-2 text-left text-xs font-medium text-red-600 hover:bg-red-50"
                                                                 >
                                                                     <svg class="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7" />
+                                                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
                                                                     </svg>
-                                                                    <span>Publicar</span>
+                                                                    <span>Eliminar</span>
                                                                 </button>
                                                             @endif
-
-                                                            @if (! $guia->estaArchivada())
-                                                                <button
-                                                                    type="button"
-                                                                    wire:click="solicitarArchivar({{ $guia->id }})"
-                                                                    @click="open = false"
-                                                                    class="flex w-full items-center gap-2 px-3.5 py-2 text-left text-xs font-medium text-slate-700 hover:bg-slate-50"
-                                                                >
-                                                                    <svg class="h-3.5 w-3.5 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M5 8h14M5 8a2 2 0 110-4h14a2 2 0 110 4M5 8v10a2 2 0 002 2h10a2 2 0 002-2V8m-9 4h4" />
-                                                                    </svg>
-                                                                    <span>Archivar</span>
-                                                                </button>
-                                                            @endif
-
-                                                            @if ($guia->estaArchivada())
-                                                                <button
-                                                                    type="button"
-                                                                    wire:click="restaurarGuia({{ $guia->id }})"
-                                                                    @click="open = false"
-                                                                    title="Restaurar guía"
-                                                                    aria-label="Restaurar guía"
-                                                                    class="flex w-full items-center gap-2 px-3.5 py-2 text-left text-xs font-medium text-emerald-700 hover:bg-emerald-50"
-                                                                >
-                                                                    <svg class="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M3 10h10a8 8 0 018 8v2M3 10l6 6m-6-6l6-6" />
-                                                                    </svg>
-                                                                    <span>Restaurar</span>
-                                                                </button>
-                                                            @endif
-
-                                                            <button
-                                                                type="button"
-                                                                wire:click="solicitarEliminar({{ $guia->id }})"
-                                                                @click="open = false"
-                                                                title="Eliminar guía"
-                                                                aria-label="Eliminar guía"
-                                                                class="flex w-full items-center gap-2 px-3.5 py-2 text-left text-xs font-medium text-red-600 hover:bg-red-50"
-                                                            >
-                                                                <svg class="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-                                                                </svg>
-                                                                <span>Eliminar</span>
-                                                            </button>
                                                         </div>
                                                     </div>
+                                                    @endif
                                                 </div>
                                             </div>
                                         </div>
@@ -1831,9 +1852,10 @@
                             <button
                                 type="button"
                                 wire:click="guardarBorrador"
+                                @disabled($periodoSoloLectura)
                                 wire:loading.attr="disabled"
                                 wire:target="guardarBorrador,guardarYPublicar,formArchivo,formImagenNueva"
-                                class="rounded-xl border border-blue-200 bg-blue-50 px-4 py-2 text-xs font-semibold text-blue-700 transition hover:bg-blue-100 disabled:opacity-50"
+                                class="rounded-xl border border-blue-200 bg-blue-50 px-4 py-2 text-xs font-semibold text-blue-700 transition hover:bg-blue-100 disabled:cursor-not-allowed disabled:opacity-50"
                             >
                                 <span wire:loading.remove wire:target="guardarBorrador">Guardar borrador</span>
                                 <span wire:loading wire:target="guardarBorrador">Guardando...</span>
@@ -1843,9 +1865,10 @@
                         <button
                             type="button"
                             wire:click="guardarYPublicar"
+                            @disabled($periodoSoloLectura)
                             wire:loading.attr="disabled"
                             wire:target="guardarBorrador,guardarYPublicar,formArchivo,formImagenNueva"
-                            class="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-blue-700 disabled:opacity-50"
+                            class="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
                         >
                             <svg class="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8" />
@@ -1893,9 +1916,10 @@
                     <button
                         type="button"
                         wire:click="confirmarEliminar"
+                        @disabled($periodoSoloLectura)
                         wire:loading.attr="disabled"
                         wire:target="confirmarEliminar"
-                        class="rounded-xl bg-red-600 px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-red-700 disabled:opacity-50"
+                        class="rounded-xl bg-red-600 px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50"
                     >
                         <span wire:loading.remove wire:target="confirmarEliminar">Eliminar guía</span>
                         <span wire:loading wire:target="confirmarEliminar">Eliminando...</span>
@@ -1939,9 +1963,10 @@
                     <button
                         type="button"
                         wire:click="confirmarArchivar"
+                        @disabled($periodoSoloLectura)
                         wire:loading.attr="disabled"
                         wire:target="confirmarArchivar"
-                        class="rounded-xl bg-amber-600 px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-amber-700 disabled:opacity-50"
+                        class="rounded-xl bg-amber-600 px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-amber-700 disabled:cursor-not-allowed disabled:opacity-50"
                     >
                         <span wire:loading.remove wire:target="confirmarArchivar">Archivar guía</span>
                         <span wire:loading wire:target="confirmarArchivar">Archivando...</span>

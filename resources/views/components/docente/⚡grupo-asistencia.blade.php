@@ -1,5 +1,6 @@
 @php
-    $diaActual = trim((string) ($grupo->dia_clase ?? ''));
+    $grupoDisponible = $grupo !== null;
+    $diaActual = $grupoDisponible ? trim((string) ($grupo->dia_clase ?? '')) : '';
 
     try {
         $fechaCarbon = \Carbon\Carbon::parse($fecha !== '' ? $fecha : today()->toDateString());
@@ -44,11 +45,66 @@
 
 <div class="mx-auto w-full min-w-0 max-w-7xl space-y-5">
 
+    @include('components.docente.partials.filtro-periodo')
+
+    @include('components.docente.partials.banner-solo-lectura')
+
+    @error('periodo')
+        <div role="alert" class="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-medium text-rose-700">
+            {{ $message }}
+        </div>
+    @enderror
+
+    @if (! $grupoDisponible)
+        <div class="grid grid-cols-1 gap-4 rounded-2xl border border-slate-200/80 bg-white px-5 py-3.5 shadow-sm lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] lg:items-center">
+            <div>
+                <h1 class="text-base font-bold tracking-tight text-slate-900 sm:text-lg">Tomar asistencia</h1>
+                <p class="mt-0.5 text-xs text-slate-500">Sin grupos creados en este ciclo</p>
+            </div>
+            <div class="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-100/80 p-1">
+                <a href="{{ route('docente.notas') }}" class="rounded-lg px-3.5 py-1.5 text-xs font-semibold text-slate-600 transition hover:text-slate-900">Notas</a>
+                <a href="{{ route('docente.asistencia') }}" class="rounded-lg bg-white px-3.5 py-1.5 text-xs font-semibold text-blue-600 shadow-sm">Asistencia</a>
+                <a href="{{ route('docente.asistencia.historial') }}" class="rounded-lg px-3.5 py-1.5 text-xs font-semibold text-slate-600 transition hover:text-slate-900">Historial</a>
+            </div>
+            <div class="hidden lg:block"></div>
+        </div>
+
+        <div class="rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-14 text-center shadow-sm">
+            <div class="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-blue-50 text-blue-600">
+                <svg class="h-6 w-6" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M4.5 7.5l2 2 3.5-3.5M13 8h7M4.5 15.5l2 2 3.5-3.5M13 16h7" />
+                </svg>
+            </div>
+            <h2 class="mt-4 text-base font-semibold text-slate-900">
+                Aún no tienes grupos en este ciclo
+            </h2>
+            <p class="mx-auto mt-1 max-w-md text-sm text-slate-500">
+                Para tomar asistencia{{ $periodoSeleccionadoEtiqueta !== '' ? ' en ' . $periodoSeleccionadoEtiqueta : '' }}, primero crea tus grupos o importa la estructura desde un período anterior.
+            </p>
+            <div class="mt-5">
+                <a
+                    href="{{ route('docente.grupos') }}"
+                    class="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 text-xs font-semibold text-white shadow-sm transition hover:bg-blue-700"
+                >
+                    <svg class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 5v14M5 12h14" />
+                    </svg>
+                    Crear mis grupos
+                </a>
+            </div>
+        </div>
+    @else
+
     <div
         wire:key="grupo-asistencia-root-{{ $grupo->id }}"
         x-data="{
             asistencias: @js($asistencias),
             asistenciasOriginales: @js($asistencias),
+            horaInicio: @js($horaInicioClase),
+            horaFin: @js($horaFinClase),
+            horaInicioOriginal: @js($horaInicioClase),
+            horaFinOriginal: @js($horaFinClase),
+            soloLectura: @js($periodoSoloLectura),
             estudiantesMeta: @js($grupo->estudiantes->map(fn ($e) => ['id' => $e->id, 'nombre' => $e->user->name])->values()),
             busqueda: '',
             guardado: false,
@@ -92,7 +148,40 @@
                 return Number(((this.totalPresentes / this.totalEstudiantes) * 100).toFixed(1));
             },
 
+            get duracionClaseTexto() {
+                if (!this.horaInicio || !this.horaFin) {
+                    return '';
+                }
+                const matchInicio = String(this.horaInicio).match(/^(\d{2}):(\d{2})$/);
+                const matchFin = String(this.horaFin).match(/^(\d{2}):(\d{2})$/);
+                if (!matchInicio || !matchFin) {
+                    return '';
+                }
+                const minInicio = Number(matchInicio[1]) * 60 + Number(matchInicio[2]);
+                const minFin = Number(matchFin[1]) * 60 + Number(matchFin[2]);
+                if (minFin <= minInicio) {
+                    return '';
+                }
+                const diff = minFin - minInicio;
+                const horas = Math.floor(diff / 60);
+                const mins = diff % 60;
+                if (horas > 0 && mins > 0) {
+                    return `${horas}h ${mins}m`;
+                }
+                if (horas > 0) {
+                    return `${horas}h`;
+                }
+                return `${mins}m`;
+            },
+
             get tieneCambiosSinGuardar() {
+                const horasCambiaron = String(this.horaInicio ?? '') !== String(this.horaInicioOriginal ?? '')
+                    || String(this.horaFin ?? '') !== String(this.horaFinOriginal ?? '');
+
+                if (horasCambiaron) {
+                    return true;
+                }
+
                 return this.estudiantesMeta.some(e => {
                     const actual = this.asistencias[e.id] ?? { estado: 'presente', observacion: '' };
                     const orig = this.asistenciasOriginales[e.id] ?? { estado: 'presente', observacion: '' };
@@ -132,6 +221,9 @@
             },
 
             cambiarEstado(estudianteId, estado) {
+                if (this.soloLectura) {
+                    return;
+                }
                 if (!this.asistencias[estudianteId]) {
                     this.asistencias[estudianteId] = {
                         estado: 'presente',
@@ -143,6 +235,9 @@
             },
 
             todosPresentes() {
+                if (this.soloLectura) {
+                    return;
+                }
                 this.estudiantesMeta.forEach(e => {
                     const obsActual = this.asistencias[e.id]?.observacion ?? '';
                     this.asistencias[e.id] = {
@@ -160,7 +255,9 @@
                 };
                 this.observacionTemporal = String(this.asistencias[estudianteId]?.observacion ?? '');
                 this.modalAbierto = true;
-                this.$nextTick(() => this.$refs.textareaObservacion?.focus());
+                if (!this.soloLectura) {
+                    this.$nextTick(() => this.$refs.textareaObservacion?.focus());
+                }
             },
 
             cerrarModal() {
@@ -170,7 +267,7 @@
             },
 
             guardarObservacion() {
-                if (!this.estudianteModal) {
+                if (this.soloLectura || !this.estudianteModal) {
                     return;
                 }
                 const estudianteId = this.estudianteModal.id;
@@ -186,7 +283,7 @@
             },
 
             eliminarObservacion() {
-                if (!this.estudianteModal) {
+                if (this.soloLectura || !this.estudianteModal) {
                     return;
                 }
                 const estudianteId = this.estudianteModal.id;
@@ -229,13 +326,15 @@
             },
 
             async guardarAsistencias() {
-                if (Object.keys(this.asistencias).length === 0) {
+                if (this.soloLectura || Object.keys(this.asistencias).length === 0) {
                     return;
                 }
 
-                await $wire.guardarAsistencias(this.asistencias);
+                await $wire.guardarAsistencias(this.asistencias, this.horaInicio ?? '', this.horaFin ?? '');
 
                 this.asistenciasOriginales = JSON.parse(JSON.stringify(this.asistencias));
+                this.horaInicioOriginal = this.horaInicio;
+                this.horaFinOriginal = this.horaFin;
                 this.guardado = true;
 
                 if (this.temporizadorGuardado) {
@@ -250,7 +349,11 @@
         @asistencias-cargadas.window="
             asistencias = JSON.parse(JSON.stringify($event.detail.asistencias ?? {}));
             asistenciasOriginales = JSON.parse(JSON.stringify(asistencias));
-            guardado = false;
+            this.horaInicio = $event.detail.horaInicio ?? '';
+            this.horaFin = $event.detail.horaFin ?? '';
+            horaInicioOriginal = this.horaInicio;
+            horaFinOriginal = this.horaFin;
+            this.guardado = false;
         "
         class="space-y-5"
     >
@@ -426,7 +529,8 @@
                 <button
                     type="button"
                     @click="guardarAsistencias()"
-                    :disabled="totalEstudiantes === 0"
+                    :disabled="soloLectura || totalEstudiantes === 0"
+                    @disabled($periodoSoloLectura)
                     wire:loading.attr="disabled"
                     wire:target="guardarAsistencias"
                     class="inline-flex items-center gap-1.5 rounded-xl bg-slate-800 px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-slate-900 disabled:cursor-not-allowed disabled:opacity-50"
@@ -444,14 +548,68 @@
             </div>
         </div>
 
-        <!-- ENCABEZADO DE SECCIÓN -->
-        <div>
-            <h1 class="text-2xl font-bold tracking-tight text-slate-900">
-                Asistencia del Grupo
-            </h1>
-            <p class="mt-0.5 text-sm text-slate-500">
-                {{ $grupo->materia->nombre }} · {{ $fechaCompletaTexto }}
-            </p>
+        <!-- ENCABEZADO DE SECCIÓN + HORAS DE LA SESIÓN -->
+        <div class="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+            <div>
+                <h1 class="text-2xl font-bold tracking-tight text-slate-900">
+                    Asistencia del Grupo
+                </h1>
+                <p class="mt-0.5 text-sm text-slate-500">
+                    {{ $grupo->materia->nombre }} · {{ $fechaCompletaTexto }}
+                </p>
+            </div>
+
+            <div class="space-y-1">
+                <div class="flex flex-wrap items-center gap-2 rounded-2xl border border-slate-200/80 bg-white px-3.5 py-2 shadow-sm">
+                    <div class="flex items-center gap-1.5 text-xs font-medium text-slate-500">
+                        <svg class="h-4 w-4 text-slate-400" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true">
+                            <circle cx="12" cy="12" r="9" />
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M12 7v5l3 2" />
+                        </svg>
+                        <span class="hidden sm:inline">Horario:</span>
+                    </div>
+
+                    <label class="flex items-center gap-1.5 text-xs text-slate-500">
+                        <span>Hora inicio</span>
+                        <input
+                            type="time"
+                            x-model="horaInicio"
+                            @input="guardado = false"
+                            aria-label="Hora inicio de la sesión"
+                            @disabled($periodoSoloLectura)
+                            class="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-xs font-semibold text-slate-800 transition focus:border-blue-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-100 disabled:cursor-not-allowed disabled:opacity-60"
+                        >
+                    </label>
+
+                    <span class="text-slate-300" aria-hidden="true">–</span>
+
+                    <label class="flex items-center gap-1.5 text-xs text-slate-500">
+                        <span>Hora fin</span>
+                        <input
+                            type="time"
+                            x-model="horaFin"
+                            @input="guardado = false"
+                            aria-label="Hora fin de la sesión"
+                            @disabled($periodoSoloLectura)
+                            class="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-xs font-semibold text-slate-800 transition focus:border-blue-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-100 disabled:cursor-not-allowed disabled:opacity-60"
+                        >
+                    </label>
+
+                    <span
+                        x-show="duracionClaseTexto !== ''"
+                        x-cloak
+                        x-text="duracionClaseTexto"
+                        class="inline-flex items-center rounded-md bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-700 tabular-nums"
+                    ></span>
+                </div>
+
+                @error('horaInicio')
+                    <p class="text-xs font-medium text-rose-600">{{ $message }}</p>
+                @enderror
+                @error('horaFin')
+                    <p class="text-xs font-medium text-rose-600">{{ $message }}</p>
+                @enderror
+            </div>
         </div>
 
         <!-- 4 TARJETAS KPI -->
@@ -657,7 +815,8 @@
                 <button
                     type="button"
                     @click="todosPresentes()"
-                    :disabled="totalEstudiantes === 0"
+                    :disabled="soloLectura || totalEstudiantes === 0"
+                    @disabled($periodoSoloLectura)
                     class="inline-flex w-fit items-center gap-1.5 rounded-xl border border-emerald-200/80 bg-emerald-50 px-3.5 py-2 text-xs font-semibold text-emerald-700 transition hover:bg-emerald-100/80 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                     <svg class="h-3.5 w-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
@@ -739,12 +898,13 @@
                                 type="button"
                                 title="Presente"
                                 aria-label="Presente"
+                                @disabled($periodoSoloLectura)
                                 @click="cambiarEstado({{ $estudiante->id }}, 'presente')"
                                 :aria-pressed="estadoDe({{ $estudiante->id }}) === 'presente'"
                                 :class="estadoDe({{ $estudiante->id }}) === 'presente'
                                     ? 'bg-emerald-600 text-white shadow-sm'
                                     : 'bg-slate-100 text-slate-600 hover:bg-slate-200/70'"
-                                class="inline-flex h-8 w-8 items-center justify-center rounded-lg text-xs font-bold transition focus:outline-none focus:ring-2 focus:ring-emerald-200"
+                                class="inline-flex h-8 w-8 items-center justify-center rounded-lg text-xs font-bold transition focus:outline-none focus:ring-2 focus:ring-emerald-200 disabled:cursor-not-allowed disabled:opacity-60"
                             >
                                 P
                             </button>
@@ -753,12 +913,13 @@
                                 type="button"
                                 title="Tarde"
                                 aria-label="Tarde"
+                                @disabled($periodoSoloLectura)
                                 @click="cambiarEstado({{ $estudiante->id }}, 'tarde')"
                                 :aria-pressed="estadoDe({{ $estudiante->id }}) === 'tarde'"
                                 :class="estadoDe({{ $estudiante->id }}) === 'tarde'
                                     ? 'bg-amber-500 text-white shadow-sm'
                                     : 'bg-slate-100 text-slate-600 hover:bg-slate-200/70'"
-                                class="inline-flex h-8 w-8 items-center justify-center rounded-lg text-xs font-bold transition focus:outline-none focus:ring-2 focus:ring-amber-200"
+                                class="inline-flex h-8 w-8 items-center justify-center rounded-lg text-xs font-bold transition focus:outline-none focus:ring-2 focus:ring-amber-200 disabled:cursor-not-allowed disabled:opacity-60"
                             >
                                 T
                             </button>
@@ -767,12 +928,13 @@
                                 type="button"
                                 title="Excusa"
                                 aria-label="Excusa"
+                                @disabled($periodoSoloLectura)
                                 @click="cambiarEstado({{ $estudiante->id }}, 'excusa')"
                                 :aria-pressed="estadoDe({{ $estudiante->id }}) === 'excusa'"
                                 :class="estadoDe({{ $estudiante->id }}) === 'excusa'
                                     ? 'bg-indigo-600 text-white shadow-sm'
                                     : 'bg-slate-100 text-slate-600 hover:bg-slate-200/70'"
-                                class="inline-flex h-8 w-8 items-center justify-center rounded-lg text-xs font-bold transition focus:outline-none focus:ring-2 focus:ring-indigo-200"
+                                class="inline-flex h-8 w-8 items-center justify-center rounded-lg text-xs font-bold transition focus:outline-none focus:ring-2 focus:ring-indigo-200 disabled:cursor-not-allowed disabled:opacity-60"
                             >
                                 E
                             </button>
@@ -781,12 +943,13 @@
                                 type="button"
                                 title="Ausente"
                                 aria-label="Ausente"
+                                @disabled($periodoSoloLectura)
                                 @click="cambiarEstado({{ $estudiante->id }}, 'ausente')"
                                 :aria-pressed="estadoDe({{ $estudiante->id }}) === 'ausente'"
                                 :class="estadoDe({{ $estudiante->id }}) === 'ausente'
                                     ? 'bg-rose-600 text-white shadow-sm'
                                     : 'bg-slate-100 text-slate-600 hover:bg-slate-200/70'"
-                                class="inline-flex h-8 w-8 items-center justify-center rounded-lg text-xs font-bold transition focus:outline-none focus:ring-2 focus:ring-rose-200"
+                                class="inline-flex h-8 w-8 items-center justify-center rounded-lg text-xs font-bold transition focus:outline-none focus:ring-2 focus:ring-rose-200 disabled:cursor-not-allowed disabled:opacity-60"
                             >
                                 A
                             </button>
@@ -796,9 +959,10 @@
                         <div class="flex w-full min-w-0 md:justify-end">
                             <button
                                 type="button"
+                                @disabled($periodoSoloLectura)
                                 x-show="observacionDe({{ $estudiante->id }}) === ''"
                                 @click="abrirObservacion({{ $estudiante->id }}, @js($nombreEst))"
-                                class="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-600 transition hover:bg-slate-50 hover:text-slate-800"
+                                class="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-600 transition hover:bg-slate-50 hover:text-slate-800 disabled:cursor-not-allowed disabled:opacity-50"
                             >
                                 + Añadir nota
                             </button>
@@ -933,13 +1097,18 @@
                         id="textarea-observacion-asistencia"
                         x-ref="textareaObservacion"
                         x-model="observacionTemporal"
+                        @disabled($periodoSoloLectura)
                         rows="4"
                         maxlength="1000"
                         placeholder="Escribe aquí una nota o comentario sobre la asistencia del estudiante..."
-                        class="w-full resize-y rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm text-slate-800 placeholder-slate-400 transition focus:border-blue-400 focus:outline-none focus:ring-2 focus:ring-blue-100"
+                        class="w-full resize-y rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm text-slate-800 placeholder-slate-400 transition focus:border-blue-400 focus:outline-none focus:ring-2 focus:ring-blue-100 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-500"
                     ></textarea>
                     <p class="mt-1.5 text-[11px] text-slate-400">
-                        Recuerda pulsar «Guardar asistencia» arriba para conservar los cambios en la sesión.
+                        @if ($periodoSoloLectura)
+                            Período cerrado · Modo solo lectura. Las observaciones históricas no admiten cambios.
+                        @else
+                            Recuerda pulsar «Guardar asistencia» arriba para conservar los cambios en la sesión.
+                        @endif
                     </p>
                 </div>
 
@@ -949,8 +1118,9 @@
                             type="button"
                             x-show="tieneNotaEnModal"
                             x-cloak
+                            @disabled($periodoSoloLectura)
                             @click="eliminarObservacion()"
-                            class="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-white px-3 py-2 text-xs font-semibold text-rose-600 transition hover:bg-rose-50"
+                            class="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-white px-3 py-2 text-xs font-semibold text-rose-600 transition hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-50"
                         >
                             Eliminar nota
                         </button>
@@ -967,8 +1137,9 @@
 
                         <button
                             type="button"
+                            @disabled($periodoSoloLectura)
                             @click="guardarObservacion()"
-                            class="rounded-xl bg-slate-800 px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-slate-900"
+                            class="rounded-xl bg-slate-800 px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-slate-900 disabled:cursor-not-allowed disabled:opacity-50"
                         >
                             Guardar nota
                         </button>
@@ -978,5 +1149,6 @@
         </div>
 
     </div>
+    @endif
 
 </div>

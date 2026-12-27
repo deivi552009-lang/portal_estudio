@@ -34,6 +34,17 @@
             </div>
         @endif
 
+        <div class="mb-5 space-y-3">
+            @include('components.docente.partials.filtro-periodo')
+            @include('components.docente.partials.banner-solo-lectura', ['detalle' => 'Este ciclo está cerrado. Puedes consultar borradores, evaluaciones publicadas y descargar PDFs, pero no crear, editar, eliminar ni publicar evaluaciones.'])
+        </div>
+
+        @error('periodo')
+            <div class="mb-5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-800">
+                {{ $message }}
+            </div>
+        @enderror
+
         @error('borrador')
             <div class="mb-5 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-700">
                 {{ $message }}
@@ -87,6 +98,7 @@
                         </p>
 
                         <form wire:submit="generarConfiguracion" class="mt-6 space-y-5">
+                            <fieldset @disabled($periodoSoloLectura) class="space-y-5">
 
                             {{-- GRUPO / MATERIA --}}
                             <div>
@@ -335,6 +347,7 @@
                                 </button>
                             @endif
 
+                            </fieldset>
                         </form>
 
                     @else
@@ -564,10 +577,11 @@
                                                         <button
                                                             type="button"
                                                             wire:click="quitarImagenEvaluacion('{{ $imgClave }}')"
+                                                            @disabled($periodoSoloLectura)
                                                             @click.stop
                                                             title="Quitar {{ $imgClave }}"
                                                             aria-label="Quitar {{ $imgClave }}"
-                                                            class="absolute -right-1.5 -top-1.5 z-10 inline-flex h-5 w-5 items-center justify-center rounded-full border border-slate-200 bg-white text-xs font-bold leading-none text-slate-500 shadow-sm transition hover:border-red-300 hover:bg-red-50 hover:text-red-600"
+                                                            class="absolute -right-1.5 -top-1.5 z-10 inline-flex h-5 w-5 items-center justify-center rounded-full border border-slate-200 bg-white text-xs font-bold leading-none text-slate-500 shadow-sm transition hover:border-red-300 hover:bg-red-50 hover:text-red-600 disabled:cursor-not-allowed disabled:opacity-50"
                                                         >
                                                             ×
                                                         </button>
@@ -737,7 +751,8 @@
                                     <button
                                         type="button"
                                         wire:click="solicitarAgregarPregunta"
-                                        class="flex-1 rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-emerald-700"
+                                        @disabled($periodoSoloLectura)
+                                        class="flex-1 rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
                                     >
                                         Agregar
                                     </button>
@@ -745,7 +760,8 @@
                                     <button
                                         type="button"
                                         wire:click="solicitarCancelarEvaluacion"
-                                        class="rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm font-medium text-slate-600 hover:bg-slate-50"
+                                        @disabled($periodoSoloLectura)
+                                        class="rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm font-medium text-slate-600 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
                                     >
                                         Cancelar
                                     </button>
@@ -776,7 +792,8 @@
                                 wire:click="solicitarPublicacion"
                                 wire:loading.attr="disabled"
                                 wire:target="solicitarPublicacion"
-                                class="mt-2 w-full rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-700 disabled:opacity-50"
+                                @disabled($periodoSoloLectura)
+                                class="mt-2 w-full rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
                             >
                                 <span wire:loading.remove wire:target="solicitarPublicacion">
                                     Publicar
@@ -1268,7 +1285,7 @@
                                                 </div>
 
                                                 <div class="flex shrink-0 items-center gap-1">
-                                                    @if ($pasoDos && ! $borradorPublicado)
+                                                    @if ($pasoDos && ! $borradorPublicado && ! $periodoSoloLectura)
                                                         <button
                                                             type="button"
                                                             wire:click="editarPregunta({{ $indice }})"
@@ -1290,6 +1307,7 @@
                                                         </button>
                                                     @endif
 
+                                                    @if (! $periodoSoloLectura)
                                                     <button
                                                         type="button"
                                                         wire:click="solicitarEliminarPregunta({{ $indice }})"
@@ -1309,6 +1327,7 @@
                                                             <path stroke-linecap="round" stroke-linejoin="round" d="m14.74 9-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 0 1-2.244 2.077H8.084a2.25 2.25 0 0 1-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 0 0-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 0 1 3.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 0 0-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 0 0-7.5 0" />
                                                         </svg>
                                                     </button>
+                                                    @endif
                                                 </div>
                                             </div>
 
@@ -1392,7 +1411,8 @@
                     <button
                         type="button"
                         wire:click="solicitarNuevoBorrador"
-                        class="rounded-lg border border-blue-200 bg-blue-50 px-4 py-2 text-sm font-semibold text-blue-700 transition hover:bg-blue-100"
+                        @disabled($periodoSoloLectura)
+                        class="rounded-lg border border-blue-200 bg-blue-50 px-4 py-2 text-sm font-semibold text-blue-700 transition hover:bg-blue-100 disabled:cursor-not-allowed disabled:opacity-50"
                     >
                         Nueva evaluación
                     </button>
@@ -1487,7 +1507,8 @@
                                 <button
                                     type="button"
                                     wire:click="solicitarEditarBorrador({{ $borrador->id }})"
-                                    class="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
+                                    @disabled($periodoSoloLectura)
+                                    class="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
                                 >
                                     Continuar
                                 </button>
@@ -1495,7 +1516,8 @@
                                 <button
                                     type="button"
                                     wire:click="solicitarEliminarBorrador({{ $borrador->id }})"
-                                    class="rounded-lg border border-red-200 px-4 py-2 text-sm font-semibold text-red-700 transition hover:bg-red-50 disabled:opacity-50"
+                                    @disabled($periodoSoloLectura)
+                                    class="rounded-lg border border-red-200 px-4 py-2 text-sm font-semibold text-red-700 transition hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50"
                                 >
                                     Eliminar
                                 </button>

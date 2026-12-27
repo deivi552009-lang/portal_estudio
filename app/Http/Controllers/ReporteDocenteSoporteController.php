@@ -58,8 +58,12 @@ class ReporteDocenteSoporteController extends Controller
             && $reporte->grupo_id !== null
             && $user->estudiante->grupos()->where('grupos.id', $reporte->grupo_id)->exists();
 
+        $esEstudianteDeTodosGrupos = $user->estudiante !== null
+            && $reporte->destinatario_tipo === ReporteDocente::DESTINATARIO_TODOS_GRUPOS
+            && $user->estudiante->grupos()->where('grupos.docente_id', $reporte->docente_id)->exists();
+
         abort_unless(
-            $esDocenteEmisor || $esEstudianteDestinatario || $esEstudianteDeGrupo,
+            $esDocenteEmisor || $esEstudianteDestinatario || $esEstudianteDeGrupo || $esEstudianteDeTodosGrupos,
             403
         );
 

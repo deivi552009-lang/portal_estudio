@@ -1,15 +1,20 @@
 <?php
 
 use App\Http\Controllers\ActividadArchivoController;
+use App\Http\Controllers\CobroReciboController;
 use App\Http\Controllers\EstudianteActividadArchivoController;
 use App\Http\Controllers\EvaluacionDigitalPdfController;
 use App\Http\Controllers\GuiaEstudioArchivoController;
 use App\Http\Controllers\IaBorradorTallerArchivoController;
+use App\Http\Controllers\InformeFinancieroController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\ReporteDocenteSoporteController;
 use App\Http\Controllers\ReporteSoporteController;
+use App\Livewire\Docente\AnalisisControl;
 use App\Livewire\Docente\Calendario;
+use App\Livewire\Docente\CobrosPagos;
 use App\Livewire\Docente\ConfiguracionInasistencias;
+use App\Livewire\Docente\ConfiguracionPeriodos;
 use App\Livewire\Docente\ConfiguracionPonderaciones;
 use App\Livewire\Docente\Dashboard;
 use App\Livewire\Docente\GrupoActividades;
@@ -80,19 +85,30 @@ Route::middleware(['auth', 'role:docente'])->group(function () {
     Route::get('/docente/grupos', GrupoEstudiantes::class)
         ->name('docente.grupos');
 
-    // Notas de un grupo
+    // Notas (sin grupo para períodos vacíos y con grupo específico)
+    Route::get('/docente/notas', GrupoNotas::class)
+        ->name('docente.notas');
+
     Route::get('/docente/grupo/{grupoId}/notas', GrupoNotas::class)
+        ->whereNumber('grupoId')
         ->name('docente.grupo.notas');
 
     // Registro de asistencia
+    Route::get('/docente/asistencia', GrupoAsistencia::class)
+        ->name('docente.asistencia');
+
     Route::get('/docente/grupo/{grupoId}/asistencia', GrupoAsistencia::class)
+        ->whereNumber('grupoId')
         ->name('docente.grupo.asistencia');
 
     // Historial de asistencia
+    Route::get('/docente/asistencia/historial', HistorialAsistencia::class)
+        ->name('docente.asistencia.historial');
+
     Route::get(
         '/docente/grupo/{grupoId}/asistencia/historial',
         HistorialAsistencia::class
-    )->name('docente.grupo.asistencia.historial');
+    )->whereNumber('grupoId')->name('docente.grupo.asistencia.historial');
 
     // Actividades
     Route::get('/docente/actividades', GrupoActividades::class)
@@ -156,6 +172,10 @@ Route::middleware(['auth', 'role:docente'])->group(function () {
     Route::get('/docente/configuracion/inasistencias', ConfiguracionInasistencias::class)
         ->name('docente.configuracion.inasistencias');
 
+    // Configuración de períodos y calendario
+    Route::get('/docente/configuracion/periodos', ConfiguracionPeriodos::class)
+        ->name('docente.configuracion.periodos');
+
     // Calendario
     Route::get('/docente/calendario', Calendario::class)
         ->name('docente.calendario');
@@ -179,6 +199,37 @@ Route::middleware(['auth', 'role:docente'])->group(function () {
     Route::get('/docente/reportes/docentes/{reporte}/soporte/descargar', [ReporteDocenteSoporteController::class, 'descargar'])
         ->whereNumber('reporte')
         ->name('docente.reportes.docente.soporte.descargar');
+
+    // Cobros y pagos
+    Route::get('/docente/cobros-pagos', CobrosPagos::class)
+        ->name('docente.cobros-pagos');
+
+    Route::get('/docente/cobros-pagos/analisis', AnalisisControl::class)
+        ->name('docente.cobros.analisis');
+
+    Route::get('/docente/cobros-pagos/analisis/informes/{informe}/ver', [InformeFinancieroController::class, 'ver'])
+        ->whereNumber('informe')
+        ->name('docente.cobros.analisis.informe.ver');
+
+    Route::get('/docente/cobros-pagos/analisis/informes/{informe}/descargar', [InformeFinancieroController::class, 'descargar'])
+        ->whereNumber('informe')
+        ->name('docente.cobros.analisis.informe.descargar');
+
+    Route::get('/docente/cobros-pagos/recibos/{pago}/ver', [CobroReciboController::class, 'ver'])
+        ->whereNumber('pago')
+        ->name('docente.cobros.recibo.ver');
+
+    Route::get('/docente/cobros-pagos/recibos/{pago}/descargar', [CobroReciboController::class, 'descargar'])
+        ->whereNumber('pago')
+        ->name('docente.cobros.recibo.descargar');
+
+    Route::get('/docente/cobros-pagos/pagos/{pago}/soporte/ver', [CobroReciboController::class, 'verSoporte'])
+        ->whereNumber('pago')
+        ->name('docente.cobros.soporte.ver');
+
+    Route::get('/docente/cobros-pagos/pagos/{pago}/soporte/descargar', [CobroReciboController::class, 'descargarSoporte'])
+        ->whereNumber('pago')
+        ->name('docente.cobros.soporte.descargar');
 
 });
 
@@ -232,6 +283,15 @@ Route::middleware(['auth', 'role:estudiante'])->group(function () {
     Route::get('/estudiante/reportes/docentes/{reporte}/soporte/descargar', [ReporteDocenteSoporteController::class, 'descargar'])
         ->whereNumber('reporte')
         ->name('estudiante.reportes.docente.soporte.descargar');
+
+    // Recibos de cobros y pagos
+    Route::get('/estudiante/cobros/recibos/{pago}/ver', [CobroReciboController::class, 'ver'])
+        ->whereNumber('pago')
+        ->name('estudiante.cobros.recibo.ver');
+
+    Route::get('/estudiante/cobros/recibos/{pago}/descargar', [CobroReciboController::class, 'descargar'])
+        ->whereNumber('pago')
+        ->name('estudiante.cobros.recibo.descargar');
 });
 
 require __DIR__.'/auth.php';

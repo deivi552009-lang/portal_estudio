@@ -612,6 +612,12 @@ class ActividadesService
     ): Actividad {
         $this->autorizarGrupoDocente($docente, $grupo);
 
+        if (! $grupo->esEditable()) {
+            throw ValidationException::withMessages([
+                'periodo' => 'El período está cerrado en modo solo lectura. No se pueden crear actividades.',
+            ]);
+        }
+
         $tipoInfo = $this->validarYNormalizarTipo(
             $datos['tipo'] ?? null,
             $datos['tipo_personalizado'] ?? null,
@@ -762,6 +768,12 @@ class ActividadesService
         }
 
         $this->autorizarGrupoDocente($docente, $grupoDestino);
+
+        if (! $grupoOrigen->esEditable() || ! $grupoDestino->esEditable()) {
+            throw ValidationException::withMessages([
+                'periodo' => 'El período está cerrado en modo solo lectura. No se pueden editar actividades.',
+            ]);
+        }
 
         $tipoInfo = $this->validarYNormalizarTipo(
             $datos['tipo'] ?? null,
@@ -1257,6 +1269,13 @@ class ActividadesService
         IaBorradorTaller $borrador,
         ?array $ajustes = null
     ): array {
+        $borrador->loadMissing('grupo');
+        if ($borrador->grupo !== null && ! $borrador->grupo->esEditable()) {
+            throw ValidationException::withMessages([
+                'periodo' => 'El período está cerrado en modo solo lectura. No se pueden publicar actividades.',
+            ]);
+        }
+
         $rutaPdfPublica = null;
         $rutaPdfPrivadoNuevo = null;
         $archivoPdfAnterior = null;

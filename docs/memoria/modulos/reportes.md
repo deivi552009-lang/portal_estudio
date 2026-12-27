@@ -1,5 +1,5 @@
 # Reportes y Configuración de Inasistencias
-Última actualización: 2026-12-16
+Última actualización: 2026-12-27
 
 ## Qué hace
 Conecta la comunicación académica bidireccional entre estudiantes, docentes y administración junto con las reglas de riesgo por inasistencias:
@@ -46,6 +46,10 @@ Conecta la comunicación académica bidireccional entre estudiantes, docentes y 
    - `abrirAccionInline()` (`responder` / `rechazar`) y `noAutorizarInasistencia()` / `enviarRespuesta()`: exigen motivo/respuesta y nunca modifican registros previos de `asistencias`.
 4. **Emisión Docente → Estudiantes / Administración (`/docente/reportes`):** en «Elaborar Nuevo Reporte», el docente selecciona `Por Grupo`, `Individual` (buscador client-side Alpine sobre `$estudiantesOpciones` deduplicado por `estudiante_id`, avatares y checkboxes multi-selección `nuevoEstudianteIds` vía `ReporteDocenteService::crearIndividualesDesdeDocente()`) o `Administración` (más opción `Enviar copia a Administración`), con 4 tipos y soporte opcional en `public/reportes_docentes_soportes/`. Los envíos aparecen en `Enviados por mí` con estado de lectura (`Leído por el estudiante`, `Leído por X de Y`, `Pendiente de lectura`, `Registrado para Administración`) y, si aplica, en la pestaña `Administración`.
 5. **Notificaciones globales y toasts:** ambos layouts leen los contadores cacheados por 30 s en `ReporteEstudianteService` y `ReporteDocenteService`. En el panel del estudiante, `NotificacionesReportes` combina hasta 3 toasts recientes sin mostrar ni leer (`Respuesta a tu reporte` y `Nuevo reporte de tu docente`); al pulsar `✕` o «Descartar todos» solo marca `toast_mostrado_at` / `toast_estudiante_mostrado_at` sin reducir el badge hasta que el estudiante ingresa a `/estudiante/reportes`.
+
+## Actualización 2026-12-27 (`DESTINATARIO_TODOS_GRUPOS`, filtro por período y solo lectura)
+- `ReporteDocente` incorpora `DESTINATARIO_TODOS_GRUPOS = 'todos_grupos'` (incluido en `DESTINATARIOS`); soportado en `ReporteDocenteService` (`crearDesdeDocente()`, invalidación de caché a todos los estudiantes del docente, toasts y `aplicarFiltroVisiblesParaEstudiante()`), `ReportePresentacion` (etiqueta `Todos los grupos` y badge), `ReporteDocenteSoporteController` (autorización a estudiantes inscritos en cualquier grupo del docente emisor) y `Estudiante\Reportes` (`Todos los grupos`). Pruebas ampliadas en `tests/Feature/Docente/CentroReportesDocenteTest.php`.
+- `Docente\Reportes` integra `ConFiltroPeriodoDocente`, `filtro-periodo.blade.php` y `banner-solo-lectura.blade.php` para filtrar por período y operar en modo solo lectura cuando el ciclo está cerrado.
 
 ## Estado
 **Cerrado e integrado en `main` (2026-12-16).** Migraciones `2026_12_16_000004..000007` reportadas como aplicadas en Supabase (`[Reportado por el usuario]`). Queda pendiente diseñar la interfaz de perfil docente para editar `docentes.area` (`[Diseño pendiente]`) y definir una futura vista administrativa institucional para los reportes dirigidos o copiados a Administración.

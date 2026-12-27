@@ -2,11 +2,14 @@
 
 namespace App\Livewire\Docente;
 
+use App\Livewire\Docente\Concerns\ConFiltroPeriodoDocente;
 use App\Models\Calificacion;
 use App\Models\Evaluacion;
 use App\Models\EvaluacionDigital;
 use App\Models\Grupo;
+use App\Models\PeriodoCierreActa;
 use App\Services\CalificacionesService;
+use App\Services\PeriodoService;
 use App\Services\PonderacionService;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Schema;
@@ -16,13 +19,25 @@ use Livewire\Component;
 
 class GrupoNotas extends Component
 {
-    public Grupo $grupo;
+    use ConFiltroPeriodoDocente;
+
+    public ?Grupo $grupo = null;
 
     public string $nuevaEvaluacionNombre = '';
 
     public string $nuevaEvaluacionPorcentaje = '';
 
     public array $matrizNotas = [];
+
+    /**
+     * @var array<int, string>
+     */
+    public array $nivelacionNotas = [];
+
+    /**
+     * @var array<int, string>
+     */
+    public array $nivelacionObservaciones = [];
 
     #[Locked]
     public ?array $evaluacionEliminarModal = null;
@@ -36,13 +51,47 @@ class GrupoNotas extends Component
     #[Locked]
     public array $reemplazosNotas = [];
 
-    public function mount(int $grupoId): void
+    public function mount(?int $grupoId = null): void
     {
-        $this->grupo = $this->cargarGrupo($grupoId);
+        if ($grupoId !== null) {
+            $this->grupo = $this->cargarGrupo($grupoId);
+            $this->inicializarFiltroPeriodo($this->grupo);
+            session(['docente_ultimo_grupo' => $this->grupo->id]);
+            $this->cargarNotas();
+            $this->cargarActasNivelacionSiCorresponde();
 
-        session(['docente_ultimo_grupo' => $this->grupo->id]);
+            return;
+        }
 
-        $this->cargarNotas();
+        $this->inicializarFiltroPeriodo();
+        $primerGrupo = $this->primerGrupoDelPeriodoFiltro();
+
+        if ($primerGrupo !== null) {
+            $this->grupo = $this->cargarGrupo((int) $primerGrupo->id);
+            session(['docente_ultimo_grupo' => $this->grupo->id]);
+            $this->cargarNotas();
+            $this->cargarActasNivelacionSiCorresponde();
+        } else {
+            $this->grupo = null;
+            $this->matrizNotas = [];
+        }
+    }
+
+    protected function alCambiarPeriodoFiltro(): void
+    {
+        $primerGrupo = $this->primerGrupoDelPeriodoFiltro();
+
+        if ($primerGrupo !== null) {
+            $this->redirectRoute(
+                'docente.grupo.notas',
+                ['grupoId' => $primerGrupo->id],
+                navigate: true
+            );
+
+            return;
+        }
+
+        $this->redirect(route('docente.notas'), navigate: true);
     }
 
     public function seleccionarGrupo(int $grupoId): void
@@ -58,11 +107,21 @@ class GrupoNotas extends Component
 
     public function cargarNotas(): void
     {
+        if (! $this->grupo) {
+            $this->matrizNotas = [];
+
+            return;
+        }
+
         $this->matrizNotas = $this->calificaciones()->matrizNotas($this->grupo);
     }
 
     public function agregarEvaluacion(): void
     {
+        if (! $this->grupo || ! $this->asegurarPeriodoEditable($this->grupo, 'periodo')) {
+            return;
+        }
+
         $this->resetValidation();
 
         $this->validate([
@@ -93,6 +152,10 @@ class GrupoNotas extends Component
 
     public function actualizarPorcentaje(int $evaluacionId, mixed $porcentaje): void
     {
+        if (! $this->grupo || ! $this->asegurarPeriodoEditable($this->grupo, 'periodo')) {
+            return;
+        }
+
         $this->resetValidation('actualizarPorcentaje');
 
         $evaluacion = $this->grupo->evaluaciones->firstWhere('id', $evaluacionId);
@@ -132,6 +195,10 @@ class GrupoNotas extends Component
 
     public function solicitarEliminarEvaluacion(int $evaluacionId): void
     {
+        if (! $this->grupo || ! $this->asegurarPeriodoEditable($this->grupo, 'periodo')) {
+            return;
+        }
+
         $this->resetValidation('eliminarEvaluacion');
 
         $evaluacion = Evaluacion::query()
@@ -175,6 +242,12 @@ class GrupoNotas extends Component
 
     public function confirmarEliminarEvaluacion(): void
     {
+        if (! $this->grupo || ! $this->asegurarPeriodoEditable($this->grupo, 'periodo')) {
+            $this->evaluacionEliminarModal = null;
+
+            return;
+        }
+
         if ($this->evaluacionEliminarModal === null) {
             return;
         }
@@ -187,6 +260,10 @@ class GrupoNotas extends Component
 
     public function eliminarEvaluacion(int $evaluacionId): void
     {
+        if (! $this->grupo || ! $this->asegurarPeriodoEditable($this->grupo, 'periodo')) {
+            return;
+        }
+
         $this->resetValidation('eliminarEvaluacion');
 
         try {
@@ -205,11 +282,19 @@ class GrupoNotas extends Component
 
     public function guardarNotas(array $datosNotas): void
     {
+        if (! $this->grupo || ! $this->asegurarPeriodoEditable($this->grupo, 'periodo')) {
+            return;
+        }
+
         $this->solicitarGuardarNotas($datosNotas);
     }
 
     public function solicitarGuardarNotas(array $datosNotas): void
     {
+        if (! $this->grupo || ! $this->asegurarPeriodoEditable($this->grupo, 'periodo')) {
+            return;
+        }
+
         $this->resetValidation();
 
         $reemplazos = $this->detectarReemplazosDeParciales($datosNotas);
@@ -228,6 +313,12 @@ class GrupoNotas extends Component
 
     public function confirmarReemplazoNotas(): void
     {
+        if (! $this->grupo || ! $this->asegurarPeriodoEditable($this->grupo, 'periodo')) {
+            $this->limpiarConfirmacionReemplazoNotas();
+
+            return;
+        }
+
         if (
             ! $this->mostrarConfirmacionReemplazoNotas
             || $this->notasPendientes === []
@@ -247,6 +338,74 @@ class GrupoNotas extends Component
     {
         $this->limpiarConfirmacionReemplazoNotas();
         $this->dispatch('notas-reemplazo-cancelado');
+    }
+
+    public function guardarNivelacion(int $estudianteId, PeriodoService $service): void
+    {
+        $this->resetValidation([
+            'nivelacion',
+            "nivelacionNotas.{$estudianteId}",
+            "nivelacionObservaciones.{$estudianteId}",
+        ]);
+
+        if (! $this->grupo || ! $this->periodoSoloLectura || ! $this->periodoPermiteNivelaciones) {
+            $this->addError('nivelacion', 'Las nivelaciones independientes no están habilitadas para este grupo.');
+
+            return;
+        }
+
+        $docente = Auth::user()?->docente;
+
+        if (! $docente) {
+            abort(403, 'El usuario autenticado no tiene un registro de docente.');
+        }
+
+        $valorRaw = $this->nivelacionNotas[$estudianteId] ?? '';
+        $valorNormalizado = is_string($valorRaw) ? trim($valorRaw) : $valorRaw;
+        $this->nivelacionNotas[$estudianteId] = $valorNormalizado === '' || $valorNormalizado === null
+            ? ''
+            : (string) $valorNormalizado;
+
+        $this->validate([
+            "nivelacionNotas.{$estudianteId}" => ['nullable', 'numeric', 'min:0', 'max:5'],
+            "nivelacionObservaciones.{$estudianteId}" => ['nullable', 'string', 'max:1000'],
+        ], [
+            "nivelacionNotas.{$estudianteId}.numeric" => 'La nota de nivelación debe ser un número.',
+            "nivelacionNotas.{$estudianteId}.min" => 'La nota de nivelación debe estar entre 0.0 y 5.0.',
+            "nivelacionNotas.{$estudianteId}.max" => 'La nota de nivelación debe estar entre 0.0 y 5.0.',
+            "nivelacionObservaciones.{$estudianteId}.max" => 'La observación no puede superar 1000 caracteres.',
+        ]);
+
+        $nota = $this->nivelacionNotas[$estudianteId] === ''
+            ? null
+            : (float) $this->nivelacionNotas[$estudianteId];
+
+        $observacion = isset($this->nivelacionObservaciones[$estudianteId])
+            ? trim((string) $this->nivelacionObservaciones[$estudianteId])
+            : null;
+
+        try {
+            $acta = $service->registrarNotaNivelacion(
+                $docente,
+                $this->grupo,
+                $estudianteId,
+                $nota,
+                $observacion !== '' ? $observacion : null
+            );
+        } catch (ValidationException $e) {
+            foreach ($e->errors() as $mensajes) {
+                $this->addError('nivelacion', $mensajes[0] ?? 'No se pudo guardar la nivelación.');
+            }
+
+            return;
+        }
+
+        $this->nivelacionNotas[$estudianteId] = $acta->nota_nivelacion !== null
+            ? (string) round((float) $acta->nota_nivelacion, 2)
+            : '';
+        $this->nivelacionObservaciones[$estudianteId] = (string) ($acta->observacion_nivelacion ?? '');
+
+        session()->flash('mensaje_nivelacion', 'Nivelación guardada correctamente sin modificar las calificaciones regulares.');
     }
 
     /**
@@ -330,71 +489,190 @@ class GrupoNotas extends Component
     {
         $docente = Auth::user()?->docente;
 
-        $grupos = $docente
-            ? $docente->grupos()
+        $grupos = collect();
+
+        if ($docente) {
+            $gruposQuery = Grupo::query()
+                ->where('docente_id', (int) $docente->id)
                 ->with('materia')
                 ->orderBy('anio')
                 ->orderBy('semestre')
-                ->orderBy('id')
+                ->orderBy('id');
+
+            if ($this->tienePeriodosConfigurados) {
+                $this->aplicarFiltroPeriodoAGruposQuery($gruposQuery);
+            }
+
+            $grupos = $gruposQuery
                 ->get()
                 ->sortBy(fn (Grupo $grupo) => mb_strtolower($grupo->materia->nombre)
                     .'|'.$grupo->anio
                     .'|'.$grupo->semestre
                     .'|'.$grupo->id)
-                ->values()
-            : collect();
+                ->values();
 
-        if ($docente) {
             $docente->setRelation('grupos', $grupos);
         }
 
         $comentariosNotas = [];
         $evaluacionesConNotas = [];
-        $evaluacionIds = $this->grupo->evaluaciones->pluck('id')->all();
+        $resumenPonderacion = [
+            'asignado' => 0.0,
+            'disponible' => 100.0,
+        ];
+        $notasSoloLectura = $this->periodoSoloLectura;
+        $actasReprobados = collect();
+        $tablaActasDisponible = PeriodoService::tablaActasCierreDisponible();
 
-        if ($evaluacionIds !== []) {
-            $calificacionesConComentario = Calificacion::query()
-                ->whereIn('evaluacion_id', $evaluacionIds)
-                ->whereNotNull('comentario')
-                ->get(['estudiante_id', 'evaluacion_id', 'comentario']);
+        if ($this->grupo !== null) {
+            $notasSoloLectura = $this->periodoSoloLectura || ! $this->grupo->esEditable();
+            $evaluacionIds = $this->grupo->evaluaciones->pluck('id')->all();
 
-            foreach ($calificacionesConComentario as $calificacion) {
-                $comentarioLimpio = trim((string) $calificacion->comentario);
+            if ($evaluacionIds !== []) {
+                $calificacionesConComentario = Calificacion::query()
+                    ->whereIn('evaluacion_id', $evaluacionIds)
+                    ->whereNotNull('comentario')
+                    ->get(['estudiante_id', 'evaluacion_id', 'comentario']);
 
-                if ($comentarioLimpio !== '') {
-                    $comentariosNotas[$calificacion->estudiante_id][$calificacion->evaluacion_id] = $comentarioLimpio;
+                foreach ($calificacionesConComentario as $calificacion) {
+                    $comentarioLimpio = trim((string) $calificacion->comentario);
+
+                    if ($comentarioLimpio !== '') {
+                        $comentariosNotas[$calificacion->estudiante_id][$calificacion->evaluacion_id] = $comentarioLimpio;
+                    }
                 }
+
+                $evaluacionesConNotas = Calificacion::query()
+                    ->whereIn('evaluacion_id', $evaluacionIds)
+                    ->whereNotNull('nota')
+                    ->distinct()
+                    ->pluck('evaluacion_id')
+                    ->map(fn ($id): int => (int) $id)
+                    ->all();
             }
 
-            $evaluacionesConNotas = Calificacion::query()
-                ->whereIn('evaluacion_id', $evaluacionIds)
-                ->whereNotNull('nota')
-                ->distinct()
-                ->pluck('evaluacion_id')
-                ->map(fn ($id): int => (int) $id)
-                ->all();
-        }
+            $resumenPonderacion = $this->ponderaciones()->resumenGrupo($this->grupo);
 
-        $resumenPonderacion = $this->ponderaciones()->resumenGrupo($this->grupo);
+            if (
+                $this->periodoSoloLectura
+                && $this->periodoPermiteNivelaciones
+                && $tablaActasDisponible
+                && Grupo::columnaPeriodoDisponible()
+                && $this->grupo->periodo_id !== null
+            ) {
+                $actasReprobados = PeriodoCierreActa::query()
+                    ->with('estudiante.user')
+                    ->where('periodo_id', (int) $this->grupo->periodo_id)
+                    ->where('grupo_id', (int) $this->grupo->id)
+                    ->where('aprobado_original', false)
+                    ->get()
+                    ->sortBy(fn (PeriodoCierreActa $acta) => mb_strtolower($acta->estudiante?->user?->name ?? ''))
+                    ->values();
+            }
+        }
 
         return view('components.docente.⚡grupo-notas', [
             'grupos' => $grupos,
             'comentariosNotas' => $comentariosNotas,
             'evaluacionesConNotas' => $evaluacionesConNotas,
             'resumenPonderacion' => $resumenPonderacion,
+            'notasSoloLectura' => $notasSoloLectura,
+            'actasReprobados' => $actasReprobados,
+            'tablaActasDisponible' => $tablaActasDisponible,
         ])->layout('layouts.docente');
+    }
 
+    private function cargarActasNivelacionSiCorresponde(): void
+    {
+        if (
+            $this->grupo === null
+            || ! $this->periodoSoloLectura
+            || ! $this->periodoPermiteNivelaciones
+            || ! PeriodoService::tablaActasCierreDisponible()
+            || ! Grupo::columnaPeriodoDisponible()
+            || $this->grupo->periodo_id === null
+        ) {
+            return;
+        }
+
+        $this->grupo->loadMissing('periodo');
+
+        if (! $this->grupo->estaCerrado() || $this->grupo->periodo === null) {
+            return;
+        }
+
+        $actasExistentes = PeriodoCierreActa::query()
+            ->where('periodo_id', (int) $this->grupo->periodo_id)
+            ->where('grupo_id', (int) $this->grupo->id)
+            ->get();
+
+        $estudiantesIds = $this->grupo->estudiantes->pluck('id')->map(fn ($id): int => (int) $id);
+        $idsConActa = $actasExistentes->pluck('estudiante_id')->map(fn ($id): int => (int) $id);
+
+        if ($estudiantesIds->isNotEmpty() && $estudiantesIds->diff($idsConActa)->isNotEmpty()) {
+            app(PeriodoService::class)->generarRespaldoCierrePeriodo(
+                $this->grupo->periodo,
+                $this->grupo->cerrado_at ?? now()
+            );
+
+            $actasExistentes = PeriodoCierreActa::query()
+                ->where('periodo_id', (int) $this->grupo->periodo_id)
+                ->where('grupo_id', (int) $this->grupo->id)
+                ->get();
+        }
+
+        foreach ($actasExistentes as $acta) {
+            $estId = (int) $acta->estudiante_id;
+            $this->nivelacionNotas[$estId] = $acta->nota_nivelacion !== null
+                ? (string) round((float) $acta->nota_nivelacion, 2)
+                : '';
+            $this->nivelacionObservaciones[$estId] = (string) ($acta->observacion_nivelacion ?? '');
+        }
+    }
+
+    private function primerGrupoDelPeriodoFiltro(): ?Grupo
+    {
+        $docente = Auth::user()?->docente;
+
+        if (! $docente) {
+            return null;
+        }
+
+        $query = Grupo::query()
+            ->where('docente_id', (int) $docente->id)
+            ->with('materia');
+
+        if ($this->tienePeriodosConfigurados) {
+            $this->aplicarFiltroPeriodoAGruposQuery($query);
+        }
+
+        return $query
+            ->orderBy('anio')
+            ->orderBy('semestre')
+            ->orderBy('id')
+            ->get()
+            ->sortBy(fn (Grupo $grupo) => mb_strtolower($grupo->materia->nombre)
+                .'|'.$grupo->anio
+                .'|'.$grupo->semestre
+                .'|'.$grupo->id)
+            ->first();
     }
 
     private function cargarGrupo(int $grupoId): Grupo
     {
+        $relaciones = [
+            'materia',
+            'docente.user',
+            'estudiantes.user',
+            'evaluaciones' => fn ($query) => $query->orderBy('id'),
+        ];
+
+        if (Grupo::columnaPeriodoDisponible() && PeriodoService::tablaDisponible()) {
+            $relaciones[] = 'periodo';
+        }
+
         return Grupo::query()
-            ->with([
-                'materia',
-                'docente.user',
-                'estudiantes.user',
-                'evaluaciones' => fn ($query) => $query->orderBy('id'),
-            ])
+            ->with($relaciones)
             ->whereHas('docente', function ($query) {
                 $query->where('user_id', Auth::id());
             })

@@ -419,10 +419,16 @@ class Reportes extends Component
                 $docenteTexto = $docenteNombre !== '' ? $docenteNombre : 'Docente';
                 $areaDocente = $reporte->docente?->areaFormateada();
                 $materiaNombre = trim((string) ($reporte->grupo?->materia?->nombre ?? ''));
-                $materiaTexto = $materiaNombre !== '' ? $materiaNombre : ($areaDocente ?? 'Reporte individual');
-                $grupoLabel = $reporte->grupo !== null
-                    ? $materiaTexto.' ('.$reporte->grupo->semestre.' - '.$reporte->grupo->anio.')'
-                    : ($areaDocente ?? 'Reporte individual');
+
+                if ($reporte->destinatario_tipo === ReporteDocente::DESTINATARIO_TODOS_GRUPOS) {
+                    $materiaTexto = 'Todos los grupos';
+                    $grupoLabel = 'Todos los grupos';
+                } else {
+                    $materiaTexto = $materiaNombre !== '' ? $materiaNombre : ($areaDocente ?? 'Reporte individual');
+                    $grupoLabel = $reporte->grupo !== null
+                        ? $materiaTexto.' ('.$reporte->grupo->semestre.' - '.$reporte->grupo->anio.')'
+                        : ($areaDocente ?? 'Reporte individual');
+                }
 
                 $createdAtBogota = $reporte->created_at?->copy()->timezone(ReporteDocenteService::ZONA_HORARIA);
                 $fechaCorta = ReportePresentacion::formatearFechaCorta($createdAtBogota) ?? '';

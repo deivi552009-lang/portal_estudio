@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Docente;
 
+use App\Livewire\Docente\Concerns\ConFiltroPeriodoDocente;
 use App\Models\CalendarioEvento;
 use App\Models\Docente;
 use App\Models\Grupo;
@@ -18,6 +19,8 @@ use Livewire\Component;
 
 class Calendario extends Component
 {
+    use ConFiltroPeriodoDocente;
+
     public string $tabActiva = 'calendario';
 
     public string $vistaCalendario = 'mes';
@@ -151,18 +154,10 @@ class Calendario extends Component
 
         $this->tablasDisponibles = CalendarioService::tablasDisponibles();
         $this->tablaNotificacionesDisponible = CalendarioNotificacionService::tablaDisponible();
-        $this->subtituloPeriodo = CalendarioPresentacion::subtituloPeriodoActivo($this->anio, $this->mes);
+        $this->inicializarFiltroPeriodo();
+        $this->actualizarSubtituloPeriodo();
 
-        $grupos = $this->gruposPropios();
-        $this->gruposOpciones = $grupos
-            ->map(fn (Grupo $grupo): array => [
-                'id' => (int) $grupo->id,
-                'materia' => (string) ($grupo->materia?->nombre ?? 'Materia'),
-                'semestre' => (int) $grupo->semestre,
-                'anio' => (int) $grupo->anio,
-            ])
-            ->values()
-            ->all();
+        $this->recargarGruposOpciones();
 
         $user = Auth::user();
 
@@ -273,9 +268,55 @@ class Calendario extends Component
         $this->asegurarRangoCargado(app(CalendarioService::class));
     }
 
+    protected function alCambiarPeriodoFiltro(): void
+    {
+        $this->gruposPropiosCache = null;
+        $this->grupoFiltroId = null;
+        $this->mostrarModalEvento = false;
+        $this->eventoEditandoId = null;
+        $this->eventoEliminarId = null;
+        $this->eventoEliminarTitulo = null;
+        $this->rangoInicioCargado = null;
+        $this->rangoFinCargado = null;
+        $this->importantesListaCargada = false;
+        $this->itemsRangoCargados = [];
+        $this->eventosImportantesProximos = [];
+        $this->eventosImportantesLista = [];
+        $this->resetValidation();
+
+        $this->actualizarSubtituloPeriodo();
+        $this->recargarGruposOpciones();
+        $this->cargarDatosTabActiva(app(CalendarioService::class));
+    }
+
+    private function actualizarSubtituloPeriodo(): void
+    {
+        $this->subtituloPeriodo = $this->tienePeriodosConfigurados && $this->periodoSeleccionadoEtiqueta !== ''
+            ? $this->periodoSeleccionadoEtiqueta
+            : CalendarioPresentacion::subtituloPeriodoActivo($this->anio, $this->mes);
+    }
+
+    private function recargarGruposOpciones(): void
+    {
+        $grupos = $this->gruposPropios();
+        $this->gruposOpciones = $grupos
+            ->map(fn (Grupo $grupo): array => [
+                'id' => (int) $grupo->id,
+                'materia' => (string) ($grupo->materia?->nombre ?? 'Materia'),
+                'semestre' => (int) $grupo->semestre,
+                'anio' => (int) $grupo->anio,
+            ])
+            ->values()
+            ->all();
+    }
+
     public function abrirModalCrear(?string $fecha = null, bool $importante = false): void
     {
         $this->resetValidation();
+
+        if (! $this->asegurarPeriodoEditable(null, 'evento')) {
+            return;
+        }
 
         if (! $this->tablasDisponibles) {
             $this->addError('evento', 'Las migraciones del módulo Calendario aún no han sido ejecutadas.');
@@ -305,6 +346,10 @@ class Calendario extends Component
     public function abrirModalEditar(int $eventoId): void
     {
         $this->resetValidation();
+
+        if (! $this->asegurarPeriodoEditable(null, 'evento')) {
+            return;
+        }
 
         if (! $this->tablasDisponibles) {
             $this->addError('evento', 'Las migraciones del módulo Calendario aún no han sido ejecutadas.');
@@ -371,6 +416,10 @@ class Calendario extends Component
         bool $agregarOtro = false
     ): void {
         $this->resetValidation();
+
+        if (! $this->asegurarPeriodoEditable(null, 'evento')) {
+            return;
+        }
 
         if (! $this->tablasDisponibles) {
             $this->addError('evento', 'Las migraciones del módulo Calendario aún no han sido ejecutadas.');
@@ -459,6 +508,10 @@ class Calendario extends Component
 
     public function solicitarEliminarEvento(int $eventoId): void
     {
+        if (! $this->asegurarPeriodoEditable(null, 'evento')) {
+            return;
+        }
+
         if (! $this->tablasDisponibles) {
             return;
         }
@@ -491,6 +544,12 @@ class Calendario extends Component
     public function confirmarEliminarEvento(CalendarioService $calendarioService): void
     {
         $this->resetValidation('evento');
+
+        if (! $this->asegurarPeriodoEditable(null, 'evento')) {
+            $this->cancelarEliminarEvento();
+
+            return;
+        }
 
         if (! $this->tablasDisponibles || $this->eventoEliminarId === null) {
             $this->cancelarEliminarEvento();
@@ -540,6 +599,10 @@ class Calendario extends Component
 
     public function alternarImportante(int $eventoId, CalendarioService $calendarioService): void
     {
+        if (! $this->asegurarPeriodoEditable(null, 'evento')) {
+            return;
+        }
+
         if (! $this->tablasDisponibles) {
             return;
         }
@@ -861,7 +924,9 @@ class Calendario extends Component
             $inicioRango,
             $finRango,
             $this->grupoFiltroId,
-            3
+            3,
+            null,
+            $this->periodoFiltroIdInt()
         );
 
         $this->itemsRangoCargados = $datos['items_rango'];
@@ -876,7 +941,8 @@ class Calendario extends Component
             $this->docente(),
             30,
             null,
-            $this->grupoFiltroId
+            $this->grupoFiltroId,
+            $this->periodoFiltroIdInt()
         );
         $this->importantesListaCargada = true;
     }
@@ -995,9 +1061,9 @@ class Calendario extends Component
 
         $docente = $this->docente();
 
-        $grupos = $docente
-            ->grupos()
-            ->with('materia')
+        $grupos = $this->aplicarFiltroPeriodoAGruposQuery(
+            $docente->grupos()->with('materia')
+        )
             ->get()
             ->sortBy(fn (Grupo $grupo): string => mb_strtolower($grupo->materia?->nombre ?? '', 'UTF-8')
                 .'|'.str_pad((string) $grupo->anio, 4, '0', STR_PAD_LEFT)

@@ -1,11 +1,70 @@
 <div class="mx-auto w-full min-w-0 max-w-7xl space-y-4">
 
+    @include('components.docente.partials.filtro-periodo')
+    @include('components.docente.partials.banner-solo-lectura', [
+        'detalle' => $periodoSoloLectura && $periodoPermiteNivelaciones
+            ? 'Las evaluaciones regulares y porcentajes están bloqueados. Puedes registrar únicamente notas de nivelación independientes para estudiantes reprobados.'
+            : null,
+    ])
+
+    @error('periodo')
+        <div class="flex items-center gap-2.5 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+            <svg class="h-4 w-4 shrink-0 text-rose-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <circle cx="12" cy="12" r="9" />
+                <path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4m0 4h.01" />
+            </svg>
+            <span>{{ $message }}</span>
+        </div>
+    @enderror
+
+    @if ($grupo === null)
+        <div class="grid grid-cols-1 gap-4 rounded-2xl border border-slate-200/80 bg-white px-5 py-3.5 shadow-sm lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] lg:items-center">
+            <div>
+                <h1 class="text-base font-bold tracking-tight text-slate-900 sm:text-lg">Notas</h1>
+                <p class="mt-0.5 text-xs text-slate-500">Sin grupos creados en este ciclo</p>
+            </div>
+            <div class="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-100/80 p-1">
+                <a href="{{ route('docente.notas') }}" class="rounded-lg bg-white px-3.5 py-1.5 text-xs font-semibold text-blue-600 shadow-sm">Notas</a>
+                <a href="{{ route('docente.asistencia') }}" class="rounded-lg px-3.5 py-1.5 text-xs font-semibold text-slate-600 transition hover:text-slate-900">Asistencia</a>
+                <a href="{{ route('docente.asistencia.historial') }}" class="rounded-lg px-3.5 py-1.5 text-xs font-semibold text-slate-600 transition hover:text-slate-900">Historial</a>
+            </div>
+            <div class="hidden lg:block"></div>
+        </div>
+
+        <div class="rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-14 text-center shadow-sm">
+            <div class="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-blue-50 text-blue-600">
+                <svg class="h-6 w-6" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M16.5 4.5l3 3L8 19l-4 1 1-4L16.5 4.5z" />
+                </svg>
+            </div>
+            <h2 class="mt-4 text-base font-semibold text-slate-900">
+                Aún no tienes grupos en este ciclo
+            </h2>
+            <p class="mx-auto mt-1 max-w-md text-sm text-slate-500">
+                Para gestionar la planilla de notas{{ $periodoSeleccionadoEtiqueta !== '' ? ' en ' . $periodoSeleccionadoEtiqueta : '' }}, primero crea tus grupos o importa la estructura desde un período anterior.
+            </p>
+            <div class="mt-5">
+                <a
+                    href="{{ route('docente.grupos') }}"
+                    class="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 text-xs font-semibold text-white shadow-sm transition hover:bg-blue-700"
+                >
+                    <svg class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 5v14M5 12h14" />
+                    </svg>
+                    Crear mis grupos
+                </a>
+            </div>
+        </div>
+    @else
+
     <div
         wire:key="grupo-notas-root-{{ $grupo->id }}"
         x-data="{
             notas: @js($matrizNotas),
             notasOriginales: @js($matrizNotas),
             notasModificadas: {},
+            soloLectura: @js($notasSoloLectura),
+            notaMinima: @js($periodoNotaMinima),
             mensajeGuardado: false,
             evaluaciones: @js($grupo->evaluaciones->toArray()),
             estudiantesMeta: @js($grupo->estudiantes->map(fn ($e) => ['id' => $e->id, 'nombre' => $e->user->name])->values()),
@@ -65,6 +124,9 @@
             },
 
             abrirModalNuevaActividad() {
+                if (this.soloLectura) {
+                    return;
+                }
                 this.modalNuevaActividad = true;
                 this.$nextTick(() => this.$refs.inputNuevaActividadNombre?.focus());
             },
@@ -159,7 +221,7 @@
                 if (def === '—') {
                     return 'bg-amber-50 text-slate-500';
                 }
-                return parseFloat(def) >= 3.0
+                return parseFloat(def) >= this.notaMinima
                     ? 'bg-emerald-100/80 text-emerald-700'
                     : 'bg-rose-100/80 text-rose-700';
             },
@@ -211,12 +273,15 @@
             },
 
             marcarNotaModificada(estudianteId, evaluacionId, valor) {
+                if (this.soloLectura) {
+                    return;
+                }
                 this.notasModificadas[estudianteId] ??= {};
                 this.notasModificadas[estudianteId][evaluacionId] = valor;
             },
 
             async guardarNotas() {
-                if (Object.keys(this.notasModificadas).length === 0) {
+                if (this.soloLectura || Object.keys(this.notasModificadas).length === 0) {
                     return;
                 }
                 await $wire.solicitarGuardarNotas(this.notasModificadas);
@@ -428,10 +493,11 @@
                 <button
                     type="button"
                     @click="guardarNotas()"
-                    :disabled="!tieneCambiosSinGuardar"
+                    :disabled="soloLectura || !tieneCambiosSinGuardar"
+                    @disabled($notasSoloLectura)
                     wire:loading.attr="disabled"
                     wire:target="solicitarGuardarNotas"
-                    :class="tieneCambiosSinGuardar
+                    :class="!soloLectura && tieneCambiosSinGuardar
                         ? 'border-blue-600 bg-blue-600 text-white hover:bg-blue-700 shadow-sm cursor-pointer'
                         : 'border-slate-200 bg-white text-slate-400 cursor-not-allowed'"
                     class="inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-semibold transition"
@@ -447,7 +513,8 @@
                 <button
                     type="button"
                     @click="abrirModalNuevaActividad()"
-                    class="inline-flex items-center gap-1.5 rounded-xl bg-slate-800 px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-slate-900"
+                    @disabled($notasSoloLectura)
+                    class="inline-flex items-center gap-1.5 rounded-xl bg-slate-800 px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-slate-900 disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-500 disabled:shadow-none"
                 >
                     <svg class="h-3.5 w-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" d="M12 5v14M5 12h14" />
@@ -617,9 +684,10 @@
                                     <button
                                         type="button"
                                         wire:click="solicitarEliminarEvaluacion({{ $eval->id }})"
+                                        @disabled($notasSoloLectura)
                                         title="Eliminar {{ $eval->nombre }}"
                                         aria-label="Eliminar {{ $eval->nombre }}"
-                                        class="absolute right-1 top-1 inline-flex h-4 w-4 items-center justify-center rounded-full text-xs leading-none text-slate-300 opacity-60 transition hover:bg-rose-50 hover:text-rose-600 group-hover:opacity-100"
+                                        class="absolute right-1 top-1 inline-flex h-4 w-4 items-center justify-center rounded-full text-xs leading-none text-slate-300 opacity-60 transition hover:bg-rose-50 hover:text-rose-600 group-hover:opacity-100 disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-slate-300"
                                     >
                                         ×
                                     </button>
@@ -654,8 +722,9 @@
                                             <select
                                                 wire:key="pct-select-{{ $eval->id }}-{{ $actualPct ?? 'null' }}-{{ $maxEvalPct }}"
                                                 wire:change="actualizarPorcentaje({{ $eval->id }}, $event.target.value)"
+                                                @disabled($notasSoloLectura)
                                                 aria-label="Porcentaje de {{ $eval->nombre }}"
-                                                class="select-pill appearance-none border-0 bg-transparent !py-0 text-center text-[11px] font-semibold leading-tight text-current focus:outline-none focus:ring-0 cursor-pointer"
+                                                class="select-pill appearance-none border-0 bg-transparent !py-0 text-center text-[11px] font-semibold leading-tight text-current focus:outline-none focus:ring-0 {{ $notasSoloLectura ? 'cursor-not-allowed opacity-70' : 'cursor-pointer' }}"
                                             >
                                                 @if ($eval->tipo === 'personalizada' || $actualPct === null)
                                                     <option value="" class="bg-white text-slate-800" @selected($actualPct === null)>Sin %</option>
@@ -681,9 +750,10 @@
                                 <button
                                     type="button"
                                     @click="abrirModalNuevaActividad()"
+                                    @disabled($notasSoloLectura)
                                     title="Nueva actividad"
                                     aria-label="Nueva actividad"
-                                    class="inline-flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-200/70 hover:text-slate-700"
+                                    class="inline-flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-200/70 hover:text-slate-700 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-slate-400"
                                 >
                                     <svg class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                                         <path stroke-linecap="round" stroke-linejoin="round" d="M12 5v14M5 12h14" />
@@ -752,9 +822,10 @@
                                             max="5"
                                             placeholder="—"
                                             title="{{ $comentarioCelda }}"
+                                            @disabled($notasSoloLectura)
                                             x-model.number="notas[{{ $estudiante->id }}][{{ $eval->id }}]"
                                             @input="marcarNotaModificada({{ $estudiante->id }}, {{ $eval->id }}, $event.target.value)"
-                                            class="no-spinner h-11 w-full min-w-[56px] border-0 bg-transparent px-1.5 text-center text-sm font-medium text-slate-700 placeholder-slate-300 transition focus:bg-blue-50/70 focus:text-slate-900 focus:outline-none focus:ring-2 focus:ring-inset focus:ring-blue-400"
+                                            class="no-spinner h-11 w-full min-w-[56px] border-0 bg-transparent px-1.5 text-center text-sm font-medium text-slate-700 placeholder-slate-300 transition focus:bg-blue-50/70 focus:text-slate-900 focus:outline-none focus:ring-2 focus:ring-inset focus:ring-blue-400 disabled:cursor-not-allowed disabled:bg-slate-50/50 disabled:text-slate-500"
                                         >
                                     </td>
                                 @endforeach
@@ -830,12 +901,13 @@
 
                 <button
                     type="button"
-                    x-show="tieneCambiosSinGuardar"
+                    x-show="!soloLectura && tieneCambiosSinGuardar"
                     x-cloak
                     @click="guardarNotas()"
+                    @disabled($notasSoloLectura)
                     wire:loading.attr="disabled"
                     wire:target="solicitarGuardarNotas"
-                    class="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1 text-xs font-semibold text-white shadow-sm transition hover:bg-blue-700"
+                    class="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1 text-xs font-semibold text-white shadow-sm transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
                 >
                     <span wire:loading.remove wire:target="solicitarGuardarNotas">Guardar cambios</span>
                     <span wire:loading wire:target="solicitarGuardarNotas">Guardando...</span>
@@ -888,7 +960,8 @@
                             wire:model="nuevaEvaluacionNombre"
                             placeholder="Ej: Taller Factura"
                             required
-                            class="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 placeholder-slate-400 focus:border-blue-400 focus:outline-none focus:ring-2 focus:ring-blue-100"
+                            @disabled($notasSoloLectura)
+                            class="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 placeholder-slate-400 focus:border-blue-400 focus:outline-none focus:ring-2 focus:ring-blue-100 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-500"
                         >
                         @error('nuevaEvaluacionNombre')
                             <p class="mt-1.5 text-xs font-medium text-rose-600">
@@ -904,8 +977,9 @@
                         <select
                             id="select-nueva-actividad-porcentaje"
                             wire:model="nuevaEvaluacionPorcentaje"
+                            @disabled($notasSoloLectura)
                             aria-label="Porcentaje nueva actividad"
-                            class="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 focus:border-blue-400 focus:outline-none focus:ring-2 focus:ring-blue-100"
+                            class="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 focus:border-blue-400 focus:outline-none focus:ring-2 focus:ring-blue-100 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-500"
                         >
                             <option value="">Sin %</option>
                             @for ($p = 0; $p <= (int) floor($resumenPonderacion['disponible']); $p++)
@@ -932,7 +1006,8 @@
                             type="submit"
                             wire:loading.attr="disabled"
                             wire:target="agregarEvaluacion"
-                            class="inline-flex items-center gap-1.5 rounded-xl bg-slate-800 px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-slate-900 disabled:opacity-60"
+                            @disabled($notasSoloLectura)
+                            class="inline-flex items-center gap-1.5 rounded-xl bg-slate-800 px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-slate-900 disabled:cursor-not-allowed disabled:opacity-60"
                         >
                             <span wire:loading.remove wire:target="agregarEvaluacion">
                                 + Agregar Actividad
@@ -1059,6 +1134,151 @@
             </div>
         @endif
 
+        <!-- NIVELACIONES / RECUPERACIONES INDEPENDIENTES -->
+        @if ($periodoSoloLectura && $periodoPermiteNivelaciones)
+            <section class="rounded-2xl border border-amber-200/90 bg-white p-5 shadow-sm">
+                <div class="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-4">
+                    <div>
+                        <h2 class="text-base font-bold text-slate-900">
+                            Nivelaciones / Recuperaciones Independientes
+                        </h2>
+                        <p class="mt-1 text-xs leading-relaxed text-slate-500">
+                            Estas notas se almacenan en el acta de cierre sin modificar las evaluaciones, porcentajes ni calificaciones regulares del período.
+                        </p>
+                    </div>
+                    <span class="inline-flex items-center rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-700 tabular-nums">
+                        Mínima aprobatoria: {{ number_format((float) $periodoNotaMinima, 2) }}
+                    </span>
+                </div>
+
+                @if (session()->has('mensaje_nivelacion'))
+                    <div class="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-medium text-emerald-700">
+                        {{ session('mensaje_nivelacion') }}
+                    </div>
+                @endif
+
+                @error('nivelacion')
+                    <div class="mt-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs font-medium text-rose-700">
+                        {{ $message }}
+                    </div>
+                @enderror
+
+                @if (! $tablaActasDisponible)
+                    <div class="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-800">
+                        La tabla de actas de cierre (<code class="font-semibold">periodo_cierre_actas</code>) aún no está disponible en la base de datos.
+                    </div>
+                @elseif ($actasReprobados->isEmpty())
+                    <div class="mt-4 rounded-xl border border-dashed border-emerald-200 bg-emerald-50/50 px-4 py-6 text-center text-sm text-emerald-800">
+                        Todos los estudiantes aprobaron el período o no hay estudiantes reprobados pendientes de nivelación.
+                    </div>
+                @else
+                    <div class="mt-4 overflow-x-auto">
+                        <table class="w-full min-w-[780px] border-separate border-spacing-0 text-left text-sm">
+                            <thead>
+                                <tr class="bg-slate-50 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                                    <th class="rounded-l-xl border-b border-slate-200 px-3 py-2.5">Estudiante</th>
+                                    <th class="border-b border-slate-200 px-3 py-2.5 text-center">Definitiva original</th>
+                                    <th class="border-b border-slate-200 px-3 py-2.5 text-center">Mínima</th>
+                                    <th class="border-b border-slate-200 px-3 py-2.5 text-center">Nota nivelación</th>
+                                    <th class="border-b border-slate-200 px-3 py-2.5">Observación</th>
+                                    <th class="border-b border-slate-200 px-3 py-2.5 text-center">Nota final / Estado</th>
+                                    <th class="rounded-r-xl border-b border-slate-200 px-3 py-2.5 text-right">Acción</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-slate-100">
+                                @foreach ($actasReprobados as $acta)
+                                    @php
+                                        $estId = (int) $acta->estudiante_id;
+                                        $nombreEst = $acta->estudiante?->user?->name ?? 'Estudiante';
+                                        $notaOrigTexto = $acta->nota_definitiva_original !== null
+                                            ? number_format((float) $acta->nota_definitiva_original, 2)
+                                            : '—';
+                                        $notaMinTexto = number_format((float) ($acta->nota_minima_aprobatoria ?? $periodoNotaMinima), 2);
+                                        $notaFinalTexto = $acta->nota_final_efectiva !== null
+                                            ? number_format((float) $acta->nota_final_efectiva, 2)
+                                            : '—';
+                                    @endphp
+                                    <tr wire:key="acta-nivelacion-{{ $estId }}" class="align-top hover:bg-slate-50/60">
+                                        <td class="px-3 py-3 font-medium text-slate-800">
+                                            {{ $nombreEst }}
+                                        </td>
+                                        <td class="px-3 py-3 text-center tabular-nums text-slate-600">
+                                            {{ $notaOrigTexto }}
+                                        </td>
+                                        <td class="px-3 py-3 text-center tabular-nums text-slate-500">
+                                            {{ $notaMinTexto }}
+                                        </td>
+                                        <td class="px-3 py-3 text-center">
+                                            <input
+                                                type="number"
+                                                step="0.1"
+                                                min="0"
+                                                max="5"
+                                                wire:model="nivelacionNotas.{{ $estId }}"
+                                                placeholder="0.0 - 5.0"
+                                                aria-label="Nota de nivelación de {{ $nombreEst }}"
+                                                class="w-24 rounded-lg border border-slate-300 px-2.5 py-1.5 text-center text-xs font-semibold text-slate-800 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+                                            >
+                                            @error("nivelacionNotas.{$estId}")
+                                                <p class="mt-1 text-[11px] font-medium text-rose-600">{{ $message }}</p>
+                                            @enderror
+                                        </td>
+                                        <td class="px-3 py-3">
+                                            <input
+                                                type="text"
+                                                wire:model="nivelacionObservaciones.{{ $estId }}"
+                                                maxlength="1000"
+                                                placeholder="Observación opcional..."
+                                                aria-label="Observación de nivelación de {{ $nombreEst }}"
+                                                class="w-full min-w-[180px] rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs text-slate-700 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+                                            >
+                                            @error("nivelacionObservaciones.{$estId}")
+                                                <p class="mt-1 text-[11px] font-medium text-rose-600">{{ $message }}</p>
+                                            @enderror
+                                        </td>
+                                        <td class="px-3 py-3 text-center">
+                                            <div class="inline-flex flex-col items-center gap-1">
+                                                <span class="text-xs font-bold tabular-nums text-slate-800">
+                                                    {{ $notaFinalTexto }}
+                                                </span>
+                                                @if ($acta->aprobado_final)
+                                                    <span class="inline-flex items-center rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
+                                                        Aprobado
+                                                    </span>
+                                                @else
+                                                    <span class="inline-flex items-center rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-semibold text-rose-700">
+                                                        Reprobado
+                                                    </span>
+                                                @endif
+                                            </div>
+                                        </td>
+                                        <td class="px-3 py-3 text-right">
+                                            <button
+                                                type="button"
+                                                wire:click="guardarNivelacion({{ $estId }})"
+                                                wire:loading.attr="disabled"
+                                                wire:target="guardarNivelacion({{ $estId }})"
+                                                class="inline-flex items-center whitespace-nowrap rounded-lg bg-slate-800 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-slate-900 disabled:cursor-not-allowed disabled:opacity-60"
+                                            >
+                                                <span wire:loading.remove wire:target="guardarNivelacion({{ $estId }})">
+                                                    Guardar nivelación
+                                                </span>
+                                                <span wire:loading wire:target="guardarNivelacion({{ $estId }})">
+                                                    Guardando...
+                                                </span>
+                                            </button>
+                                        </td>
+                                    </tr>
+                                @endforeach
+                            </tbody>
+                        </table>
+                    </div>
+                @endif
+            </section>
+        @endif
+
     </div>
+
+    @endif
 
 </div>

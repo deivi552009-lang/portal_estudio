@@ -203,6 +203,15 @@ class ReporteDocenteService
         if ($destinatarioTipo === ReporteDocente::DESTINATARIO_GRUPO) {
             $grupo = $this->obtenerGrupoPropio($docente, (int) $grupoIdRaw);
             $grupoIdFinal = (int) $grupo->id;
+        } elseif ($destinatarioTipo === ReporteDocente::DESTINATARIO_TODOS_GRUPOS) {
+            if (! $docente->grupos()->exists()) {
+                throw ValidationException::withMessages([
+                    'grupo_id' => 'No tienes grupos creados para enviar el reporte.',
+                ]);
+            }
+
+            $grupoIdFinal = null;
+            $estudianteIdFinal = null;
         } elseif ($destinatarioTipo === ReporteDocente::DESTINATARIO_INDIVIDUAL) {
             $estudianteIdCandidato = (int) $estudianteIdRaw;
 
@@ -307,6 +316,15 @@ class ReporteDocenteService
             $estudiantesIds = DB::table('grupo_estudiante')
                 ->where('grupo_id', $grupoIdFinal)
                 ->pluck('estudiante_id')
+                ->all();
+
+            self::invalidarCacheEstudiantes($estudiantesIds);
+        } elseif ($destinatarioTipo === ReporteDocente::DESTINATARIO_TODOS_GRUPOS) {
+            $estudiantesIds = DB::table('grupo_estudiante')
+                ->join('grupos', 'grupos.id', '=', 'grupo_estudiante.grupo_id')
+                ->where('grupos.docente_id', (int) $docente->id)
+                ->distinct()
+                ->pluck('grupo_estudiante.estudiante_id')
                 ->all();
 
             self::invalidarCacheEstudiantes($estudiantesIds);
@@ -563,6 +581,10 @@ class ReporteDocenteService
                 $docenteNombre = trim((string) ($reporte->docente?->user?->name ?? ''));
                 $materiaNombre = trim((string) ($reporte->grupo?->materia?->nombre ?? ''));
 
+                $materiaTexto = $reporte->destinatario_tipo === ReporteDocente::DESTINATARIO_TODOS_GRUPOS
+                    ? 'Todos los grupos'
+                    : ($materiaNombre !== '' ? $materiaNombre : 'General');
+
                 return [
                     'origen' => 'reporte_docente',
                     'id' => (int) $reporte->id,
@@ -571,7 +593,7 @@ class ReporteDocenteService
                     'destinatario_tipo' => (string) $reporte->destinatario_tipo,
                     'destinatario_etiqueta' => $reporte->etiquetaDestinatario(),
                     'docente_nombre' => $docenteNombre !== '' ? $docenteNombre : 'Docente',
-                    'materia_nombre' => $materiaNombre !== '' ? $materiaNombre : 'General',
+                    'materia_nombre' => $materiaTexto,
                     'mensaje' => (string) $reporte->mensaje,
                     'fecha_creacion' => $reporte->created_at
                         ?->copy()
@@ -794,6 +816,15 @@ class ReporteDocenteService
                         $sub->select('grupo_id')
                             ->from('grupo_estudiante')
                             ->where('estudiante_id', $estudianteId);
+                    });
+            })->orWhere(function (Builder $todosGrupos) use ($estudianteId): void {
+                $todosGrupos->where('destinatario_tipo', ReporteDocente::DESTINATARIO_TODOS_GRUPOS)
+                    ->whereExists(function ($sub) use ($estudianteId): void {
+                        $sub->selectRaw('1')
+                            ->from('grupos')
+                            ->join('grupo_estudiante', 'grupo_estudiante.grupo_id', '=', 'grupos.id')
+                            ->whereColumn('grupos.docente_id', 'reportes_docentes.docente_id')
+                            ->where('grupo_estudiante.estudiante_id', $estudianteId);
                     });
             });
         });

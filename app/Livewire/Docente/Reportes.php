@@ -2,8 +2,10 @@
 
 namespace App\Livewire\Docente;
 
+use App\Livewire\Docente\Concerns\ConFiltroPeriodoDocente;
 use App\Models\Docente;
 use App\Models\Estudiante;
+use App\Models\Grupo;
 use App\Models\ReporteDocente;
 use App\Models\ReporteEstudiante;
 use App\Services\ReporteDocenteService;
@@ -18,6 +20,7 @@ use Livewire\WithFileUploads;
 
 class Reportes extends Component
 {
+    use ConFiltroPeriodoDocente;
     use WithFileUploads;
 
     public string $tabActiva = 'recibidos';
@@ -136,6 +139,7 @@ class Reportes extends Component
     public function mount(ReporteEstudianteService $service): void
     {
         $docente = $this->docente();
+        $this->inicializarFiltroPeriodo();
 
         $this->tablaDisponible = ReporteEstudianteService::tablaDisponible();
         $this->tablaDocentesDisponible = ReporteDocenteService::tablaDisponible();
@@ -145,12 +149,61 @@ class Reportes extends Component
             $this->tabActiva = $tabQuery;
         }
 
-        $grupos = $docente->grupos()
+        $this->cargarGruposYOpciones($docente);
+
+        if ($this->tablaDisponible) {
+            $this->cargarReportes($docente);
+
+            $primerPendiente = collect($this->reportesCargados)
+                ->firstWhere('estado', ReporteEstudiante::ESTADO_EN_REVISION);
+
+            $reporteInicial = $primerPendiente ?? ($this->reportesCargados[0] ?? null);
+
+            if ($reporteInicial !== null) {
+                $this->seleccionarReporteInterno((int) $reporteInicial['id'], $docente, $service);
+            }
+        }
+
+        if ($this->tablaDocentesDisponible) {
+            $this->cargarReportesEnviados($docente);
+        }
+    }
+
+    protected function alCambiarPeriodoFiltro(): void
+    {
+        $docente = $this->docente();
+
+        $this->grupoFiltroId = null;
+        $this->nuevoGrupoId = '';
+        $this->nuevoEstudianteIds = [];
+        $this->reporteSeleccionadoId = null;
+        $this->respuestaTexto = '';
+        $this->modoAccionInline = null;
+        $this->resetValidation();
+
+        $this->cargarGruposYOpciones($docente);
+
+        if ($this->tablaDisponible) {
+            $this->cargarReportes($docente);
+        }
+
+        if ($this->tablaDocentesDisponible) {
+            $this->cargarReportesEnviados($docente);
+        }
+    }
+
+    private function cargarGruposYOpciones(Docente $docente): void
+    {
+        $query = Grupo::query()
+            ->where('docente_id', $docente->id)
             ->with(['materia', 'estudiantes.user'])
             ->orderByDesc('anio')
             ->orderBy('semestre')
-            ->orderBy('id')
-            ->get();
+            ->orderBy('id');
+
+        $this->aplicarFiltroPeriodoAGruposQuery($query);
+
+        $grupos = $query->get();
 
         $docente->setRelation('grupos', $grupos);
 
@@ -226,23 +279,6 @@ class Reportes extends Component
             $this->destinatarioTipo = ReporteDocente::DESTINATARIO_GRUPO;
         } else {
             $this->destinatarioTipo = ReporteDocente::DESTINATARIO_ADMINISTRACION;
-        }
-
-        if ($this->tablaDisponible) {
-            $this->cargarReportes($docente);
-
-            $primerPendiente = collect($this->reportesCargados)
-                ->firstWhere('estado', ReporteEstudiante::ESTADO_EN_REVISION);
-
-            $reporteInicial = $primerPendiente ?? ($this->reportesCargados[0] ?? null);
-
-            if ($reporteInicial !== null) {
-                $this->seleccionarReporteInterno((int) $reporteInicial['id'], $docente, $service);
-            }
-        }
-
-        if ($this->tablaDocentesDisponible) {
-            $this->cargarReportesEnviados($docente);
         }
     }
 
@@ -358,6 +394,11 @@ class Reportes extends Component
             return;
         }
 
+        $grupoReporte = ($item['grupo_id'] ?? null) !== null ? Grupo::find((int) $item['grupo_id']) : null;
+        if (! $this->asegurarPeriodoEditable($grupoReporte)) {
+            return;
+        }
+
         $cambioReporte = $this->reporteSeleccionadoId !== $reporteId;
         $cambioModo = $this->modoAccionInline !== $modo;
 
@@ -448,7 +489,13 @@ class Reportes extends Component
 
     public function seleccionarDestinatarioTipo(string $tipo): void
     {
-        if (! in_array($tipo, ReporteDocente::DESTINATARIOS, true)) {
+        $tiposUi = [
+            ReporteDocente::DESTINATARIO_GRUPO,
+            ReporteDocente::DESTINATARIO_INDIVIDUAL,
+            ReporteDocente::DESTINATARIO_ADMINISTRACION,
+        ];
+
+        if (! in_array($tipo, $tiposUi, true)) {
             return;
         }
 
@@ -500,6 +547,13 @@ class Reportes extends Component
             return;
         }
 
+        $grupoDestino = ($this->destinatarioTipo === ReporteDocente::DESTINATARIO_GRUPO && is_numeric(trim($this->nuevoGrupoId)))
+            ? Grupo::query()->where('docente_id', $this->docente()->id)->whereKey((int) $this->nuevoGrupoId)->first()
+            : null;
+        if (! $this->asegurarPeriodoEditable($grupoDestino)) {
+            return;
+        }
+
         $docente = $this->docente();
         $service = app(ReporteDocenteService::class);
         $soporteSubido = $this->nuevoSoporte instanceof UploadedFile ? $this->nuevoSoporte : null;
@@ -520,6 +574,7 @@ class Reportes extends Component
         ];
 
         $totalCreados = 1;
+        $enviadoTodosGrupos = false;
 
         try {
             if ($this->destinatarioTipo === ReporteDocente::DESTINATARIO_INDIVIDUAL) {
@@ -534,6 +589,20 @@ class Reportes extends Component
                     $soporteSubido
                 );
                 $totalCreados = $creados->count();
+            } elseif ($this->destinatarioTipo === ReporteDocente::DESTINATARIO_GRUPO && trim($this->nuevoGrupoId) === 'todos') {
+                $enviadoTodosGrupos = true;
+                $service->crearDesdeDocente(
+                    $docente,
+                    [
+                        'destinatario_tipo' => ReporteDocente::DESTINATARIO_TODOS_GRUPOS,
+                        'grupo_id' => null,
+                        'estudiante_id' => null,
+                        'tipo' => $this->nuevoTipo,
+                        'mensaje' => $this->nuevoMensaje,
+                        'copia_administracion' => $copiaAdministracion,
+                    ],
+                    $soporteSubido
+                );
             } else {
                 $grupoId = $this->destinatarioTipo === ReporteDocente::DESTINATARIO_GRUPO && trim($this->nuevoGrupoId) !== ''
                     ? $this->nuevoGrupoId
@@ -571,6 +640,8 @@ class Reportes extends Component
 
         $mensajeFlash = match (true) {
             $this->destinatarioTipo === ReporteDocente::DESTINATARIO_ADMINISTRACION => 'Reporte enviado correctamente a Administración.',
+            $enviadoTodosGrupos && $copiaAdministracion => 'Reporte enviado correctamente a todos tus grupos con copia a Administración.',
+            $enviadoTodosGrupos => 'Reporte enviado correctamente a todos tus grupos.',
             $totalCreados > 1 && $copiaAdministracion => "Reportes enviados correctamente a {$totalCreados} estudiantes con copia a Administración.",
             $totalCreados > 1 => "Reportes enviados correctamente a {$totalCreados} estudiantes.",
             $copiaAdministracion => 'Reporte enviado correctamente con copia a Administración.',
@@ -607,12 +678,15 @@ class Reportes extends Component
 
         foreach ($this->reportesEnviadosCargados as $enviado) {
             $destTipo = (string) ($enviado['destinatario_tipo'] ?? '');
+            $destTipoFiltro = $destTipo === ReporteDocente::DESTINATARIO_TODOS_GRUPOS
+                ? ReporteDocente::DESTINATARIO_GRUPO
+                : $destTipo;
 
-            if (array_key_exists($destTipo, $contadoresEnviados)) {
-                $contadoresEnviados[$destTipo]++;
+            if (array_key_exists($destTipoFiltro, $contadoresEnviados)) {
+                $contadoresEnviados[$destTipoFiltro]++;
             }
 
-            if ($this->filtroEnviados === 'todos' || $destTipo === $this->filtroEnviados) {
+            if ($this->filtroEnviados === 'todos' || $destTipoFiltro === $this->filtroEnviados) {
                 $enviadosFiltrados[] = $enviado;
             }
 
@@ -687,9 +761,15 @@ class Reportes extends Component
         $docente = $this->docente();
         $reporteId = $this->reporteSeleccionadoId;
 
-        if ($this->buscarReporteEnMemoria($reporteId) === null) {
+        $itemReporte = $this->buscarReporteEnMemoria($reporteId);
+        if ($itemReporte === null) {
             $this->addError('decision', 'El reporte seleccionado no pertenece a tu cuenta.');
 
+            return;
+        }
+
+        $grupoReporte = ($itemReporte['grupo_id'] ?? null) !== null ? Grupo::find((int) $itemReporte['grupo_id']) : null;
+        if (! $this->asegurarPeriodoEditable($grupoReporte)) {
             return;
         }
 
@@ -895,9 +975,21 @@ class Reportes extends Component
             return;
         }
 
-        $this->reportesCargados = ReporteEstudiante::query()
+        $query = ReporteEstudiante::query()
             ->with(['estudiante.user', 'grupo.materia'])
-            ->where('docente_id', $docente->id)
+            ->where('docente_id', $docente->id);
+
+        if ($this->tienePeriodosConfigurados && $this->periodoFiltroIdInt() !== null && Grupo::columnaPeriodoDisponible()) {
+            $grupoIdsPeriodo = array_map('intval', array_column($this->gruposOpciones, 'id'));
+            $query->where(function ($q) use ($grupoIdsPeriodo): void {
+                $q->whereNull('grupo_id');
+                if ($grupoIdsPeriodo !== []) {
+                    $q->orWhereIn('grupo_id', $grupoIdsPeriodo);
+                }
+            });
+        }
+
+        $this->reportesCargados = $query
             ->orderByDesc('created_at')
             ->orderByDesc('id')
             ->get()
@@ -976,6 +1068,16 @@ class Reportes extends Component
             ->with(['grupo.materia', 'estudiante.user'])
             ->where('docente_id', $docente->id);
 
+        if ($this->tienePeriodosConfigurados && $this->periodoFiltroIdInt() !== null && Grupo::columnaPeriodoDisponible()) {
+            $grupoIdsPeriodo = array_map('intval', array_column($this->gruposOpciones, 'id'));
+            $query->where(function ($q) use ($grupoIdsPeriodo): void {
+                $q->whereNull('grupo_id');
+                if ($grupoIdsPeriodo !== []) {
+                    $q->orWhereIn('grupo_id', $grupoIdsPeriodo);
+                }
+            });
+        }
+
         if (ReporteDocenteService::tablaLecturasDisponible()) {
             $query->withCount([
                 'lecturas as lecturas_leidas_count' => static fn ($q) => $q->whereNotNull('leido_at'),
@@ -1015,6 +1117,16 @@ class Reportes extends Component
                     $estadoLecturaTexto = $lecturasLeidas > 0
                         ? 'Leído por el estudiante'
                         : 'Pendiente de lectura';
+                } elseif ($destTipo === ReporteDocente::DESTINATARIO_TODOS_GRUPOS) {
+                    $destinatarioNombre = 'Todos los grupos';
+                    $totalGrupos = count($this->gruposOpciones);
+                    $totalEstudiantesUnicos = count($this->estudiantesOpciones);
+                    $subtituloDestino = $totalGrupos.' '.($totalGrupos === 1 ? 'grupo' : 'grupos')
+                        .' · '
+                        .$totalEstudiantesUnicos.' '.($totalEstudiantesUnicos === 1 ? 'estudiante' : 'estudiantes');
+                    $estadoLecturaTexto = $totalEstudiantesUnicos > 0
+                        ? "Leído por {$lecturasLeidas} de {$totalEstudiantesUnicos}"
+                        : ($lecturasLeidas > 0 ? "Leído por {$lecturasLeidas}" : 'Pendiente de lectura');
                 } else {
                     $destinatarioNombre = $grupoCorto;
                     $totalEstudiantes = $grupoId !== null ? ($totalPorGrupo[$grupoId] ?? 0) : 0;

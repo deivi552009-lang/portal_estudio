@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Docente;
 
+use App\Livewire\Docente\Concerns\ConFiltroPeriodoDocente;
 use App\Models\Calificacion;
 use App\Models\Docente;
 use App\Models\Evaluacion;
@@ -17,6 +18,8 @@ use Livewire\Component;
 
 class ConfiguracionPonderaciones extends Component
 {
+    use ConFiltroPeriodoDocente;
+
     public string $alcance = '';
 
     /**
@@ -36,6 +39,16 @@ class ConfiguracionPonderaciones extends Component
 
     public function mount(?int $grupoId = null): void
     {
+        $docente = $this->docente();
+        $grupoContexto = $grupoId !== null
+            ? Grupo::query()
+                ->whereKey($grupoId)
+                ->where('docente_id', $docente->id)
+                ->first()
+            : null;
+
+        $this->inicializarFiltroPeriodo($grupoContexto);
+
         $grupos = $this->gruposPropios();
 
         if ($grupoId !== null && $grupos->contains('id', $grupoId)) {
@@ -45,6 +58,20 @@ class ConfiguracionPonderaciones extends Component
         } else {
             $this->alcance = 'todos';
         }
+
+        $this->reiniciarFilas();
+    }
+
+    protected function alCambiarPeriodoFiltro(): void
+    {
+        $this->gruposPropiosCache = null;
+        $this->evaluacionEliminarModal = null;
+        $this->resetValidation();
+
+        $grupos = $this->gruposPropios();
+        $this->alcance = $grupos->isNotEmpty()
+            ? (string) $grupos->first()->id
+            : 'todos';
 
         $this->reiniciarFilas();
     }
@@ -75,6 +102,10 @@ class ConfiguracionPonderaciones extends Component
 
     public function agregarFila(): void
     {
+        if (! $this->asegurarPeriodoEditable($this->grupoSeleccionado())) {
+            return;
+        }
+
         $this->filas[] = [
             'tipo' => 'quiz',
             'nombre' => '',
@@ -84,6 +115,10 @@ class ConfiguracionPonderaciones extends Component
 
     public function eliminarFila(int $indice): void
     {
+        if (! $this->asegurarPeriodoEditable($this->grupoSeleccionado())) {
+            return;
+        }
+
         if (count($this->filas) <= 1 || ! array_key_exists($indice, $this->filas)) {
             return;
         }
@@ -96,12 +131,22 @@ class ConfiguracionPonderaciones extends Component
     {
         $this->resetValidation();
 
+        if (! $this->asegurarPeriodoEditable($this->grupoSeleccionado())) {
+            return;
+        }
+
         $gruposObjetivo = $this->gruposObjetivo();
 
         if ($gruposObjetivo->isEmpty()) {
             $this->addError('alcance', 'Debes tener al menos un grupo válido para guardar la configuración.');
 
             return;
+        }
+
+        foreach ($gruposObjetivo as $grupoObjetivo) {
+            if (! $this->asegurarPeriodoEditable($grupoObjetivo)) {
+                return;
+            }
         }
 
         try {
@@ -130,6 +175,10 @@ class ConfiguracionPonderaciones extends Component
         $this->resetValidation('porcentaje_edicion');
 
         $grupo = $this->grupoSeleccionado();
+
+        if (! $this->asegurarPeriodoEditable($grupo, 'porcentaje_edicion')) {
+            return;
+        }
 
         if (! $grupo) {
             $this->addError('porcentaje_edicion', 'Selecciona un grupo específico para editar ponderaciones.');
@@ -174,6 +223,10 @@ class ConfiguracionPonderaciones extends Component
         $this->resetValidation('eliminarEvaluacion');
 
         $grupo = $this->grupoSeleccionado();
+
+        if (! $this->asegurarPeriodoEditable($grupo, 'eliminarEvaluacion')) {
+            return;
+        }
 
         if (! $grupo) {
             $this->addError('eliminarEvaluacion', 'Selecciona un grupo específico para eliminar evaluaciones.');
@@ -226,6 +279,12 @@ class ConfiguracionPonderaciones extends Component
             return;
         }
 
+        if (! $this->asegurarPeriodoEditable($this->grupoSeleccionado(), 'eliminarEvaluacion')) {
+            $this->evaluacionEliminarModal = null;
+
+            return;
+        }
+
         $evaluacionId = (int) $this->evaluacionEliminarModal['id'];
         $this->evaluacionEliminarModal = null;
 
@@ -237,6 +296,10 @@ class ConfiguracionPonderaciones extends Component
         $this->resetValidation('eliminarEvaluacion');
 
         $grupo = $this->grupoSeleccionado();
+
+        if (! $this->asegurarPeriodoEditable($grupo, 'eliminarEvaluacion')) {
+            return;
+        }
 
         if (! $grupo) {
             $this->addError('eliminarEvaluacion', 'Selecciona un grupo específico para eliminar evaluaciones.');
@@ -359,8 +422,19 @@ class ConfiguracionPonderaciones extends Component
 
         $docente = $this->docente();
 
-        $grupos = $docente->grupos()
+        $query = Grupo::query()
+            ->where('docente_id', $docente->id)
             ->with('materia')
+            ->when(
+                $this->tienePeriodosConfigurados && Grupo::columnaPeriodoDisponible(),
+                fn ($q) => $q->with('periodo')
+            );
+
+        if ($this->tienePeriodosConfigurados) {
+            $this->aplicarFiltroPeriodoAGruposQuery($query);
+        }
+
+        $grupos = $query
             ->get()
             ->sortBy(fn (Grupo $grupo) => mb_strtolower($grupo->materia->nombre)
                 .'|'.$grupo->anio

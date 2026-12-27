@@ -5,6 +5,15 @@
 
 <div class="mx-auto w-full min-w-0 max-w-7xl space-y-6">
 
+    @include('components.docente.partials.filtro-periodo')
+    @include('components.docente.partials.banner-solo-lectura')
+
+    @error('periodo')
+        <div class="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-700">
+            {{ $message }}
+        </div>
+    @enderror
+
     {{-- =========================================================
          BANNER DE MIGRACIONES PENDIENTES
     ========================================================== --}}
@@ -106,7 +115,7 @@
             <button
                 type="button"
                 wire:click="abrirModalCrear()"
-                @if (! $tablasDisponibles) disabled @endif
+                @if (! $tablasDisponibles || $periodoSoloLectura) disabled @endif
                 class="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
             >
                 <span>+ Crear evento</span>
@@ -164,7 +173,7 @@
                                     {{ $item['subtitulo'] ?: $item['etiqueta'] }}
                                 </span>
 
-                                @if (! empty($item['editable']))
+                                @if (! empty($item['editable']) && ! $periodoSoloLectura)
                                     @if (! empty($item['aviso_enviado']))
                                         <span class="inline-flex items-center gap-1 rounded-lg bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700">
                                             ✓ Aviso enviado
@@ -452,7 +461,7 @@
                             <button
                                 type="button"
                                 wire:click="abrirModalCrear('{{ $fechaSeleccionada }}')"
-                                @if (! $tablasDisponibles) disabled @endif
+                                @if (! $tablasDisponibles || $periodoSoloLectura) disabled @endif
                                 class="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
                             >
                                 + Agregar evento
@@ -500,7 +509,7 @@
                                             </div>
                                         </div>
 
-                                        @if (! empty($itemDia['editable']))
+                                        @if (! empty($itemDia['editable']) && ! $periodoSoloLectura)
                                             <div class="flex items-center gap-1">
                                                 <button
                                                     type="button"
@@ -586,7 +595,7 @@
                                             </span>
                                         @endif
 
-                                        @if (! empty($itemAgenda['editable']))
+                                        @if (! empty($itemAgenda['editable']) && ! $periodoSoloLectura)
                                             <button
                                                 type="button"
                                                 wire:click="alternarImportante({{ (int) $itemAgenda['origen_id'] }})"
@@ -690,6 +699,7 @@
                                             </span>
                                         </template>
 
+                                        @if (! $periodoSoloLectura)
                                         <template x-if="item.editable">
                                             <div class="flex items-center gap-1">
                                                 <button
@@ -728,6 +738,7 @@
                                                 </button>
                                             </div>
                                         </template>
+                                        @endif
                                     </div>
                                 </div>
 
@@ -749,7 +760,7 @@
                 <button
                     type="button"
                     @click="$wire.abrirModalCrear(fechaActiva)"
-                    @if (! $tablasDisponibles) disabled @endif
+                    @if (! $tablasDisponibles || $periodoSoloLectura) disabled @endif
                     class="mt-5 flex w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-slate-300 px-4 py-2.5 text-xs font-semibold text-slate-600 transition hover:border-blue-400 hover:bg-blue-50/50 hover:text-blue-600 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                     <span>+ Agregar evento este día</span>
@@ -775,7 +786,7 @@
                 <button
                     type="button"
                     wire:click="abrirModalCrear(null, true)"
-                    @if (! $tablasDisponibles) disabled @endif
+                    @if (! $tablasDisponibles || $periodoSoloLectura) disabled @endif
                     class="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                     <span>+ Crear evento importante</span>
@@ -801,7 +812,7 @@
                                     {{ $item['titulo'] }}
                                 </h3>
 
-                                @if (! empty($item['editable']))
+                                @if (! empty($item['editable']) && ! $periodoSoloLectura)
                                     <div class="flex shrink-0 items-center gap-1">
                                         <button
                                             type="button"

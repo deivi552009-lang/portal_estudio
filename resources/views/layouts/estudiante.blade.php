@@ -473,6 +473,7 @@
 
 @if ($estudianteLayout)
     <livewire:reportes.notificaciones-reportes />
+    <livewire:cobros.notificaciones-cobros />
 @endif
 
 @livewireScripts

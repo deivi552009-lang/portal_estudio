@@ -897,4 +897,230 @@ class CentroReportesDocenteTest extends TestCase
             ->assertSee($repEst1->mensaje)
             ->assertSee('seguimiento_multi.pdf');
     }
+
+    public function test_envio_por_grupo_todos_crea_reporte_unico_sin_duplicados_aislado_y_con_lectura(): void
+    {
+        // estudiante1 cursa 2 grupos con docenteA (grupoA y grupoOtroMismoDocente).
+        // docenteA tiene 3 estudiantes únicos: estudiante1, estudiante2 y estudianteExterno.
+        $this->grupoOtroMismoDocente->estudiantes()->attach($this->estudiante1->id);
+
+        // Estudiante inscrito únicamente con docenteB (no debe ver reportes de docenteA)
+        $userSoloDocenteB = User::factory()->create([
+            'name' => 'Valeria Rojas',
+            'role_id' => $this->rolEstudiante->id,
+        ]);
+        $estSoloDocenteB = Estudiante::create(['user_id' => $userSoloDocenteB->id]);
+        $this->grupoB->estudiantes()->attach($estSoloDocenteB->id);
+
+        $this->actingAs($this->userDocenteA);
+
+        $soporteTodos = UploadedFile::fake()->createWithContent(
+            'cronograma_general.pdf',
+            '%PDF-1.4 todos los grupos'
+        );
+
+        $componente = Livewire::test(DocenteReportes::class)
+            ->call('seleccionarDestinatarioTipo', ReporteDocente::DESTINATARIO_GRUPO)
+            ->assertSet('destinatarioTipo', ReporteDocente::DESTINATARIO_GRUPO)
+            // seleccionarDestinatarioTipo permanece restringido a las 3 pestañas UI
+            ->call('seleccionarDestinatarioTipo', ReporteDocente::DESTINATARIO_TODOS_GRUPOS)
+            ->assertSet('destinatarioTipo', ReporteDocente::DESTINATARIO_GRUPO)
+            ->set('nuevoGrupoId', 'todos')
+            ->call('seleccionarNuevoTipo', ReporteDocente::TIPO_ALERTA_ACADEMICA)
+            ->set('nuevoMensaje', 'Aviso general para todos los grupos sobre el cronograma final.')
+            ->set('nuevoSoporte', $soporteTodos)
+            ->set('enviarCopiaAdministracion', false)
+            ->call('enviarReporteDocente')
+            ->assertHasNoErrors()
+            ->assertSee('Reporte enviado correctamente a todos tus grupos.');
+
+        $this->assertDatabaseCount('reportes_docentes', 1);
+
+        $repTodos = ReporteDocente::query()->firstOrFail();
+        $this->assertSame($this->docenteA->id, $repTodos->docente_id);
+        $this->assertSame(ReporteDocente::DESTINATARIO_TODOS_GRUPOS, $repTodos->destinatario_tipo);
+        $this->assertNull($repTodos->grupo_id);
+        $this->assertNull($repTodos->estudiante_id);
+        $this->assertFalse($repTodos->copia_administracion);
+        $this->assertSame('Todos los grupos', $repTodos->etiquetaDestinatario());
+        Storage::disk('public')->assertExists((string) $repTodos->soporte_ruta);
+
+        // En Enviados por mí aparece bajo Todos y Por Grupo, con subtítulo y conteo de lectura
+        $componente
+            ->call('cambiarTab', 'enviados')
+            ->assertSee('Enviados por mí (1)')
+            ->assertSee('Todos (1)')
+            ->assertSee('Por Grupo (1)')
+            ->assertSee('Individual (0)')
+            ->assertSee('Administración (0)')
+            ->assertSee('Todos los grupos')
+            ->assertSee('2 grupos · 3 estudiantes')
+            ->assertSee('Leído por 0 de 3')
+            ->call('cambiarFiltroEnviados', ReporteDocente::DESTINATARIO_GRUPO)
+            ->assertViewHas('enviadosFiltrados', fn (array $items): bool => array_column($items, 'id') === [$repTodos->id])
+            ->assertSee($repTodos->mensaje)
+            ->call('cambiarFiltroEnviados', ReporteDocente::DESTINATARIO_INDIVIDUAL)
+            ->assertViewHas('enviadosFiltrados', fn (array $items): bool => $items === [])
+            ->assertDontSee($repTodos->mensaje);
+
+        // estudiante1 (en 2 grupos del docenteA) recibe exactamente 1 reporte, badge +1, toast y soporte 200
+        $this->assertSame(1, ReporteDocenteService::contarNoLeidosParaEstudiante($this->estudiante1->id));
+        $this->assertSame(1, ReporteDocenteService::contarTotalNotificacionesEstudiante($this->estudiante1->id));
+
+        $this->actingAs($this->userEstudiante1)
+            ->get(route('estudiante.dashboard'))
+            ->assertOk()
+            ->assertSee('x-data="{ conteo: 1 }"', false)
+            ->assertSee('>1</span>', false)
+            ->assertSee('Nuevo reporte de tu docente')
+            ->assertSee('Todos los grupos');
+
+        $toastComp = Livewire::test(NotificacionesReportes::class)
+            ->assertSee('Nuevo reporte de tu docente')
+            ->assertSee('Todos los grupos')
+            ->assertSee($repTodos->mensaje);
+
+        $this->assertCount(1, $toastComp->get('toasts'));
+
+        $this->actingAs($this->userEstudiante1)
+            ->get(route('estudiante.reportes.docente.soporte.ver', $repTodos))
+            ->assertOk()
+            ->assertHeader('X-Content-Type-Options', 'nosniff');
+
+        $this->actingAs($this->userEstudiante1)
+            ->get(route('estudiante.reportes.docente.soporte.descargar', $repTodos))
+            ->assertOk()
+            ->assertHeader('X-Content-Type-Options', 'nosniff');
+
+        $recibidosEst1 = Livewire::withQueryParams(['tab' => 'recibidos'])
+            ->test(EstudianteReportes::class)
+            ->assertSee('Recibidos de Docentes (1)')
+            ->assertSee('Todos los grupos')
+            ->assertSee($repTodos->mensaje)
+            ->assertDispatched('reportes-badge-actualizado', conteo: 0)
+            ->get('reportesRecibidosDocentes');
+
+        $this->assertCount(1, $recibidosEst1);
+        $this->assertSame([$repTodos->id], array_column($recibidosEst1, 'id'));
+        $this->assertSame('Todos los grupos', $recibidosEst1[0]['grupo_label']);
+        $this->assertSame(0, ReporteDocenteService::contarNoLeidosParaEstudiante($this->estudiante1->id));
+
+        // Estudiante de otro docente no lo ve y recibe 403 al consultar el soporte
+        $this->assertSame(0, ReporteDocenteService::contarNoLeidosParaEstudiante($estSoloDocenteB->id));
+
+        $this->actingAs($userSoloDocenteB);
+        Livewire::test(NotificacionesReportes::class)
+            ->assertSet('toasts', []);
+
+        Livewire::withQueryParams(['tab' => 'recibidos'])
+            ->test(EstudianteReportes::class)
+            ->assertSet('reportesRecibidosDocentes', [])
+            ->assertSee('Recibidos de Docentes (0)')
+            ->assertDontSee($repTodos->mensaje);
+
+        $this->actingAs($userSoloDocenteB)
+            ->get(route('estudiante.reportes.docente.soporte.ver', $repTodos))
+            ->assertForbidden();
+
+        $this->actingAs($userSoloDocenteB)
+            ->get(route('estudiante.reportes.docente.soporte.descargar', $repTodos))
+            ->assertForbidden();
+
+        // Al leerlo estudiante1, el contador en Enviados por mí del docente sube a "Leído por 1 de 3"
+        $this->actingAs($this->userDocenteA);
+
+        $enviadosDocente = Livewire::test(DocenteReportes::class)
+            ->call('cambiarTab', 'enviados')
+            ->assertSee('Leído por 1 de 3')
+            ->get('reportesEnviadosCargados');
+
+        $this->assertSame(1, $enviadosDocente[0]['lecturas_leidas_count']);
+        $this->assertSame('Leído por 1 de 3', $enviadosDocente[0]['estado_lectura_texto']);
+
+        // También soporta enviar a "todos" con copia a Administración
+        Livewire::test(DocenteReportes::class)
+            ->call('seleccionarDestinatarioTipo', ReporteDocente::DESTINATARIO_GRUPO)
+            ->set('nuevoGrupoId', 'todos')
+            ->call('seleccionarNuevoTipo', ReporteDocente::TIPO_FELICITACION)
+            ->set('nuevoMensaje', 'Felicitación general con copia a coordinación académica.')
+            ->set('enviarCopiaAdministracion', true)
+            ->call('enviarReporteDocente')
+            ->assertHasNoErrors()
+            ->assertSee('Reporte enviado correctamente a todos tus grupos con copia a Administración.')
+            ->call('cambiarTab', 'enviados')
+            ->assertSee('Enviados por mí (2)')
+            ->assertSee('Por Grupo (2)')
+            ->call('cambiarTab', 'administracion')
+            ->assertSee('Administración (1)')
+            ->assertSee('Copia a Administración')
+            ->assertSee('Destinatario original (Todos los grupos):')
+            ->assertSee('Felicitación general con copia a coordinación académica.');
+
+        $this->assertDatabaseCount('reportes_docentes', 2);
+
+        $repConCopia = ReporteDocente::query()->orderByDesc('id')->firstOrFail();
+        $this->assertSame(ReporteDocente::DESTINATARIO_TODOS_GRUPOS, $repConCopia->destinatario_tipo);
+        $this->assertNull($repConCopia->grupo_id);
+        $this->assertTrue($repConCopia->copia_administracion);
+
+        // Docente sin grupos recibe error de validación al intentar enviar a "todos"
+        $userDocenteSinGrupos = User::factory()->create([
+            'name' => 'Prof. Sin Grupos',
+            'role_id' => $this->rolDocente->id,
+        ]);
+        Docente::create(['user_id' => $userDocenteSinGrupos->id]);
+
+        $this->actingAs($userDocenteSinGrupos);
+
+        Livewire::test(DocenteReportes::class)
+            ->call('seleccionarDestinatarioTipo', ReporteDocente::DESTINATARIO_GRUPO)
+            ->assertSee('No tienes grupos creados')
+            ->set('nuevoGrupoId', 'todos')
+            ->set('nuevoMensaje', 'Intento de envío sin tener grupos creados.')
+            ->call('enviarReporteDocente')
+            ->assertHasErrors('nuevoGrupoId');
+
+        $this->assertDatabaseCount('reportes_docentes', 2);
+    }
+
+    public function test_paginacion_ver_mas_en_individual_y_tarjeta_todos_en_por_grupo(): void
+    {
+        // estudiante1 en 2 grupos de docenteA + 9 estudiantes adicionales => 12 estudiantes únicos
+        $this->grupoOtroMismoDocente->estudiantes()->attach($this->estudiante1->id);
+
+        for ($i = 1; $i <= 9; $i++) {
+            $user = User::factory()->create([
+                'name' => sprintf('Estudiante Extra %02d', $i),
+                'role_id' => $this->rolEstudiante->id,
+            ]);
+            $est = Estudiante::create(['user_id' => $user->id]);
+            $this->grupoA->estudiantes()->attach($est->id);
+        }
+
+        $this->actingAs($this->userDocenteA);
+
+        $componente = Livewire::test(DocenteReportes::class)
+            ->assertSet('destinatarioTipo', ReporteDocente::DESTINATARIO_INDIVIDUAL);
+
+        $opciones = $componente->get('estudiantesOpciones');
+        $this->assertCount(12, $opciones);
+
+        $componente
+            ->assertSee('de 12 seleccionados')
+            ->assertSee('limite: 5', false)
+            ->assertSee('Ver más')
+            ->assertSee('limite += 5', false)
+            ->assertSee('Ver menos')
+            ->assertSee('No se encontraron estudiantes con ese criterio.')
+            ->assertSee('esVisible(0)', false)
+            ->assertSee('esVisible(11)', false)
+            ->call('seleccionarDestinatarioTipo', ReporteDocente::DESTINATARIO_GRUPO)
+            ->assertSee('value="todos"', false)
+            ->assertSee('Todos')
+            ->assertSee('Enviar a todos tus grupos (2 grupos · 12 estudiantes)')
+            ->assertSee('Algoritmos (1 - 2026)')
+            ->assertSee('Compiladores (2 - 2026)')
+            ->assertSee('est.')
+            ->assertDontSee('id="docente-nuevo-grupo"', false);
+    }
 }

@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Docente;
 
+use App\Livewire\Docente\Concerns\ConFiltroPeriodoDocente;
 use App\Models\Docente;
 use App\Models\Estudiante;
 use App\Models\Grupo;
@@ -21,6 +22,7 @@ use Livewire\WithFileUploads;
 
 class GuiasEstudio extends Component
 {
+    use ConFiltroPeriodoDocente;
     use WithFileUploads;
 
     public ?int $grupoFiltroId = null;
@@ -152,7 +154,7 @@ class GuiasEstudio extends Component
     public function mount(GuiaEstudioService $service, ?int $guia = null): void
     {
         $docente = $this->docente();
-        $this->gruposPropios();
+        $this->inicializarFiltroPeriodo();
 
         if ($this->tablaExiste()) {
             $service->purgarArchivadasExpiradas($docente->id);
@@ -167,7 +169,7 @@ class GuiasEstudio extends Component
                 abort(404, 'La guía de estudio solicitada no existe.');
             }
 
-            $guiaModel = GuiaEstudio::query()->find($guia);
+            $guiaModel = GuiaEstudio::query()->with('grupo')->find($guia);
 
             if ($guiaModel === null) {
                 abort(404, 'La guía de estudio solicitada no existe.');
@@ -177,9 +179,27 @@ class GuiasEstudio extends Component
                 abort(403, 'No tienes autorización para ver el temario de esta guía.');
             }
 
+            if ($guiaModel->grupo !== null) {
+                $this->inicializarFiltroPeriodo($guiaModel->grupo);
+            }
+
             $this->guiaTemarioId = (int) $guiaModel->id;
             $this->editandoTemario = false;
         }
+
+        $this->gruposPropios();
+    }
+
+    protected function alCambiarPeriodoFiltro(): void
+    {
+        $this->gruposPropiosCache = null;
+        $this->estudiantesGrupoCache = [];
+        $this->grupoFiltroId = null;
+        $this->cerrarModalGuia();
+        $this->cerrarVistaGuiaTemario();
+        $this->cancelarArchivar();
+        $this->cancelarEliminar();
+        $this->resetValidation();
     }
 
     public function updatedGrupoFiltroId(mixed $valor): void
@@ -280,6 +300,10 @@ class GuiasEstudio extends Component
     {
         $this->resetValidation('temario');
 
+        if (! $this->asegurarPeriodoEditable(null, 'temario')) {
+            return;
+        }
+
         if ($this->guiaTemarioId === null || ! $this->tablaExiste() || ! $this->tablaTemariosExiste()) {
             return;
         }
@@ -290,6 +314,10 @@ class GuiasEstudio extends Component
             $this->cerrarVistaGuiaTemario();
             $this->addError('guia', 'La guía seleccionada no existe o no pertenece al docente.');
 
+            return;
+        }
+
+        if (! $this->asegurarPeriodoEditable($guia->grupo, 'temario')) {
             return;
         }
 
@@ -310,6 +338,10 @@ class GuiasEstudio extends Component
     {
         $this->resetValidation('temario');
 
+        if (! $this->asegurarPeriodoEditable(null, 'temario')) {
+            return;
+        }
+
         if ($this->guiaTemarioId === null || ! $this->tablaExiste()) {
             return;
         }
@@ -326,6 +358,10 @@ class GuiasEstudio extends Component
             $this->cerrarVistaGuiaTemario();
             $this->addError('guia', 'La guía seleccionada no existe o no pertenece al docente.');
 
+            return;
+        }
+
+        if (! $this->asegurarPeriodoEditable($guia->grupo, 'temario')) {
             return;
         }
 
@@ -376,6 +412,10 @@ class GuiasEstudio extends Component
     {
         $this->resetValidation('temario');
 
+        if (! $this->asegurarPeriodoEditable(null, 'temario')) {
+            return;
+        }
+
         if (count($this->formTemarioUnidades) >= TemarioGuiaEstudioService::MAX_UNIDADES) {
             $this->addError(
                 'temario',
@@ -397,6 +437,10 @@ class GuiasEstudio extends Component
     {
         $this->resetValidation('temario');
 
+        if (! $this->asegurarPeriodoEditable(null, 'temario')) {
+            return;
+        }
+
         if (! array_key_exists($indice, $this->formTemarioUnidades)) {
             return;
         }
@@ -415,6 +459,10 @@ class GuiasEstudio extends Component
     {
         $this->resetValidation('temario');
 
+        if (! $this->asegurarPeriodoEditable(null, 'temario')) {
+            return;
+        }
+
         if ($this->guiaTemarioId === null || ! $this->tablaExiste()) {
             return;
         }
@@ -431,6 +479,10 @@ class GuiasEstudio extends Component
             $this->cerrarVistaGuiaTemario();
             $this->addError('guia', 'La guía seleccionada no existe o no pertenece al docente.');
 
+            return;
+        }
+
+        if (! $this->asegurarPeriodoEditable($guia->grupo, 'temario')) {
             return;
         }
 
@@ -480,6 +532,11 @@ class GuiasEstudio extends Component
     public function abrirNuevaGuia(): void
     {
         $this->resetValidation();
+
+        if (! $this->asegurarPeriodoEditable(null, 'guia')) {
+            return;
+        }
+
         $this->limpiarFormularioModal();
 
         $ahoraBogota = Carbon::now('America/Bogota');
@@ -495,6 +552,10 @@ class GuiasEstudio extends Component
     {
         $this->resetValidation();
 
+        if (! $this->asegurarPeriodoEditable(null, 'guia')) {
+            return;
+        }
+
         if (! $this->tablaExiste()) {
             return;
         }
@@ -504,6 +565,10 @@ class GuiasEstudio extends Component
         if ($guia === null) {
             $this->addError('guia', 'La guía seleccionada no existe o no pertenece al docente.');
 
+            return;
+        }
+
+        if (! $this->asegurarPeriodoEditable($guia->grupo, 'guia')) {
             return;
         }
 
@@ -593,6 +658,12 @@ class GuiasEstudio extends Component
             return;
         }
 
+        if (! $this->asegurarPeriodoEditable(null, 'formImagenNueva')) {
+            $this->formImagenNueva = null;
+
+            return;
+        }
+
         if (count($this->formImagenesGuia) >= GuiaEstudioService::MAX_IMAGENES_GUIA) {
             $this->formImagenNueva = null;
             $this->addError(
@@ -645,6 +716,11 @@ class GuiasEstudio extends Component
     public function eliminarImagenGuia(string $clave): void
     {
         $this->resetValidation('formImagenNueva');
+
+        if (! $this->asegurarPeriodoEditable(null, 'formImagenNueva')) {
+            return;
+        }
+
         $claveNorm = mb_strtolower(trim($clave), 'UTF-8');
 
         if (preg_match('/^img\d+$/', $claveNorm) !== 1) {
@@ -799,6 +875,10 @@ class GuiasEstudio extends Component
     {
         $this->resetValidation('guia');
 
+        if (! $this->asegurarPeriodoEditable(null, 'guia')) {
+            return;
+        }
+
         if (! $this->tablaExiste()) {
             return;
         }
@@ -808,6 +888,10 @@ class GuiasEstudio extends Component
         if ($guia === null) {
             $this->addError('guia', 'La guía seleccionada no existe o no pertenece al docente.');
 
+            return;
+        }
+
+        if (! $this->asegurarPeriodoEditable($guia->grupo, 'guia')) {
             return;
         }
 
@@ -823,6 +907,10 @@ class GuiasEstudio extends Component
     {
         $this->resetValidation('guia');
 
+        if (! $this->asegurarPeriodoEditable(null, 'guia')) {
+            return;
+        }
+
         if (! $this->tablaExiste()) {
             return;
         }
@@ -832,6 +920,10 @@ class GuiasEstudio extends Component
         if ($guia === null) {
             $this->addError('guia', 'La guía seleccionada no existe o no pertenece al docente.');
 
+            return;
+        }
+
+        if (! $this->asegurarPeriodoEditable($guia->grupo, 'guia')) {
             return;
         }
 
@@ -855,6 +947,12 @@ class GuiasEstudio extends Component
     {
         $this->resetValidation('guia');
 
+        if (! $this->asegurarPeriodoEditable(null, 'guia')) {
+            $this->cancelarArchivar();
+
+            return;
+        }
+
         if (! $this->tablaExiste() || $this->guiaArchivarId === null) {
             $this->cancelarArchivar();
 
@@ -866,6 +964,12 @@ class GuiasEstudio extends Component
         if ($guia === null) {
             $this->cancelarArchivar();
             $this->addError('guia', 'La guía seleccionada no existe o no pertenece al docente.');
+
+            return;
+        }
+
+        if (! $this->asegurarPeriodoEditable($guia->grupo, 'guia')) {
+            $this->cancelarArchivar();
 
             return;
         }
@@ -888,6 +992,10 @@ class GuiasEstudio extends Component
     {
         $this->resetValidation('guia');
 
+        if (! $this->asegurarPeriodoEditable(null, 'guia')) {
+            return;
+        }
+
         if (! $this->tablaExiste()) {
             return;
         }
@@ -897,6 +1005,10 @@ class GuiasEstudio extends Component
         if ($guia === null) {
             $this->addError('guia', 'La guía seleccionada no existe o no pertenece al docente.');
 
+            return;
+        }
+
+        if (! $this->asegurarPeriodoEditable($guia->grupo, 'guia')) {
             return;
         }
 
@@ -912,6 +1024,10 @@ class GuiasEstudio extends Component
     {
         $this->resetValidation('guia');
 
+        if (! $this->asegurarPeriodoEditable(null, 'guia')) {
+            return;
+        }
+
         if (! $this->tablaExiste()) {
             return;
         }
@@ -921,6 +1037,10 @@ class GuiasEstudio extends Component
         if ($guia === null) {
             $this->addError('guia', 'La guía seleccionada no existe o no pertenece al docente.');
 
+            return;
+        }
+
+        if (! $this->asegurarPeriodoEditable($guia->grupo, 'guia')) {
             return;
         }
 
@@ -938,6 +1058,12 @@ class GuiasEstudio extends Component
     {
         $this->resetValidation('guia');
 
+        if (! $this->asegurarPeriodoEditable(null, 'guia')) {
+            $this->cancelarEliminar();
+
+            return;
+        }
+
         if (! $this->tablaExiste() || $this->guiaEliminarId === null) {
             $this->cancelarEliminar();
 
@@ -949,6 +1075,12 @@ class GuiasEstudio extends Component
         if ($guia === null) {
             $this->cancelarEliminar();
             $this->addError('guia', 'La guía seleccionada no existe o no pertenece al docente.');
+
+            return;
+        }
+
+        if (! $this->asegurarPeriodoEditable($guia->grupo, 'guia')) {
+            $this->cancelarEliminar();
 
             return;
         }
@@ -991,16 +1123,24 @@ class GuiasEstudio extends Component
 
         if ($tablaDisponible) {
             $docente = $this->docente();
+            $grupoIdsPeriodo = $grupos->pluck('id')->map(static fn ($id): int => (int) $id)->all();
+            $sinGruposEnPeriodo = $this->tienePeriodosConfigurados && $grupoIdsPeriodo === [];
 
-            $resumenPorEstado = GuiaEstudio::query()
-                ->where('docente_id', $docente->id)
-                ->when(
-                    $this->grupoFiltroId !== null,
-                    fn (Builder $query) => $query->where('grupo_id', $this->grupoFiltroId)
-                )
-                ->selectRaw('estado, COUNT(*) as cantidad, MAX(updated_at) as ultima_fecha')
-                ->groupBy('estado')
-                ->get();
+            $resumenPorEstado = $sinGruposEnPeriodo
+                ? collect()
+                : GuiaEstudio::query()
+                    ->where('docente_id', $docente->id)
+                    ->when(
+                        $this->tienePeriodosConfigurados,
+                        fn (Builder $query) => $query->whereIn('grupo_id', $grupoIdsPeriodo)
+                    )
+                    ->when(
+                        $this->grupoFiltroId !== null,
+                        fn (Builder $query) => $query->where('grupo_id', $this->grupoFiltroId)
+                    )
+                    ->selectRaw('estado, COUNT(*) as cantidad, MAX(updated_at) as ultima_fecha')
+                    ->groupBy('estado')
+                    ->get();
 
             $ultimaFecha = null;
 
@@ -1037,11 +1177,17 @@ class GuiasEstudio extends Component
                     $relaciones[] = 'temario';
                 }
 
-                $guiaTemario = GuiaEstudio::query()
-                    ->with($relaciones)
-                    ->whereKey($this->guiaTemarioId)
-                    ->where('docente_id', $docente->id)
-                    ->first();
+                $guiaTemario = $sinGruposEnPeriodo
+                    ? null
+                    : GuiaEstudio::query()
+                        ->with($relaciones)
+                        ->whereKey($this->guiaTemarioId)
+                        ->where('docente_id', $docente->id)
+                        ->when(
+                            $this->tienePeriodosConfigurados,
+                            fn (Builder $q) => $q->whereIn('grupo_id', $grupoIdsPeriodo)
+                        )
+                        ->first();
 
                 if ($guiaTemario === null) {
                     $this->guiaTemarioId = null;
@@ -1055,42 +1201,50 @@ class GuiasEstudio extends Component
             }
 
             if ($guiaTemario === null) {
-                $query = GuiaEstudio::query()
-                    ->with(['grupo.materia'])
-                    ->withCount('estudiantes')
-                    ->where('docente_id', $docente->id)
-                    ->when(
-                        $this->grupoFiltroId !== null,
-                        fn (Builder $q) => $q->where('grupo_id', $this->grupoFiltroId)
-                    );
-
-                if ($this->filtroEstado !== null) {
-                    $query->where('estado', $this->filtroEstado);
-                } elseif ($this->filtroVista === 'individuales') {
-                    $query->where('es_individual', true);
-                }
-
-                $this->aplicarFiltroVentanaFecha($query);
-
-                if ($this->filtroVista === 'temas') {
-                    $guias = $query
-                        ->get()
-                        ->sort(function (GuiaEstudio $a, GuiaEstudio $b): int {
-                            return [
-                                mb_strtolower((string) $a->tema, 'UTF-8'),
-                                mb_strtolower((string) $a->titulo, 'UTF-8'),
-                                $b->id,
-                            ] <=> [
-                                mb_strtolower((string) $b->tema, 'UTF-8'),
-                                mb_strtolower((string) $b->titulo, 'UTF-8'),
-                                $a->id,
-                            ];
-                        })
-                        ->values();
+                if ($sinGruposEnPeriodo) {
+                    $guias = collect();
                 } else {
-                    $guias = $query
-                        ->orderByRaw('COALESCE(publicada_at, created_at) DESC, id DESC')
-                        ->get();
+                    $query = GuiaEstudio::query()
+                        ->with(['grupo.materia'])
+                        ->withCount('estudiantes')
+                        ->where('docente_id', $docente->id)
+                        ->when(
+                            $this->tienePeriodosConfigurados,
+                            fn (Builder $q) => $q->whereIn('grupo_id', $grupoIdsPeriodo)
+                        )
+                        ->when(
+                            $this->grupoFiltroId !== null,
+                            fn (Builder $q) => $q->where('grupo_id', $this->grupoFiltroId)
+                        );
+
+                    if ($this->filtroEstado !== null) {
+                        $query->where('estado', $this->filtroEstado);
+                    } elseif ($this->filtroVista === 'individuales') {
+                        $query->where('es_individual', true);
+                    }
+
+                    $this->aplicarFiltroVentanaFecha($query);
+
+                    if ($this->filtroVista === 'temas') {
+                        $guias = $query
+                            ->get()
+                            ->sort(function (GuiaEstudio $a, GuiaEstudio $b): int {
+                                return [
+                                    mb_strtolower((string) $a->tema, 'UTF-8'),
+                                    mb_strtolower((string) $a->titulo, 'UTF-8'),
+                                    $b->id,
+                                ] <=> [
+                                    mb_strtolower((string) $b->tema, 'UTF-8'),
+                                    mb_strtolower((string) $b->titulo, 'UTF-8'),
+                                    $a->id,
+                                ];
+                            })
+                            ->values();
+                    } else {
+                        $guias = $query
+                            ->orderByRaw('COALESCE(publicada_at, created_at) DESC, id DESC')
+                            ->get();
+                    }
                 }
             }
 
@@ -1135,6 +1289,10 @@ class GuiasEstudio extends Component
     {
         $this->resetValidation();
 
+        if (! $this->asegurarPeriodoEditable(null, 'guia')) {
+            return;
+        }
+
         if (! $this->tablaExiste()) {
             $this->addError('guia', 'La tabla guias_estudio aún no ha sido creada.');
 
@@ -1150,6 +1308,18 @@ class GuiasEstudio extends Component
             if ($guiaExistente === null) {
                 $this->addError('guia', 'La guía seleccionada no existe o no pertenece al docente.');
 
+                return;
+            }
+
+            if (! $this->asegurarPeriodoEditable($guiaExistente->grupo, 'guia')) {
+                return;
+            }
+        }
+
+        if ($this->formGrupoId !== null) {
+            $grupoDestino = $this->gruposPropios()->firstWhere('id', $this->formGrupoId);
+
+            if ($grupoDestino !== null && ! $this->asegurarPeriodoEditable($grupoDestino, 'guia')) {
                 return;
             }
         }
@@ -1623,9 +1793,19 @@ class GuiasEstudio extends Component
 
         $docente = $this->docente();
 
-        $grupos = $docente
-            ->grupos()
+        $query = Grupo::query()
+            ->where('docente_id', $docente->id)
             ->with('materia')
+            ->when(
+                $this->tienePeriodosConfigurados && Grupo::columnaPeriodoDisponible(),
+                fn (Builder $q) => $q->with('periodo')
+            );
+
+        if ($this->tienePeriodosConfigurados) {
+            $this->aplicarFiltroPeriodoAGruposQuery($query);
+        }
+
+        $grupos = $query
             ->get()
             ->sortBy(fn (Grupo $grupo): string => mb_strtolower($grupo->materia?->nombre ?? '')
                 .'|'.str_pad((string) $grupo->anio, 4, '0', STR_PAD_LEFT)

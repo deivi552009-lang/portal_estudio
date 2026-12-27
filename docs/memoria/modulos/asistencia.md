@@ -1,5 +1,5 @@
 # Asistencia
-Última actualización: 2026-12-16
+Última actualización: 2026-12-27
 
 ## Qué hace
 Registra la asistencia de un grupo por fecha con observaciones/notas en los 4 estados (`presente`, `tarde`, `excusa`, `ausente`), permite cambiar de grupo desde la vista, muestra 4 tarjetas KPI en vivo y mini historial de las últimas 5 sesiones por estudiante, presenta un historial semestral con columnas fijas `Estudiante` y `Nota Final`, permite al estudiante consultar su propia asistencia y se integra desde el 2026-12-16 con **Configuración de Inasistencias y Alertas de Riesgo** (`/docente/configuracion/inasistencias`) y con la autorización automática de excusas desde **Reportes** (`/docente/reportes`).
@@ -19,7 +19,7 @@ Registra la asistencia de un grupo por fecha con observaciones/notas en los 4 es
 - `app/Services/ReporteEstudianteService.php`: al aprobar un reporte de inasistencia en `/docente/reportes`, actualiza `asistencias` vía `upsert` a `presente = 'excusa'` con observación de soporte o docente (para el grupo específico o todos los grupos del docente compartidos con el estudiante cuando `grupo_id = null`).
 - `tests/Feature/Docente/AsistenciaSelectorTest.php`: selector de grupos, redirecciones, grupo ajeno y layout.
 - `tests/Feature/Docente/ConfiguracionInasistenciasTest.php`: steppers, 4 tratamientos de excusas, simulación en vivo y aislamiento (8 pruebas).
-- Migraciones: `2026_08_20_185107_crear_tabla_asistencias_definitiva.php`, `2026_09_03_163436_add_observacion_to_asistencias_table.php`, `2026_12_16_000004_create_configuracion_inasistencias_table.php` (`[Reportado por el usuario]`).
+- Migraciones: `2026_08_20_185107_crear_tabla_asistencias_definitiva.php`, `2026_09_03_163436_add_observacion_to_asistencias_table.php`, `2026_12_16_000004_create_configuracion_inasistencias_table.php` (`[Reportado por el usuario]`), `2026_12_27_000002_add_ciclo_vida_periodos_schema.php` (`asistencias.hora_inicio`, `hora_fin`, `duracion_horas`; `[Pendiente de migración]`).
 
 ## Tablas/modelos que usa
 `asistencias`, `configuracion_inasistencias`, `reportes_estudiantes`, `grupos`, `estudiantes`, `evaluaciones` y `calificaciones` (para la nota final del historial). Modelos `Asistencia`, `ConfiguracionInasistencia`.
@@ -36,6 +36,12 @@ Registra la asistencia de un grupo por fecha con observaciones/notas en los 4 es
 9. `HistorialAsistencia` añade `nota_final` usando `CalificacionesService::notasFinales()`.
 10. `/estudiante/asistencia` (`estudiante.asistencia`) permite al estudiante consultar su propia asistencia: selector de sus materias inscritas, resumen por materia (presente, ausente, excusa, tarde) y detalle por fecha con estado y observación; el porcentaje es `(presente + tarde) / total de registros`, redondeado (`—` si no hay registros); solo lectura y solo sus registros.
 11. **Configuración de Inasistencias y excusas desde Reportes (2026-12-16):** en `/docente/configuracion/inasistencias` el docente configura `limite_alerta`, `limite_critico`, el tratamiento de excusas (`excusa_con_soporte_no_cuenta` recomendado —evalúa `excusa` con `observacion` no vacía—, `cualquier_excusa_no_cuenta`, `excusa_50_porciento`, `excusa_cuenta_igual`) y simula en tiempo real sobre sus registros de `asistencias`. Cuando el docente aprueba un reporte de inasistencia en `/docente/reportes`, `ReporteEstudianteService::responderDesdeDocente()` actualiza `asistencias` a `presente = 'excusa'` registrando en `observacion` el respaldo del soporte (`Excusa autorizada con soporte (Reporte #...)` o `Excusa autorizada por el docente (Reporte #...)`).
+
+## Actualización 2026-12-27 (horas por sesión, historial unificado, solo lectura y rutas sin grupo)
+- `Asistencia::columnasHorasDisponibles()` resguarda `hora_inicio`, `hora_fin` y `duracion_horas`.
+- `AsistenciasService::sesionPorFecha()` devuelve horas vacías cuando la fecha no tiene registros previos; `guardarAsistencias()` recibe `?string $horaInicio`, `?string $horaFin` y limpia las columnas cuando se vacían los inputs, además de validar `Grupo::esEditable()`.
+- `historialSemestral()` entrega `horas_por_fecha` en una sola consulta unificada para visualizar la duración en `⚡historial-asistencia.blade.php`.
+- Nuevas rutas `/docente/asistencia` (`docente.asistencia`) y `/docente/asistencia/historial` (`docente.asistencia.historial`) con estados vacíos navegables (pestañas `Notas / Asistencia / Historial` y botón **«Crear mis grupos»** hacia `docente.grupos`) para períodos sin grupos.
 
 ## Estado
 **Actualizado e integrado en `main` (2026-12-16).** El registro (con notas universales para los 4 estados, KPIs en vivo, mini historial de 5 puntos y navegación de fecha), el historial semestral rediseñado, la consulta del estudiante, el apartado `/docente/configuracion/inasistencias` (`2026_12_16_000004` `[Reportado por el usuario]`) y la integración de excusas aprobadas desde Reportes están implementados, probados e integrados en `main`.

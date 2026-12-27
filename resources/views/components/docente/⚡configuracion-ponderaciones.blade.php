@@ -17,6 +17,17 @@
             </div>
         </div>
 
+        <div class="mb-5 space-y-3">
+            @include('components.docente.partials.filtro-periodo')
+            @include('components.docente.partials.banner-solo-lectura')
+        </div>
+
+        @error('periodo')
+            <div class="mb-5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-800">
+                {{ $message }}
+            </div>
+        @enderror
+
         @if (session('mensaje'))
             <div class="mb-5 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-700">
                 {{ session('mensaje') }}
@@ -50,7 +61,7 @@
         @if ($grupos->isEmpty())
             <div class="rounded-2xl border border-slate-200 bg-white p-10 text-center shadow-sm">
                 <p class="text-base font-semibold text-slate-700">
-                    Aún no tienes grupos registrados
+                    {{ $tienePeriodosConfigurados ? 'No hay grupos registrados en este período' : 'Aún no tienes grupos registrados' }}
                 </p>
                 <p class="mt-1 text-sm text-slate-500">
                     Crea primero un grupo en el apartado Grupos para configurar sus ponderaciones.
@@ -152,7 +163,8 @@
                                             </label>
                                             <select
                                                 wire:model="filas.{{ $indice }}.tipo"
-                                                class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
+                                                @disabled($periodoSoloLectura)
+                                                class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-500"
                                             >
                                                 <option value="parcial">Parcial</option>
                                                 <option value="quiz">Quiz</option>
@@ -173,8 +185,9 @@
                                             <input
                                                 type="text"
                                                 wire:model="filas.{{ $indice }}.nombre"
+                                                @disabled($periodoSoloLectura)
                                                 placeholder="Ej. Parcial 1, Quiz 1, Taller SQL"
-                                                class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 placeholder-slate-400 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
+                                                class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 placeholder-slate-400 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-500"
                                             >
                                             @error("items.{$indice}.nombre")
                                                 <p class="mt-1 text-xs text-red-500">{{ $message }}</p>
@@ -187,7 +200,8 @@
                                             </label>
                                             <select
                                                 wire:model.live="filas.{{ $indice }}.porcentaje"
-                                                class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
+                                                @disabled($periodoSoloLectura)
+                                                class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-500"
                                             >
                                                 @for ($p = 0; $p <= $maxFila; $p++)
                                                     <option value="{{ $p }}">{{ $p }} %</option>
@@ -199,7 +213,7 @@
                                         </div>
 
                                         <div class="flex items-end justify-end md:col-span-1 md:pt-6">
-                                            @if (count($filas) > 1)
+                                            @if (count($filas) > 1 && ! $periodoSoloLectura)
                                                 <button
                                                     type="button"
                                                     wire:click="eliminarFila({{ $indice }})"
@@ -218,16 +232,18 @@
                                 <button
                                     type="button"
                                     wire:click="agregarFila"
-                                    class="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-4 py-2 text-sm font-semibold text-blue-700 transition hover:bg-blue-100"
+                                    @disabled($periodoSoloLectura)
+                                    class="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-4 py-2 text-sm font-semibold text-blue-700 transition hover:bg-blue-100 disabled:cursor-not-allowed disabled:opacity-50"
                                 >
                                     <span>+ Añadir otro examen</span>
                                 </button>
 
                                 <button
                                     type="submit"
+                                    @disabled($periodoSoloLectura)
                                     wire:loading.attr="disabled"
                                     wire:target="guardarConfiguracion"
-                                    class="rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-700 disabled:opacity-50"
+                                    class="rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
                                 >
                                     <span wire:loading.remove wire:target="guardarConfiguracion">
                                         Guardar configuración
@@ -335,14 +351,16 @@
                                                 </div>
 
                                                 @if (! $tienePublicada)
-                                                    <button
-                                                        type="button"
-                                                        wire:click="solicitarEliminarEvaluacion({{ $eval->id }})"
-                                                        title="Eliminar {{ $eval->nombre }}"
-                                                        class="rounded-lg px-2 py-1 text-xs font-semibold text-red-600 transition hover:bg-red-50"
-                                                    >
-                                                        Eliminar
-                                                    </button>
+                                                    @if (! $periodoSoloLectura)
+                                                        <button
+                                                            type="button"
+                                                            wire:click="solicitarEliminarEvaluacion({{ $eval->id }})"
+                                                            title="Eliminar {{ $eval->nombre }}"
+                                                            class="rounded-lg px-2 py-1 text-xs font-semibold text-red-600 transition hover:bg-red-50"
+                                                        >
+                                                            Eliminar
+                                                        </button>
+                                                    @endif
                                                 @else
                                                     <span class="rounded-md bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-700">
                                                         Digital publicada
@@ -357,7 +375,8 @@
                                                 <select
                                                     wire:key="cfg-pct-select-{{ $eval->id }}-{{ $actual ?? 'null' }}-{{ $maxEval }}"
                                                     wire:change="actualizarPorcentaje({{ $eval->id }}, $event.target.value)"
-                                                    class="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 focus:border-blue-500 focus:outline-none"
+                                                    @disabled($periodoSoloLectura)
+                                                    class="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 focus:border-blue-500 focus:outline-none disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-500"
                                                 >
                                                     @if ($eval->tipo === 'personalizada' || $actual === null)
                                                         <option value="" @selected($actual === null)>Sin %</option>
@@ -422,7 +441,8 @@
                     <button
                         type="button"
                         wire:click="confirmarEliminarEvaluacion"
-                        class="rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700"
+                        @disabled($periodoSoloLectura)
+                        class="rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50"
                     >
                         Confirmar eliminación
                     </button>
