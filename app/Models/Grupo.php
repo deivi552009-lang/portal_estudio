@@ -152,6 +152,14 @@ class Grupo extends Model
         return ! $this->esEditable();
     }
 
+    public function estaPendienteConfiguracionHorario(): bool
+    {
+        return $this->jornada === null
+            && $this->dia_clase === null
+            && $this->hora_inicio === null
+            && $this->hora_fin === null;
+    }
+
     public function permiteNivelaciones(): bool
     {
         if (! $this->estaCerrado() || ! self::columnaPeriodoDisponible() || $this->periodo_id === null) {

@@ -341,6 +341,11 @@ class PeriodoService
             $combinadas['academico']['editar_notas_tras_cierre_con_aval_admin'] = false;
         }
 
+        $reglasPrevias = is_array($periodo->configuracion_reglas) ? $periodo->configuracion_reglas : [];
+        if (isset($reglasPrevias['ciclo_vida']) && is_array($reglasPrevias['ciclo_vida'])) {
+            $combinadas['ciclo_vida'] = $reglasPrevias['ciclo_vida'];
+        }
+
         $periodo->configuracion_reglas = $combinadas;
         $periodo->save();
 
@@ -455,9 +460,13 @@ class PeriodoService
             $atributos['tipo_matricula'] === Periodo::MATRICULA_INSCRIPCION_CONTINUA
         );
 
-        $periodo = DB::transaction(function () use ($atributos): Periodo {
+        $periodo = DB::transaction(function () use ($docente, $atributos): Periodo {
             $periodo = Periodo::create($atributos);
             $this->sincronizarEventosCalendario($periodo);
+
+            if ($periodo->estaActivo()) {
+                $this->prepararMateriasLimpiasParaPeriodo($docente, $periodo);
+            }
 
             return $periodo;
         });
@@ -502,6 +511,11 @@ class PeriodoService
             $atributos['configuracion_reglas'] = $nuevasReglas;
         } else {
             $atributos['configuracion_reglas'] = $reglasActuales;
+        }
+
+        $reglasPrevias = is_array($periodo->configuracion_reglas) ? $periodo->configuracion_reglas : [];
+        if (isset($reglasPrevias['ciclo_vida']) && is_array($reglasPrevias['ciclo_vida'])) {
+            $atributos['configuracion_reglas']['ciclo_vida'] = $reglasPrevias['ciclo_vida'];
         }
 
         $periodo = DB::transaction(function () use ($periodo, $atributos): Periodo {
@@ -938,6 +952,147 @@ class PeriodoService
         });
 
         return $resultado;
+    }
+
+    /**
+     * Conserva las materias del ciclo anterior en el nuevo ciclo activo una sola vez,
+     * creando grupos limpios (sin estudiantes, evaluaciones, notas, asistencias ni horarios).
+     *
+     * @return array{grupos_creados: int, ya_inicializado: bool}
+     */
+    public function prepararMateriasLimpiasParaPeriodo(
+        Docente $docente,
+        Periodo $periodoDestino,
+        ?int $periodoOrigenId = null
+    ): array {
+        if (! self::tablaDisponible() || ! Grupo::columnaPeriodoDisponible()) {
+            return [
+                'grupos_creados' => 0,
+                'ya_inicializado' => true,
+            ];
+        }
+
+        if (! $periodoDestino->estaActivo() || $periodoDestino->materiasInicializadas()) {
+            return [
+                'grupos_creados' => 0,
+                'ya_inicializado' => true,
+            ];
+        }
+
+        $yaTieneGrupos = Grupo::query()
+            ->where('docente_id', (int) $docente->id)
+            ->where('periodo_id', (int) $periodoDestino->id)
+            ->exists();
+
+        if ($yaTieneGrupos) {
+            $this->marcarMateriasInicializadas($periodoDestino);
+
+            return [
+                'grupos_creados' => 0,
+                'ya_inicializado' => true,
+            ];
+        }
+
+        $origenPeriodoId = $periodoOrigenId;
+
+        if ($origenPeriodoId === null) {
+            $origenPeriodoId = Grupo::query()
+                ->where('docente_id', (int) $docente->id)
+                ->whereNotNull('periodo_id')
+                ->where('periodo_id', '!=', (int) $periodoDestino->id)
+                ->orderByDesc('anio')
+                ->orderByDesc('periodo_id')
+                ->orderByDesc('id')
+                ->value('periodo_id');
+        }
+
+        if ($origenPeriodoId === null) {
+            return [
+                'grupos_creados' => 0,
+                'ya_inicializado' => false,
+            ];
+        }
+
+        $materiaIds = Grupo::query()
+            ->where('docente_id', (int) $docente->id)
+            ->where('periodo_id', (int) $origenPeriodoId)
+            ->orderBy('id')
+            ->pluck('materia_id')
+            ->map(static fn ($id): int => (int) $id)
+            ->unique()
+            ->values();
+
+        if ($materiaIds->isEmpty()) {
+            return [
+                'grupos_creados' => 0,
+                'ya_inicializado' => false,
+            ];
+        }
+
+        $hoy = Carbon::now(self::ZONA_HORARIA)->toDateString();
+        $semestreDestino = (int) ($periodoDestino->numero_ciclo ?? 1);
+        if ($semestreDestino < 1 || $semestreDestino > 4) {
+            $semestreDestino = 1;
+        }
+
+        $tieneEstado = Grupo::columnaEstadoDisponible();
+        $tieneAula = Grupo::columnaAulaDisponible();
+        $gruposCreados = 0;
+
+        DB::transaction(function () use (
+            $docente,
+            $periodoDestino,
+            $materiaIds,
+            $hoy,
+            $semestreDestino,
+            $tieneEstado,
+            $tieneAula,
+            &$gruposCreados
+        ): void {
+            foreach ($materiaIds as $materiaId) {
+                $atributos = [
+                    'materia_id' => $materiaId,
+                    'docente_id' => (int) $docente->id,
+                    'periodo_id' => (int) $periodoDestino->id,
+                    'semestre' => $semestreDestino,
+                    'anio' => (int) $periodoDestino->anio,
+                    'fecha_creacion' => $hoy,
+                    'hora_inicio' => null,
+                    'hora_fin' => null,
+                    'jornada' => null,
+                    'dia_clase' => null,
+                ];
+
+                if ($tieneAula) {
+                    $atributos['aula'] = null;
+                }
+
+                if ($tieneEstado) {
+                    $atributos['estado'] = Grupo::ESTADO_ACTIVO;
+                    $atributos['cerrado_at'] = null;
+                }
+
+                Grupo::create($atributos);
+                $gruposCreados++;
+            }
+
+            $this->marcarMateriasInicializadas($periodoDestino);
+        });
+
+        return [
+            'grupos_creados' => $gruposCreados,
+            'ya_inicializado' => true,
+        ];
+    }
+
+    public function marcarMateriasInicializadas(Periodo $periodo): void
+    {
+        $reglas = is_array($periodo->configuracion_reglas) ? $periodo->configuracion_reglas : [];
+        $reglas['ciclo_vida'] = is_array($reglas['ciclo_vida'] ?? null) ? $reglas['ciclo_vida'] : [];
+        $reglas['ciclo_vida']['materias_inicializadas'] = true;
+
+        $periodo->configuracion_reglas = $reglas;
+        $periodo->save();
     }
 
     public function eliminarPeriodo(Docente $docente, int $periodoId): void

@@ -538,6 +538,12 @@
                                                 {{ substr($grupo->hora_fin, 0, 5) }}
                                             </span>
 
+                                        @elseif ($grupo->estaPendienteConfiguracionHorario())
+
+                                            <span class="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-xs font-semibold text-amber-800">
+                                                Pendiente de configurar fecha y horario
+                                            </span>
+
                                         @else
 
                                             <span class="text-amber-600">
@@ -955,6 +961,12 @@
                                     {{ substr($grupoItem->hora_inicio, 0, 5) }}
                                     -
                                     {{ substr($grupoItem->hora_fin, 0, 5) }}
+                                </div>
+
+                            @elseif ($grupoItem->estaPendienteConfiguracionHorario())
+
+                                <div class="mt-1 inline-flex items-center rounded-md border border-amber-200 bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-800">
+                                    Pendiente de configurar fecha y horario
                                 </div>
 
                             @else

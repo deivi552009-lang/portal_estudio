@@ -12,11 +12,13 @@ use App\Models\Grupo;
 use App\Models\InformeFinanciero;
 use App\Models\Materia;
 use App\Models\PagoCobro;
+use App\Models\Periodo;
 use App\Models\Role;
 use App\Models\TarifaCobro;
 use App\Models\User;
 use App\Services\AnalisisCobrosService;
 use App\Services\CobrosService;
+use App\Services\ContextoPeriodoDocenteService;
 use App\Services\InformeFinancieroExportService;
 use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -732,5 +734,371 @@ class AnalisisControlTest extends TestCase
 
         $compB->call('recordarPago', $datos['mora_10']->id)
             ->assertSee('El cobro indicado no existe o no te pertenece.');
+    }
+
+    public function test_analisis_y_control_se_desactiva_cuando_cobros_y_pagos_esta_desactivado(): void
+    {
+        Carbon::setTestNow(Carbon::create(2026, 9, 15, 10, 0, 0, AnalisisCobrosService::ZONA_HORARIA));
+        $this->cobrosService->alternarModuloActivo($this->docenteA, false);
+
+        $this->actingAs($this->userDocenteA);
+
+        $comp = Livewire::test(AnalisisControl::class)
+            ->assertSet('cobrosModuloActivo', false)
+            ->assertSee('Análisis y Control desactivado')
+            ->assertSee('Ir a Cobros y Pagos')
+            ->assertDontSee('Ingresos Recaudados')
+            ->call('abrirResumenIa')
+            ->assertSet('modalIaAbierto', false)
+            ->call('abrirModalInforme')
+            ->assertSet('modalInformeAbierto', false)
+            ->call('abrirModalComparar')
+            ->assertSet('modalCompararAbierto', false);
+
+        $this->assertSame([], $comp->get('analitica'));
+
+        $this->get(route('docente.cobros.analisis'))
+            ->assertOk()
+            ->assertSee('Análisis y Control desactivado')
+            ->assertSee('Inactivo');
+
+        $this->cobrosService->alternarModuloActivo($this->docenteA, true);
+
+        Livewire::test(AnalisisControl::class)
+            ->assertSet('cobrosModuloActivo', true)
+            ->assertSee('Ingresos Recaudados')
+            ->assertDontSee('Análisis y Control desactivado');
+    }
+
+    public function test_analisis_y_control_sincroniza_con_el_ciclo_en_sesion_y_aisla_datos_entre_ciclos(): void
+    {
+        Carbon::setTestNow(Carbon::create(2026, 9, 15, 10, 0, 0, AnalisisCobrosService::ZONA_HORARIA));
+
+        $cicloA = Periodo::create([
+            'docente_id' => $this->docenteA->id,
+            'nomenclatura' => 'Semestre',
+            'tipo_ciclo' => Periodo::TIPO_SEMESTRAL,
+            'nombre' => 'Semestre 2 - 2026',
+            'codigo' => '2026-2',
+            'anio' => 2026,
+            'numero_ciclo' => 2,
+            'matricula_inicio' => '2026-07-01',
+            'matricula_fin' => '2026-07-15',
+            'clases_inicio' => '2026-07-16',
+            'clases_fin' => '2026-12-10',
+            'activo' => true,
+        ]);
+
+        $cicloB = Periodo::create([
+            'docente_id' => $this->docenteA->id,
+            'nomenclatura' => 'Curso Corto',
+            'tipo_ciclo' => Periodo::TIPO_CURSOS_CORTOS,
+            'nombre' => 'Curso Corto 40h',
+            'codigo' => '2026-CC40',
+            'anio' => 2026,
+            'numero_ciclo' => 1,
+            'numero_horas' => 40,
+            'tipo_horas' => Periodo::HORAS_INTENSIVAS,
+            'matricula_inicio' => '2026-08-01',
+            'matricula_fin' => '2026-08-10',
+            'clases_inicio' => '2026-08-11',
+            'clases_fin' => '2026-10-15',
+            'activo' => true,
+        ]);
+
+        $this->grupoA1->update(['periodo_id' => $cicloA->id]);
+        $this->grupoA2->update(['periodo_id' => $cicloB->id]);
+
+        $tarifaA = TarifaCobro::create([
+            'docente_id' => $this->docenteA->id,
+            'periodo_id' => $cicloA->id,
+            'alcance' => TarifaCobro::ALCANCE_GRUPO_ESPECIFICO,
+            'grupo_id' => $this->grupoA1->id,
+            'tipo' => TarifaCobro::TIPO_MATRICULA,
+            'nombre' => 'Matrícula Semestre 2',
+            'valor' => 200000,
+            'frecuencia_cobro' => null,
+            'activa' => true,
+        ]);
+        $cobroA = CobroEstudiante::create([
+            'docente_id' => $this->docenteA->id,
+            'estudiante_id' => $this->estudiante1->id,
+            'tarifa_cobro_id' => $tarifaA->id,
+            'grupo_id' => $this->grupoA1->id,
+            'numero_cuota' => 1,
+            'total_cuotas' => 1,
+            'etiqueta_concepto' => 'Matrícula Semestre 2',
+            'valor_original' => 200000,
+            'descuento_aplicado' => 0,
+            'valor_neto' => 200000,
+            'pagado' => 200000,
+            'saldo' => 0,
+            'fecha_vencimiento' => '2026-09-10',
+            'estado' => CobroEstudiante::ESTADO_AL_DIA,
+        ]);
+        PagoCobro::create([
+            'docente_id' => $this->docenteA->id,
+            'estudiante_id' => $this->estudiante1->id,
+            'cobro_estudiante_id' => $cobroA->id,
+            'tarifa_cobro_id' => $tarifaA->id,
+            'numero_recibo' => 'REC-CICLO-A',
+            'tipo_pago' => PagoCobro::TIPO_TOTAL,
+            'metodo_pago' => PagoCobro::METODO_EFECTIVO,
+            'monto' => 200000,
+            'fecha_pago' => '2026-09-05',
+            'estado' => PagoCobro::ESTADO_APROBADO,
+        ]);
+
+        $tarifaB = TarifaCobro::create([
+            'docente_id' => $this->docenteA->id,
+            'periodo_id' => $cicloB->id,
+            'alcance' => TarifaCobro::ALCANCE_GRUPO_ESPECIFICO,
+            'grupo_id' => $this->grupoA2->id,
+            'tipo' => TarifaCobro::TIPO_MATRICULA,
+            'nombre' => 'Matrícula Curso 40h',
+            'valor' => 75000,
+            'frecuencia_cobro' => null,
+            'activa' => true,
+        ]);
+        $cobroB = CobroEstudiante::create([
+            'docente_id' => $this->docenteA->id,
+            'estudiante_id' => $this->estudiante3->id,
+            'tarifa_cobro_id' => $tarifaB->id,
+            'grupo_id' => $this->grupoA2->id,
+            'numero_cuota' => 1,
+            'total_cuotas' => 1,
+            'etiqueta_concepto' => 'Matrícula Curso 40h',
+            'valor_original' => 75000,
+            'descuento_aplicado' => 0,
+            'valor_neto' => 75000,
+            'pagado' => 75000,
+            'saldo' => 0,
+            'fecha_vencimiento' => '2026-09-10',
+            'estado' => CobroEstudiante::ESTADO_AL_DIA,
+        ]);
+        PagoCobro::create([
+            'docente_id' => $this->docenteA->id,
+            'estudiante_id' => $this->estudiante3->id,
+            'cobro_estudiante_id' => $cobroB->id,
+            'tarifa_cobro_id' => $tarifaB->id,
+            'numero_recibo' => 'REC-CICLO-B',
+            'tipo_pago' => PagoCobro::TIPO_TOTAL,
+            'metodo_pago' => PagoCobro::METODO_TRANSFERENCIA,
+            'monto' => 75000,
+            'fecha_pago' => '2026-09-06',
+            'estado' => PagoCobro::ESTADO_APROBADO,
+        ]);
+
+        // Simular que el docente cambió al Ciclo B en el panel docente
+        session([
+            ContextoPeriodoDocenteService::SESSION_ANIO => 2026,
+            ContextoPeriodoDocenteService::SESSION_PERIODO_ID => $cicloB->id,
+        ]);
+
+        $this->actingAs($this->userDocenteA);
+
+        $comp = Livewire::test(AnalisisControl::class)
+            ->assertSet('semestreSeleccionado', 'periodo:'.$cicloB->id);
+
+        $this->assertSame(75000, $comp->get('analitica')['kpis']['ingresos_recaudados']['total']);
+        $this->assertSame(75000, $comp->get('analitica')['kpis']['ingresos_recaudados']['meta']);
+
+        // Cambiar al Ciclo A desde el selector superior y confirmar actualización + sesión
+        $comp->set('semestreSeleccionado', 'periodo:'.$cicloA->id);
+
+        $this->assertSame(200000, $comp->get('analitica')['kpis']['ingresos_recaudados']['total']);
+        $this->assertSame(200000, $comp->get('analitica')['kpis']['ingresos_recaudados']['meta']);
+        $this->assertSame($cicloA->id, session(ContextoPeriodoDocenteService::SESSION_PERIODO_ID));
+    }
+
+    public function test_filtro_superior_lista_ciclos_activos_por_defecto_y_desactivados_para_historico(): void
+    {
+        Carbon::setTestNow(Carbon::create(2026, 9, 15, 10, 0, 0, AnalisisCobrosService::ZONA_HORARIA));
+
+        $cicloDesactivado = Periodo::create([
+            'docente_id' => $this->docenteA->id,
+            'nomenclatura' => 'Semestre',
+            'tipo_ciclo' => Periodo::TIPO_SEMESTRAL,
+            'nombre' => 'Semestre 1 - 2026',
+            'codigo' => '2026-1',
+            'anio' => 2026,
+            'numero_ciclo' => 1,
+            'matricula_inicio' => '2026-01-10',
+            'matricula_fin' => '2026-01-25',
+            'clases_inicio' => '2026-02-01',
+            'clases_fin' => '2026-06-15',
+            'activo' => false,
+        ]);
+
+        $cicloActivo = Periodo::create([
+            'docente_id' => $this->docenteA->id,
+            'nomenclatura' => 'Semestre',
+            'tipo_ciclo' => Periodo::TIPO_SEMESTRAL,
+            'nombre' => 'Semestre 2 - 2026',
+            'codigo' => '2026-2',
+            'anio' => 2026,
+            'numero_ciclo' => 2,
+            'matricula_inicio' => '2026-07-01',
+            'matricula_fin' => '2026-07-15',
+            'clases_inicio' => '2026-07-16',
+            'clases_fin' => '2026-12-10',
+            'activo' => true,
+        ]);
+
+        $this->grupoA1->update(['periodo_id' => $cicloDesactivado->id]);
+        $this->grupoA2->update(['periodo_id' => $cicloActivo->id]);
+
+        $tarifaHist = TarifaCobro::create([
+            'docente_id' => $this->docenteA->id,
+            'periodo_id' => $cicloDesactivado->id,
+            'alcance' => TarifaCobro::ALCANCE_GRUPO_ESPECIFICO,
+            'grupo_id' => $this->grupoA1->id,
+            'tipo' => TarifaCobro::TIPO_MATRICULA,
+            'nombre' => 'Matrícula Histórica',
+            'valor' => 120000,
+            'frecuencia_cobro' => null,
+            'activa' => true,
+        ]);
+        $cobroHist = CobroEstudiante::create([
+            'docente_id' => $this->docenteA->id,
+            'estudiante_id' => $this->estudiante1->id,
+            'tarifa_cobro_id' => $tarifaHist->id,
+            'grupo_id' => $this->grupoA1->id,
+            'numero_cuota' => 1,
+            'total_cuotas' => 1,
+            'etiqueta_concepto' => 'Matrícula Histórica',
+            'valor_original' => 120000,
+            'descuento_aplicado' => 0,
+            'valor_neto' => 120000,
+            'pagado' => 120000,
+            'saldo' => 0,
+            'fecha_vencimiento' => '2026-02-10',
+            'estado' => CobroEstudiante::ESTADO_AL_DIA,
+        ]);
+        PagoCobro::create([
+            'docente_id' => $this->docenteA->id,
+            'estudiante_id' => $this->estudiante1->id,
+            'cobro_estudiante_id' => $cobroHist->id,
+            'tarifa_cobro_id' => $tarifaHist->id,
+            'numero_recibo' => 'REC-HIST-1',
+            'tipo_pago' => PagoCobro::TIPO_TOTAL,
+            'metodo_pago' => PagoCobro::METODO_EFECTIVO,
+            'monto' => 120000,
+            'fecha_pago' => '2026-02-10',
+            'estado' => PagoCobro::ESTADO_APROBADO,
+        ]);
+
+        $this->actingAs($this->userDocenteA);
+
+        $comp = Livewire::test(AnalisisControl::class)
+            ->assertSet('semestreSeleccionado', 'periodo:'.$cicloActivo->id)
+            ->assertSee('Ciclos activos')
+            ->assertSee('Ciclos desactivados (histórico)')
+            ->assertSee('Semestre 2 - 2026 (Activo)')
+            ->assertSee('Semestre 1 - 2026 (Desactivado)');
+
+        $this->assertSame(0, $comp->get('analitica')['kpis']['ingresos_recaudados']['total']);
+
+        // Seleccionar el ciclo desactivado muestra sus movimientos históricos
+        $comp->set('semestreSeleccionado', 'periodo:'.$cicloDesactivado->id);
+        $this->assertSame(120000, $comp->get('analitica')['kpis']['ingresos_recaudados']['total']);
+    }
+
+    public function test_recaudo_y_cartera_por_grupo_filtra_por_anio_ciclo_y_muestra_semestre_estudiante_deshabilitado(): void
+    {
+        Carbon::setTestNow(Carbon::create(2026, 9, 15, 10, 0, 0, AnalisisCobrosService::ZONA_HORARIA));
+
+        $ciclo2026Activo = Periodo::create([
+            'docente_id' => $this->docenteA->id,
+            'nomenclatura' => 'Semestre',
+            'tipo_ciclo' => Periodo::TIPO_SEMESTRAL,
+            'nombre' => 'Semestre 2 - 2026',
+            'codigo' => '2026-2',
+            'anio' => 2026,
+            'numero_ciclo' => 2,
+            'clases_inicio' => '2026-07-16',
+            'clases_fin' => '2026-12-10',
+            'activo' => true,
+        ]);
+
+        $ciclo2026CerradoConCurso = Periodo::create([
+            'docente_id' => $this->docenteA->id,
+            'nomenclatura' => 'Semestre',
+            'tipo_ciclo' => Periodo::TIPO_SEMESTRAL,
+            'nombre' => 'Semestre 1 - 2026',
+            'codigo' => '2026-1',
+            'anio' => 2026,
+            'numero_ciclo' => 1,
+            'clases_inicio' => '2026-02-01',
+            'clases_fin' => '2026-06-15',
+            'activo' => false,
+        ]);
+
+        $ciclo2026CerradoSinCurso = Periodo::create([
+            'docente_id' => $this->docenteA->id,
+            'nomenclatura' => 'Curso',
+            'tipo_ciclo' => Periodo::TIPO_CURSOS_CORTOS,
+            'nombre' => 'Curso Vacío Desactivado',
+            'codigo' => '2026-V',
+            'anio' => 2026,
+            'numero_ciclo' => 1,
+            'clases_inicio' => '2026-03-01',
+            'clases_fin' => '2026-04-01',
+            'activo' => false,
+        ]);
+
+        $ciclo2025ConCurso = Periodo::create([
+            'docente_id' => $this->docenteA->id,
+            'nomenclatura' => 'Semestre',
+            'tipo_ciclo' => Periodo::TIPO_SEMESTRAL,
+            'nombre' => 'Semestre 2 - 2025',
+            'codigo' => '2025-2',
+            'anio' => 2025,
+            'numero_ciclo' => 2,
+            'clases_inicio' => '2025-07-16',
+            'clases_fin' => '2025-12-10',
+            'activo' => false,
+        ]);
+
+        $this->grupoA1->update(['periodo_id' => $ciclo2026Activo->id]);
+        $this->grupoA2->update(['periodo_id' => $ciclo2026CerradoConCurso->id]);
+
+        $grupo2025 = Grupo::create([
+            'materia_id' => Materia::create(['nombre' => 'Historia del Software'])->id,
+            'docente_id' => $this->docenteA->id,
+            'periodo_id' => $ciclo2025ConCurso->id,
+            'semestre' => 2,
+            'anio' => 2025,
+            'fecha_creacion' => '2025-07-16',
+        ]);
+
+        $this->actingAs($this->userDocenteA);
+
+        $comp = Livewire::test(AnalisisControl::class)
+            ->assertSee('Semestre estudiante (Próx.)')
+            ->assertSeeHtml('aria-label="Filtrar grupos por semestre del estudiante (próximamente)"');
+
+        $clavesCiclos2026 = array_column($comp->get('analitica')['grupos_filtros']['ciclos'], 'clave');
+        $this->assertContains('periodo:'.$ciclo2026Activo->id, $clavesCiclos2026);
+        $this->assertContains('periodo:'.$ciclo2026CerradoConCurso->id, $clavesCiclos2026);
+        $this->assertNotContains('periodo:'.$ciclo2026CerradoSinCurso->id, $clavesCiclos2026);
+        $this->assertNotContains('periodo:'.$ciclo2025ConCurso->id, $clavesCiclos2026);
+
+        // Todos los ciclos del año 2026: muestra grupoA1 y grupoA2, NO grupo2025
+        $comp->set('gruposFiltroCiclo', 'todos');
+        $grupoIds2026 = array_column($comp->get('analitica')['grupos'], 'grupo_id');
+        $this->assertContains($this->grupoA1->id, $grupoIds2026);
+        $this->assertContains($this->grupoA2->id, $grupoIds2026);
+        $this->assertNotContains($grupo2025->id, $grupoIds2026);
+
+        // Filtrar por ciclo específico 2026 cerrado con curso
+        $comp->set('gruposFiltroCiclo', 'periodo:'.$ciclo2026CerradoConCurso->id);
+        $grupoIdsEspecifico = array_column($comp->get('analitica')['grupos'], 'grupo_id');
+        $this->assertSame([$this->grupoA2->id], $grupoIdsEspecifico);
+
+        // Filtrar por año 2025: solo grupo2025
+        $comp->set('gruposFiltroAnio', '2025');
+        $grupoIds2025 = array_column($comp->get('analitica')['grupos'], 'grupo_id');
+        $this->assertSame([$grupo2025->id], $grupoIds2025);
     }
 }

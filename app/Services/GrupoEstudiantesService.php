@@ -25,7 +25,7 @@ class GrupoEstudiantesService
      * @param  array<int, int>  $estudianteIds
      * @return array<int, bool>
      */
-    public function mapaEstudiantesMatriculados(int $docenteId, array $estudianteIds): array
+    public function mapaEstudiantesMatriculados(int $docenteId, array $estudianteIds, ?int $periodoId = null): array
     {
         if ($estudianteIds === [] || ! $this->cobrosActivoParaDocente($docenteId)) {
             return [];
@@ -37,7 +37,7 @@ class GrupoEstudiantesService
         foreach ($estudianteIds as $estudianteId) {
             $id = (int) $estudianteId;
             if ($id > 0) {
-                $mapa[$id] = $cobrosService->estudianteEstaMatriculado($docenteId, $id);
+                $mapa[$id] = $cobrosService->estudianteEstaMatriculado($docenteId, $id, $periodoId);
             }
         }
 
@@ -94,12 +94,18 @@ class GrupoEstudiantesService
             })
             ->firstOrFail();
 
+        $periodoGrupoId = Grupo::columnaPeriodoDisponible() && $grupo->periodo_id !== null
+            ? (int) $grupo->periodo_id
+            : null;
+
         if (
             $this->cobrosActivoParaDocente((int) $grupo->docente_id)
-            && ! app(CobrosService::class)->estudianteEstaMatriculado((int) $grupo->docente_id, (int) $estudiante->id)
+            && ! app(CobrosService::class)->estudianteEstaMatriculado((int) $grupo->docente_id, (int) $estudiante->id, $periodoGrupoId)
         ) {
             throw ValidationException::withMessages([
-                'agregarEstudiante' => 'No se puede agregar a este estudiante porque no se encuentra matriculado en Cobros y Pagos.',
+                'agregarEstudiante' => $periodoGrupoId !== null
+                    ? 'No se puede agregar a este estudiante porque no se encuentra matriculado para este ciclo en Cobros y Pagos.'
+                    : 'No se puede agregar a este estudiante porque no se encuentra matriculado en Cobros y Pagos.',
             ]);
         }
 

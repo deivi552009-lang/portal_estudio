@@ -225,10 +225,80 @@ class AnalisisCobrosService
     }
 
     /**
+     * Lista los ciclos configurados por el docente (activos primero, luego desactivados)
+     * para análisis financiero e histórico.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public function listarCiclosFinancierosDocente(Docente $docente): array
+    {
+        if (! PeriodoService::tablaDisponible()) {
+            return [];
+        }
+
+        $query = Periodo::query()->delDocente((int) $docente->id);
+
+        if (Grupo::columnaPeriodoDisponible()) {
+            $query->withCount('grupos');
+        }
+
+        $periodos = $query->get();
+
+        if ($periodos->isEmpty()) {
+            return [];
+        }
+
+        $ordenados = $periodos->sort(static function (Periodo $a, Periodo $b): int {
+            if ((bool) $a->activo !== (bool) $b->activo) {
+                return $a->activo ? -1 : 1;
+            }
+
+            if ((int) $a->anio !== (int) $b->anio) {
+                return (int) $b->anio <=> (int) $a->anio;
+            }
+
+            $cmpInicio = strcmp(
+                (string) ($b->clases_inicio?->toDateString() ?? $b->matricula_inicio?->toDateString() ?? ''),
+                (string) ($a->clases_inicio?->toDateString() ?? $a->matricula_inicio?->toDateString() ?? ''),
+            );
+
+            if ($cmpInicio !== 0) {
+                return $cmpInicio;
+            }
+
+            return (int) $b->id <=> (int) $a->id;
+        })->values();
+
+        return $ordenados
+            ->map(fn (Periodo $periodo): array => $this->construirCicloDesdePeriodo($periodo))
+            ->all();
+    }
+
+    /**
      * @return array<string, mixed>
      */
     public function resolverSemestre(Docente $docente, ?string $clave = null): array
     {
+        $ciclos = $this->listarCiclosFinancierosDocente($docente);
+
+        if (is_string($clave) && ($periodoId = $this->extraerPeriodoIdDeClave($clave)) !== null) {
+            foreach ($ciclos as $ciclo) {
+                if ((int) ($ciclo['periodo_id'] ?? 0) === $periodoId) {
+                    return $ciclo;
+                }
+            }
+        }
+
+        if (($clave === null || trim($clave) === '') && $ciclos !== []) {
+            foreach ($ciclos as $ciclo) {
+                if ((bool) ($ciclo['activo'] ?? false)) {
+                    return $ciclo;
+                }
+            }
+
+            return $ciclos[0];
+        }
+
         $disponibles = $this->listarSemestresDisponibles($docente);
 
         if (is_string($clave) && preg_match('/^(\d{4})-([12])$/', trim($clave), $m) === 1) {
@@ -263,13 +333,52 @@ class AnalisisCobrosService
         string $semestreClave,
         ?string $mesClave = null,
         ?int $semanaNum = null,
+        ?string $gruposFiltroAnio = null,
+        ?string $gruposFiltroCiclo = null,
     ): array {
         $docenteId = (int) $docente->id;
         $hoy = Carbon::now(self::ZONA_HORARIA)->startOfDay();
         $hoyStr = $hoy->toDateString();
 
-        $semestres = $this->listarSemestresDisponibles($docente);
-        $semestreActual = $this->resolverSemestre($docente, $semestreClave);
+        $ciclosConfigurados = $this->listarCiclosFinancierosDocente($docente);
+
+        if ($ciclosConfigurados !== []) {
+            $semestres = $ciclosConfigurados;
+            $semestreActual = null;
+            $periodoIdSolicitado = $this->extraerPeriodoIdDeClave($semestreClave);
+
+            if ($periodoIdSolicitado !== null) {
+                foreach ($ciclosConfigurados as $ciclo) {
+                    if ((int) ($ciclo['periodo_id'] ?? 0) === $periodoIdSolicitado) {
+                        $semestreActual = $ciclo;
+                        break;
+                    }
+                }
+            }
+
+            if ($semestreActual === null) {
+                if (preg_match('/^(\d{4})-([12])$/', trim($semestreClave)) === 1) {
+                    $semestreActual = $this->resolverSemestre($docente, $semestreClave);
+                } else {
+                    foreach ($ciclosConfigurados as $ciclo) {
+                        if ((bool) ($ciclo['activo'] ?? false)) {
+                            $semestreActual = $ciclo;
+                            break;
+                        }
+                    }
+
+                    $semestreActual ??= $ciclosConfigurados[0];
+                }
+            }
+        } else {
+            $semestres = $this->listarSemestresDisponibles($docente);
+            $semestreActual = $this->resolverSemestre($docente, $semestreClave);
+        }
+
+        $periodoIdActivo = isset($semestreActual['periodo_id'])
+            ? (int) $semestreActual['periodo_id']
+            : $this->extraerPeriodoIdDeClave($semestreClave);
+
         $semInicio = (string) $semestreActual['fecha_inicio'];
         $semFin = (string) $semestreActual['fecha_fin'];
 
@@ -290,7 +399,12 @@ class AnalisisCobrosService
 
         $semanaSeleccionada = $semanaInfo !== null ? (int) $semanaInfo['num'] : null;
 
-        // Ventana para Ingresos Recaudados, Arqueo, Evolución/Distribución y Auditoría: semana > mes > semestre
+        $cicloAnterior = null;
+        if ($periodoIdActivo !== null && $ciclosConfigurados !== []) {
+            $cicloAnterior = $this->buscarCicloAnterior($ciclosConfigurados, $semestreActual);
+        }
+
+        // Ventana para Ingresos Recaudados, Arqueo, Evolución/Distribución y Auditoría: semana > mes > semestre/ciclo
         if ($semanaInfo !== null) {
             $ventanaInicio = (string) $semanaInfo['inicio'];
             $ventanaFin = (string) $semanaInfo['fin'];
@@ -309,11 +423,23 @@ class AnalisisCobrosService
         } else {
             $ventanaInicio = $semInicio;
             $ventanaFin = $semFin;
-            [$prevAnio, $prevSem] = $this->desplazarSemestre((int) $semestreActual['anio'], (int) $semestreActual['semestre'], -1);
-            $semAnterior = $this->construirSemestrePorClave($prevAnio, $prevSem);
-            $prevInicio = Carbon::parse((string) $semAnterior['fecha_inicio'], self::ZONA_HORARIA);
-            $prevFin = Carbon::parse((string) $semAnterior['fecha_fin'], self::ZONA_HORARIA);
-            $comparacionEtiqueta = 'vs semestre anterior';
+
+            if ($periodoIdActivo !== null) {
+                if ($cicloAnterior !== null) {
+                    $prevInicio = Carbon::parse((string) $cicloAnterior['fecha_inicio'], self::ZONA_HORARIA);
+                    $prevFin = Carbon::parse((string) $cicloAnterior['fecha_fin'], self::ZONA_HORARIA);
+                } else {
+                    $prevInicio = Carbon::parse($semInicio, self::ZONA_HORARIA)->subMonthsNoOverflow(max(1, count((array) ($semestreActual['meses'] ?? []))));
+                    $prevFin = Carbon::parse($semInicio, self::ZONA_HORARIA)->subDay();
+                }
+                $comparacionEtiqueta = 'vs ciclo anterior';
+            } else {
+                [$prevAnio, $prevSem] = $this->desplazarSemestre((int) $semestreActual['anio'], (int) $semestreActual['semestre'], -1);
+                $semAnterior = $this->construirSemestrePorClave($prevAnio, $prevSem);
+                $prevInicio = Carbon::parse((string) $semAnterior['fecha_inicio'], self::ZONA_HORARIA);
+                $prevFin = Carbon::parse((string) $semAnterior['fecha_fin'], self::ZONA_HORARIA);
+                $comparacionEtiqueta = 'vs semestre anterior';
+            }
             $modoVentana = 'semestre';
         }
 
@@ -324,14 +450,38 @@ class AnalisisCobrosService
         $moraInicio = $mesInfo !== null ? (string) $mesInfo['inicio'] : $semInicio;
         $moraFin = $mesInfo !== null ? (string) $mesInfo['fin'] : $semFin;
 
-        $grupos = Grupo::query()
+        $todosGrupos = Grupo::query()
             ->where('docente_id', $docenteId)
             ->with('materia')
             ->withCount('estudiantes')
             ->get()
             ->keyBy('id');
 
+        $gruposDelCiclo = ($periodoIdActivo !== null && Grupo::columnaPeriodoDisponible())
+            ? $todosGrupos->filter(static fn (Grupo $g): bool => (int) ($g->periodo_id ?? 0) === $periodoIdActivo)
+            : $todosGrupos;
+
         if (! CobrosService::tablasDisponibles()) {
+            $seccionGruposVacia = $this->construirSeccionGruposConFiltros(
+                ciclosConfigurados: $ciclosConfigurados,
+                semestreActual: $semestreActual,
+                todosGrupos: $todosGrupos,
+                pagos: collect(),
+                cobrosActivos: collect(),
+                tarifas: collect(),
+                pagosVentanaFallback: collect(),
+                cobrosVentanaMoraFallback: collect(),
+                cobrosEnMoraFallback: collect(),
+                gruposFiltroAnio: $gruposFiltroAnio,
+                gruposFiltroCiclo: $gruposFiltroCiclo,
+                mesInfo: $mesInfo,
+                ventanaInicio: $ventanaInicio,
+                ventanaFin: $ventanaFin,
+                moraInicio: $moraInicio,
+                moraFin: $moraFin,
+                hoyStr: $hoyStr,
+            );
+
             return $this->construirEstructuraVacia(
                 semestres: $semestres,
                 semestreActual: $semestreActual,
@@ -340,8 +490,10 @@ class AnalisisCobrosService
                 mesInfo: $mesInfo,
                 semanasDelMes: $semanasDelMes,
                 comparacionEtiqueta: $comparacionEtiqueta,
-                grupos: $grupos,
+                grupos: $gruposDelCiclo,
                 hoyStr: $hoyStr,
+                gruposResumenOverride: $seccionGruposVacia['grupos'],
+                gruposFiltros: $seccionGruposVacia['grupos_filtros'],
             );
         }
 
@@ -357,7 +509,7 @@ class AnalisisCobrosService
 
         $pagos = PagoCobro::query()
             ->where('docente_id', $docenteId)
-            ->with(['tarifa', 'cobroEstudiante', 'estudiante.user'])
+            ->with(['tarifa', 'cobroEstudiante.tarifa', 'estudiante.user'])
             ->get()
             ->filter(static fn (PagoCobro $p): bool => ($p->estado ?? PagoCobro::ESTADO_APROBADO) === PagoCobro::ESTADO_APROBADO)
             ->values();
@@ -370,10 +522,50 @@ class AnalisisCobrosService
             ->reject(static fn (CobroEstudiante $c): bool => isset($excluidosIds[(int) $c->id]))
             ->values();
 
-        // Pagos y cobros de la ventana activa
-        $pagosVentana = $this->filtrarPagosEnRango($pagos, $ventanaInicio, $ventanaFin);
-        $pagosPrevios = $this->filtrarPagosEnRango($pagos, $prevInicioStr, $prevFinStr);
-        $cobrosVentana = $this->filtrarCobrosEnRango($cobrosActivos, $ventanaInicio, $ventanaFin);
+        // Aislamiento estricto por ciclo cuando el docente usa períodos configurados
+        if ($periodoIdActivo !== null) {
+            $cobrosScope = $cobrosActivos->filter(function (CobroEstudiante $c) use ($tarifas, $todosGrupos, $periodoIdActivo, $semInicio, $semFin): bool {
+                $pid = $this->resolverPeriodoIdDeCobro($c, $tarifas, $todosGrupos);
+
+                return $this->perteneceAPeriodo($pid, $periodoIdActivo, $this->resolverFechaCobro($c), $semInicio, $semFin);
+            })->values();
+
+            $pagosScope = $pagos->filter(function (PagoCobro $p) use ($tarifas, $todosGrupos, $periodoIdActivo, $semInicio, $semFin): bool {
+                $pid = $this->resolverPeriodoIdDePago($p, $tarifas, $todosGrupos);
+
+                return $this->perteneceAPeriodo($pid, $periodoIdActivo, $p->fecha_pago?->toDateString(), $semInicio, $semFin);
+            })->values();
+
+            if ($modoVentana === 'semestre') {
+                // En vista de ciclo completo se incluyen pagos/cobros anticipados del mismo ciclo (ej. matrícula pagada antes del inicio de clases).
+                $pagosVentana = $pagosScope;
+                $cobrosVentana = $cobrosScope;
+                $cobrosVentanaMora = $cobrosScope;
+
+                if ($cicloAnterior !== null) {
+                    $prevPid = (int) $cicloAnterior['periodo_id'];
+                    $pagosPrevios = $pagos->filter(function (PagoCobro $p) use ($tarifas, $todosGrupos, $prevPid, $prevInicioStr, $prevFinStr): bool {
+                        $pid = $this->resolverPeriodoIdDePago($p, $tarifas, $todosGrupos);
+
+                        return $this->perteneceAPeriodo($pid, $prevPid, $p->fecha_pago?->toDateString(), $prevInicioStr, $prevFinStr);
+                    })->values();
+                } else {
+                    $pagosPrevios = collect();
+                }
+            } else {
+                $pagosVentana = $this->filtrarPagosEnRango($pagosScope, $ventanaInicio, $ventanaFin);
+                $pagosPrevios = $this->filtrarPagosEnRango($pagosScope, $prevInicioStr, $prevFinStr);
+                $cobrosVentana = $this->filtrarCobrosEnRango($cobrosScope, $ventanaInicio, $ventanaFin);
+                $cobrosVentanaMora = $this->filtrarCobrosEnRango($cobrosScope, $moraInicio, $moraFin);
+            }
+        } else {
+            $cobrosScope = $cobrosActivos;
+            $pagosScope = $pagos;
+            $pagosVentana = $this->filtrarPagosEnRango($pagosScope, $ventanaInicio, $ventanaFin);
+            $pagosPrevios = $this->filtrarPagosEnRango($pagosScope, $prevInicioStr, $prevFinStr);
+            $cobrosVentana = $this->filtrarCobrosEnRango($cobrosScope, $ventanaInicio, $ventanaFin);
+            $cobrosVentanaMora = $this->filtrarCobrosEnRango($cobrosScope, $moraInicio, $moraFin);
+        }
 
         $totalRecaudado = (int) $pagosVentana->sum('monto');
         $totalPrevio = (int) $pagosPrevios->sum('monto');
@@ -390,8 +582,8 @@ class AnalisisCobrosService
         if ($mesSeleccionado !== null && $mesSeleccionado !== $mesActualClave) {
             $mesActualInicio = $hoy->copy()->startOfMonth()->toDateString();
             $mesActualFin = $hoy->copy()->endOfMonth()->toDateString();
-            $pagosMesActual = $this->filtrarPagosEnRango($pagos, $mesActualInicio, $mesActualFin);
-            $pagosMesSel = $this->filtrarPagosEnRango($pagos, (string) $mesInfo['inicio'], (string) $mesInfo['fin']);
+            $pagosMesActual = $this->filtrarPagosEnRango($pagosScope, $mesActualInicio, $mesActualFin);
+            $pagosMesSel = $this->filtrarPagosEnRango($pagosScope, (string) $mesInfo['inicio'], (string) $mesInfo['fin']);
             $varActual = $this->calcularVariacion((int) $pagosMesSel->sum('monto'), (int) $pagosMesActual->sum('monto'));
             $comparacionVsActualPorcentaje = $varActual['porcentaje'];
             $comparacionVsActualLabel = 'vs mes actual ('.(self::MESES_ES[(int) $hoy->month]['abrev'] ?? $mesActualClave).')';
@@ -408,12 +600,8 @@ class AnalisisCobrosService
             prevFin: $prevFinStr,
             semestreActual: $semestreActual,
             semanasDelMes: $semanasDelMes,
+            agruparExtremos: $periodoIdActivo !== null && $modoVentana === 'semestre',
         );
-
-        // Por Vencer & Cartera y Mora (sujetos SOLO a $mesSeleccionado)
-        $cobrosVentanaMora = $this->filtrarCobrosEnRango($cobrosActivos, $moraInicio, $moraFin);
-        $esperadoMoraVentana = (int) $cobrosVentanaMora->sum('valor_neto');
-        $pagadoMoraVentana = (int) $cobrosVentanaMora->sum('pagado');
 
         $esSemestreActual = $hoyStr >= $semInicio && $hoyStr <= $semFin;
 
@@ -433,7 +621,7 @@ class AnalisisCobrosService
         } elseif ($esSemestreActual) {
             $en15Dias = $hoy->copy()->addDays(15)->toDateString();
             $tituloPorVencer = 'Por Vencer (Próx. 15 días)';
-            $cobrosPorVencer = $cobrosActivos->filter(function (CobroEstudiante $c) use ($hoyStr, $en15Dias): bool {
+            $cobrosPorVencer = $cobrosScope->filter(function (CobroEstudiante $c) use ($hoyStr, $en15Dias): bool {
                 if ((int) $c->saldo <= 0 || $c->estado === CobroEstudiante::ESTADO_EN_MORA) {
                     return false;
                 }
@@ -454,6 +642,10 @@ class AnalisisCobrosService
                 return $fecha !== null && $fecha >= $hoyStr;
             });
         }
+
+        // Por Vencer & Cartera y Mora (sujetos SOLO a $mesSeleccionado)
+        $esperadoMoraVentana = (int) $cobrosVentanaMora->sum('valor_neto');
+        $pagadoMoraVentana = (int) $cobrosVentanaMora->sum('pagado');
 
         $totalPorVencer = (int) $cobrosPorVencer->sum('saldo');
         $cuotasPorVencerCount = $cobrosPorVencer->count();
@@ -476,19 +668,20 @@ class AnalisisCobrosService
             ? min(100.0, round(($totalCarteraMora / $esperadoMoraVentana) * 100, 1))
             : 0.0;
 
-        $moraAntiguedad = $this->construirMoraAntiguedad($cobrosEnMora, $hoy, $grupos);
+        $moraAntiguedad = $this->construirMoraAntiguedad($cobrosEnMora, $hoy, $gruposDelCiclo);
 
         // Arqueo por Medio de Pago (usa ventana activa)
         $arqueoMedios = $this->construirArqueoMedios($pagosVentana);
 
         // Evolución (mensual o semanal)
         $evolucion = $this->construirEvolucion(
-            pagos: $pagos,
-            cobrosActivos: $cobrosActivos,
+            pagos: $pagosScope,
+            cobrosActivos: $cobrosScope,
             semestreActual: $semestreActual,
             mesInfo: $mesInfo,
             semanasDelMes: $semanasDelMes,
             semanaSeleccionada: $semanaSeleccionada,
+            agruparExtremos: $periodoIdActivo !== null && $mesInfo === null,
         );
 
         // Distribución por concepto y medio
@@ -499,13 +692,25 @@ class AnalisisCobrosService
             'total' => $totalRecaudado,
         ];
 
-        // Desempeño por grupos (ordenado DESC por recaudado)
-        $gruposResumen = $this->construirResumenGrupos(
-            grupos: $grupos,
-            pagosVentana: $pagosVentana,
-            cobrosVentanaMora: $cobrosVentanaMora,
-            cobrosEnMora: $cobrosEnMora,
+        // Desempeño por grupos con filtros independientes (Año, Ciclo, Semestre estudiante próximamente)
+        $seccionGrupos = $this->construirSeccionGruposConFiltros(
+            ciclosConfigurados: $ciclosConfigurados,
+            semestreActual: $semestreActual,
+            todosGrupos: $todosGrupos,
+            pagos: $pagos,
+            cobrosActivos: $cobrosActivos,
             tarifas: $tarifas,
+            pagosVentanaFallback: $pagosVentana,
+            cobrosVentanaMoraFallback: $cobrosVentanaMora,
+            cobrosEnMoraFallback: $cobrosEnMora,
+            gruposFiltroAnio: $gruposFiltroAnio,
+            gruposFiltroCiclo: $gruposFiltroCiclo,
+            mesInfo: $mesInfo,
+            ventanaInicio: $ventanaInicio,
+            ventanaFin: $ventanaFin,
+            moraInicio: $moraInicio,
+            moraFin: $moraFin,
+            hoyStr: $hoyStr,
         );
 
         // Auditoría de descuentos, becas y abonos
@@ -549,7 +754,8 @@ class AnalisisCobrosService
             ],
             'evolucion' => $evolucion,
             'distribucion' => $distribucion,
-            'grupos' => $gruposResumen,
+            'grupos' => $seccionGrupos['grupos'],
+            'grupos_filtros' => $seccionGrupos['grupos_filtros'],
             'auditoria' => $auditoria,
             'mora_antiguedad' => $moraAntiguedad,
         ];
@@ -620,6 +826,11 @@ class AnalisisCobrosService
             ];
         }
 
+        $todosGruposComp = Grupo::query()
+            ->where('docente_id', $docenteId)
+            ->get()
+            ->keyBy('id');
+
         $tarifas = TarifaCobro::query()->where('docente_id', $docenteId)->get()->keyBy('id');
         $cobros = CobroEstudiante::query()
             ->where('docente_id', $docenteId)
@@ -627,7 +838,7 @@ class AnalisisCobrosService
             ->get();
         $pagos = PagoCobro::query()
             ->where('docente_id', $docenteId)
-            ->with(['tarifa', 'cobroEstudiante'])
+            ->with(['tarifa', 'cobroEstudiante.tarifa'])
             ->get()
             ->filter(static fn (PagoCobro $p): bool => ($p->estado ?? PagoCobro::ESTADO_APROBADO) === PagoCobro::ESTADO_APROBADO)
             ->values();
@@ -645,10 +856,58 @@ class AnalisisCobrosService
             )->values();
         }
 
-        $pagosBase = $this->filtrarPagosEnRango($pagos, $baseInicio, $baseFin);
-        $pagosComp = $this->filtrarPagosEnRango($pagos, $compInicio, $compFin);
-        $cobrosBase = $this->filtrarCobrosEnRango($cobrosActivos, $baseInicio, $baseFin);
-        $cobrosComp = $this->filtrarCobrosEnRango($cobrosActivos, $compInicio, $compFin);
+        $basePid = isset($semBase['periodo_id']) ? (int) $semBase['periodo_id'] : null;
+        $compPid = isset($semComp['periodo_id']) ? (int) $semComp['periodo_id'] : null;
+        $baseEsCicloCompleto = $basePid !== null
+            && $baseInicio === (string) $semBase['fecha_inicio']
+            && $baseFin === (string) $semBase['fecha_fin'];
+        $compEsCicloCompleto = $compPid !== null
+            && $compInicio === (string) $semComp['fecha_inicio']
+            && $compFin === (string) $semComp['fecha_fin'];
+
+        if ($basePid !== null) {
+            $pagosBasePool = $pagos->filter(fn (PagoCobro $p): bool => $this->perteneceAPeriodo(
+                $this->resolverPeriodoIdDePago($p, $tarifas, $todosGruposComp),
+                $basePid,
+                $p->fecha_pago?->toDateString(),
+                (string) $semBase['fecha_inicio'],
+                (string) $semBase['fecha_fin'],
+            ))->values();
+            $cobrosBasePool = $cobrosActivos->filter(fn (CobroEstudiante $c): bool => $this->perteneceAPeriodo(
+                $this->resolverPeriodoIdDeCobro($c, $tarifas, $todosGruposComp),
+                $basePid,
+                $this->resolverFechaCobro($c),
+                (string) $semBase['fecha_inicio'],
+                (string) $semBase['fecha_fin'],
+            ))->values();
+            $pagosBase = $baseEsCicloCompleto ? $pagosBasePool : $this->filtrarPagosEnRango($pagosBasePool, $baseInicio, $baseFin);
+            $cobrosBase = $baseEsCicloCompleto ? $cobrosBasePool : $this->filtrarCobrosEnRango($cobrosBasePool, $baseInicio, $baseFin);
+        } else {
+            $pagosBase = $this->filtrarPagosEnRango($pagos, $baseInicio, $baseFin);
+            $cobrosBase = $this->filtrarCobrosEnRango($cobrosActivos, $baseInicio, $baseFin);
+        }
+
+        if ($compPid !== null) {
+            $pagosCompPool = $pagos->filter(fn (PagoCobro $p): bool => $this->perteneceAPeriodo(
+                $this->resolverPeriodoIdDePago($p, $tarifas, $todosGruposComp),
+                $compPid,
+                $p->fecha_pago?->toDateString(),
+                (string) $semComp['fecha_inicio'],
+                (string) $semComp['fecha_fin'],
+            ))->values();
+            $cobrosCompPool = $cobrosActivos->filter(fn (CobroEstudiante $c): bool => $this->perteneceAPeriodo(
+                $this->resolverPeriodoIdDeCobro($c, $tarifas, $todosGruposComp),
+                $compPid,
+                $this->resolverFechaCobro($c),
+                (string) $semComp['fecha_inicio'],
+                (string) $semComp['fecha_fin'],
+            ))->values();
+            $pagosComp = $compEsCicloCompleto ? $pagosCompPool : $this->filtrarPagosEnRango($pagosCompPool, $compInicio, $compFin);
+            $cobrosComp = $compEsCicloCompleto ? $cobrosCompPool : $this->filtrarCobrosEnRango($cobrosCompPool, $compInicio, $compFin);
+        } else {
+            $pagosComp = $this->filtrarPagosEnRango($pagos, $compInicio, $compFin);
+            $cobrosComp = $this->filtrarCobrosEnRango($cobrosActivos, $compInicio, $compFin);
+        }
 
         $recaudadoBase = (int) $pagosBase->sum('monto');
         $recaudadoComp = (int) $pagosComp->sum('monto');
@@ -666,12 +925,15 @@ class AnalisisCobrosService
         $metaLogradaBase = $esperadoBase > 0 ? round(($recaudadoBase / $esperadoBase) * 100, 1) : 0.0;
         $metaLogradaComp = $esperadoComp > 0 ? round(($recaudadoComp / $esperadoComp) * 100, 1) : 0.0;
 
-        // Evolución mensual alineada (posición 1..6 del semestre)
+        // Evolución mensual alineada (posición 1..N según duración de los ciclos comparados)
         $evolucionMensual = [];
         $mesesBase = $semBase['meses'] ?? [];
         $mesesComp = $semComp['meses'] ?? [];
+        $totalMesesComp = ($basePid === null && $compPid === null)
+            ? 6
+            : max(count($mesesBase), count($mesesComp), 1);
 
-        for ($i = 0; $i < 6; $i++) {
+        for ($i = 0; $i < $totalMesesComp; $i++) {
             $mBase = $mesesBase[$i] ?? null;
             $mComp = $mesesComp[$i] ?? null;
 
@@ -835,6 +1097,35 @@ class AnalisisCobrosService
                 ->reject(static fn (CobroEstudiante $c): bool => isset($excluidos[(int) $c->id]))
                 ->values();
 
+            $periodoIdInforme = isset($semestre['periodo_id']) ? (int) $semestre['periodo_id'] : null;
+            $esRangoCicloCompleto = $periodoIdInforme !== null
+                && $fechaInicio === (string) $semestre['fecha_inicio']
+                && $fechaFin === (string) $semestre['fecha_fin'];
+
+            if ($periodoIdInforme !== null) {
+                $grupos = Grupo::columnaPeriodoDisponible()
+                    ? $grupos->filter(static fn (Grupo $g): bool => (int) ($g->periodo_id ?? 0) === $periodoIdInforme)
+                    : $grupos;
+
+                $todosGruposRef = Grupo::query()->where('docente_id', $docenteId)->get()->keyBy('id');
+
+                $cobrosActivos = $cobrosActivos->filter(fn (CobroEstudiante $c): bool => $this->perteneceAPeriodo(
+                    $this->resolverPeriodoIdDeCobro($c, $tarifas, $todosGruposRef),
+                    $periodoIdInforme,
+                    $this->resolverFechaCobro($c),
+                    (string) $semestre['fecha_inicio'],
+                    (string) $semestre['fecha_fin'],
+                ))->values();
+
+                $pagos = $pagos->filter(fn (PagoCobro $p): bool => $this->perteneceAPeriodo(
+                    $this->resolverPeriodoIdDePago($p, $tarifas, $todosGruposRef),
+                    $periodoIdInforme,
+                    $p->fecha_pago?->toDateString(),
+                    (string) $semestre['fecha_inicio'],
+                    (string) $semestre['fecha_fin'],
+                ))->values();
+            }
+
             if ($grupoId !== null) {
                 $cobrosActivos = $cobrosActivos->filter(
                     fn (CobroEstudiante $c): bool => $this->resolverGrupoIdCobro($c, $tarifas) === $grupoId
@@ -853,8 +1144,12 @@ class AnalisisCobrosService
                 )->values();
             }
 
-            $cobrosActivos = $this->filtrarCobrosEnRango($cobrosActivos, $fechaInicio, $fechaFin);
-            $pagosFiltrados = $this->filtrarPagosEnRango($pagos, $fechaInicio, $fechaFin);
+            if ($esRangoCicloCompleto) {
+                $pagosFiltrados = $pagos->values();
+            } else {
+                $cobrosActivos = $this->filtrarCobrosEnRango($cobrosActivos, $fechaInicio, $fechaFin);
+                $pagosFiltrados = $this->filtrarPagosEnRango($pagos, $fechaInicio, $fechaFin);
+            }
         }
 
         $cobrosEnMora = $cobrosActivos->filter(
@@ -1274,18 +1569,35 @@ class AnalisisCobrosService
         string $prevFin,
         array $semestreActual,
         array $semanasDelMes,
+        bool $agruparExtremos = false,
     ): array {
         if ($modoVentana === 'semestre') {
             $actual = [];
             $anterior = [];
-            $meses = $semestreActual['meses'] ?? [];
+            $meses = array_values((array) ($semestreActual['meses'] ?? []));
+            $cantidad = max(1, count($meses));
             $prevCursor = Carbon::parse($prevInicio, self::ZONA_HORARIA);
 
-            for ($i = 0; $i < 6; $i++) {
+            $sumasPorMes = [];
+            if ($agruparExtremos && $meses !== []) {
+                $primerClave = (string) $meses[0]['clave'];
+                $ultimaClave = (string) $meses[count($meses) - 1]['clave'];
+                foreach ($pagosActivos as $pago) {
+                    $fecha = $pago->fecha_pago?->toDateString();
+                    $clave = $this->asignarFechaAMesClave($fecha, $primerClave, $ultimaClave, $meses);
+                    $sumasPorMes[$clave] = ($sumasPorMes[$clave] ?? 0) + (int) $pago->monto;
+                }
+            }
+
+            for ($i = 0; $i < $cantidad; $i++) {
                 $mes = $meses[$i] ?? null;
-                $a = $mes !== null
-                    ? (int) $this->filtrarPagosEnRango($pagosActivos, (string) $mes['inicio'], (string) $mes['fin'])->sum('monto')
-                    : 0;
+                if ($mes === null) {
+                    $a = 0;
+                } elseif ($agruparExtremos) {
+                    $a = (int) ($sumasPorMes[(string) $mes['clave']] ?? 0);
+                } else {
+                    $a = (int) $this->filtrarPagosEnRango($pagosActivos, (string) $mes['inicio'], (string) $mes['fin'])->sum('monto');
+                }
                 $pIni = $prevCursor->copy()->addMonthsNoOverflow($i)->startOfMonth()->toDateString();
                 $pFin = $prevCursor->copy()->addMonthsNoOverflow($i)->endOfMonth()->toDateString();
                 $p = (int) $this->filtrarPagosEnRango($pagosPrevios, $pIni, $pFin)->sum('monto');
@@ -1418,6 +1730,7 @@ class AnalisisCobrosService
         ?array $mesInfo,
         array $semanasDelMes,
         ?int $semanaSeleccionada,
+        bool $agruparExtremos = false,
     ): array {
         if ($mesInfo !== null) {
             $items = [];
@@ -1455,12 +1768,37 @@ class AnalisisCobrosService
             ];
         }
 
+        $meses = array_values((array) ($semestreActual['meses'] ?? []));
+        $recPorMes = [];
+        $proyPorMes = [];
+
+        if ($agruparExtremos && $meses !== []) {
+            $primerClave = (string) $meses[0]['clave'];
+            $ultimaClave = (string) $meses[count($meses) - 1]['clave'];
+
+            foreach ($pagos as $pago) {
+                $clave = $this->asignarFechaAMesClave($pago->fecha_pago?->toDateString(), $primerClave, $ultimaClave, $meses);
+                $recPorMes[$clave] = ($recPorMes[$clave] ?? 0) + (int) $pago->monto;
+            }
+
+            foreach ($cobrosActivos as $cobro) {
+                $clave = $this->asignarFechaAMesClave($this->resolverFechaCobro($cobro), $primerClave, $ultimaClave, $meses);
+                $proyPorMes[$clave] = ($proyPorMes[$clave] ?? 0) + (int) $cobro->valor_neto;
+            }
+        }
+
         $items = [];
-        foreach (($semestreActual['meses'] ?? []) as $mes) {
-            $rec = (int) $this->filtrarPagosEnRango($pagos, (string) $mes['inicio'], (string) $mes['fin'])->sum('monto');
-            $proy = (int) $this->filtrarCobrosEnRango($cobrosActivos, (string) $mes['inicio'], (string) $mes['fin'])->sum('valor_neto');
+        foreach ($meses as $mes) {
+            $clave = (string) $mes['clave'];
+            if ($agruparExtremos) {
+                $rec = (int) ($recPorMes[$clave] ?? 0);
+                $proy = (int) ($proyPorMes[$clave] ?? 0);
+            } else {
+                $rec = (int) $this->filtrarPagosEnRango($pagos, (string) $mes['inicio'], (string) $mes['fin'])->sum('monto');
+                $proy = (int) $this->filtrarCobrosEnRango($cobrosActivos, (string) $mes['inicio'], (string) $mes['fin'])->sum('valor_neto');
+            }
             $items[] = [
-                'clave' => (string) $mes['clave'],
+                'clave' => $clave,
                 'etiqueta' => (string) $mes['abrev'],
                 'recaudado' => $rec,
                 'proyectado' => $proy,
@@ -1980,11 +2318,13 @@ class AnalisisCobrosService
         string $comparacionEtiqueta,
         Collection $grupos,
         string $hoyStr,
+        ?array $gruposResumenOverride = null,
+        ?array $gruposFiltros = null,
     ): array {
         $arqueo = $this->construirArqueoMedios(collect());
         $evolucion = $this->construirEvolucion(collect(), collect(), $semestreActual, $mesInfo, $semanasDelMes, $semanaSeleccionada);
         $porConcepto = $this->construirDistribucionConcepto(collect(), collect());
-        $gruposResumen = $this->construirResumenGrupos($grupos, collect(), collect(), collect(), collect());
+        $gruposResumen = $gruposResumenOverride ?? $this->construirResumenGrupos($grupos, collect(), collect(), collect(), collect());
 
         $tituloPorVencer = $mesInfo !== null
             ? 'Por Vencer ('.(string) $mesInfo['abrev'].')'
@@ -2035,6 +2375,13 @@ class AnalisisCobrosService
                 'total' => 0,
             ],
             'grupos' => $gruposResumen,
+            'grupos_filtros' => $gruposFiltros ?? [
+                'tiene_periodos' => false,
+                'anios' => [],
+                'anio_seleccionado' => '',
+                'ciclos' => [],
+                'ciclo_seleccionado' => 'todos',
+            ],
             'auditoria' => [
                 'descuentos_count' => 0,
                 'descuentos_total' => 0,
@@ -2112,5 +2459,437 @@ class AnalisisCobrosService
         ];
 
         return $rows;
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function construirCicloDesdePeriodo(Periodo $periodo): array
+    {
+        $anio = (int) ($periodo->anio ?: Carbon::now(self::ZONA_HORARIA)->year);
+        $semestre = in_array((int) $periodo->numero_ciclo, [1, 2], true) ? (int) $periodo->numero_ciclo : 1;
+
+        $inicio = $periodo->fechaInicioEfectiva()
+            ?? Carbon::create($anio, $semestre === 1 ? 1 : 7, 1, 0, 0, 0, self::ZONA_HORARIA)->startOfDay();
+
+        $candidatasFin = [
+            $periodo->clases_fin,
+            $periodo->cierre_notas_fecha,
+            $periodo->matricula_extra_fin,
+            $periodo->matricula_fin,
+        ];
+
+        $fin = null;
+        foreach ($candidatasFin as $fecha) {
+            if ($fecha === null) {
+                continue;
+            }
+            $normalizada = Carbon::parse($fecha->toDateString(), self::ZONA_HORARIA)->startOfDay();
+            if ($fin === null || $normalizada->greaterThan($fin)) {
+                $fin = $normalizada;
+            }
+        }
+
+        if ($fin === null) {
+            $fin = Carbon::create($anio, $semestre === 1 ? 6 : 12, 1, 0, 0, 0, self::ZONA_HORARIA)->endOfMonth()->startOfDay();
+        }
+
+        if ($fin->lessThan($inicio)) {
+            $fin = $inicio->copy();
+        }
+
+        $meses = [];
+        $cursor = $inicio->copy()->startOfMonth();
+        $limite = $fin->copy()->endOfMonth();
+        $iteraciones = 0;
+
+        while ($cursor->lessThanOrEqualTo($limite) && $iteraciones < 12) {
+            $meta = self::MESES_ES[(int) $cursor->month] ?? ['abrev' => $cursor->format('M'), 'nombre' => $cursor->format('F')];
+            $meses[] = [
+                'num' => (int) $cursor->month,
+                'clave' => $cursor->format('Y-m'),
+                'abrev' => $meta['abrev'],
+                'nombre' => $meta['nombre'],
+                'inicio' => $cursor->toDateString(),
+                'fin' => $cursor->copy()->endOfMonth()->toDateString(),
+            ];
+            $cursor->addMonthNoOverflow();
+            $iteraciones++;
+        }
+
+        $abrevInicio = (string) (self::MESES_ES[(int) $inicio->month]['abrev'] ?? $inicio->format('M'));
+        $abrevFin = (string) (self::MESES_ES[(int) $fin->month]['abrev'] ?? $fin->format('M'));
+        $rangoTexto = $inicio->format('Y-m') === $fin->format('Y-m')
+            ? "{$abrevInicio} {$fin->year}"
+            : ($inicio->year === $fin->year
+                ? "{$abrevInicio} - {$abrevFin} {$fin->year}"
+                : "{$abrevInicio} {$inicio->year} - {$abrevFin} {$fin->year}");
+
+        $activo = $periodo->estaActivo();
+        $nombreBase = $periodo->etiquetaCicloAcademico();
+
+        return [
+            'clave' => 'periodo:'.$periodo->id,
+            'periodo_id' => (int) $periodo->id,
+            'anio' => $anio,
+            'semestre' => $semestre,
+            'activo' => $activo,
+            'estado_etiqueta' => $activo ? 'Activo' : 'Desactivado',
+            'nombre_base' => $nombreBase,
+            'etiqueta' => $nombreBase.' ('.($activo ? 'Activo' : 'Desactivado').')',
+            'grupos_count' => (int) ($periodo->grupos_count ?? 0),
+            'rango_texto' => $rangoTexto,
+            'rango_etiqueta' => $rangoTexto,
+            'fecha_inicio' => $inicio->toDateString(),
+            'fecha_fin' => $fin->toDateString(),
+            'meses' => $meses,
+        ];
+    }
+
+    private function extraerPeriodoIdDeClave(?string $clave): ?int
+    {
+        if (! is_string($clave)) {
+            return null;
+        }
+
+        if (preg_match('/^periodo:(\d+)$/', trim($clave), $m) === 1) {
+            return (int) $m[1];
+        }
+
+        return null;
+    }
+
+    /**
+     * @param  Collection<int, TarifaCobro>  $tarifas
+     * @param  Collection<int, Grupo>  $grupos
+     */
+    private function resolverPeriodoIdDeTarifa(?TarifaCobro $tarifa, Collection $tarifas, Collection $grupos): ?int
+    {
+        if ($tarifa === null) {
+            return null;
+        }
+
+        if (CobrosService::columnasPeriodoYAlertaMesSiguienteDisponibles() && $tarifa->periodo_id !== null) {
+            return (int) $tarifa->periodo_id;
+        }
+
+        if ($tarifa->tarifa_origen_id !== null) {
+            $origen = $tarifas->get($tarifa->tarifa_origen_id);
+            if ($origen instanceof TarifaCobro && $origen->periodo_id !== null) {
+                return (int) $origen->periodo_id;
+            }
+        }
+
+        if ($tarifa->grupo_id !== null && Grupo::columnaPeriodoDisponible()) {
+            $grupo = $grupos->get($tarifa->grupo_id);
+            if ($grupo instanceof Grupo && $grupo->periodo_id !== null) {
+                return (int) $grupo->periodo_id;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * @param  Collection<int, TarifaCobro>  $tarifas
+     * @param  Collection<int, Grupo>  $grupos
+     */
+    private function resolverPeriodoIdDeCobro(CobroEstudiante $cobro, Collection $tarifas, Collection $grupos): ?int
+    {
+        $tarifa = $cobro->tarifa ?? $tarifas->get($cobro->tarifa_cobro_id);
+        $pidTarifa = $this->resolverPeriodoIdDeTarifa($tarifa, $tarifas, $grupos);
+
+        if ($pidTarifa !== null) {
+            return $pidTarifa;
+        }
+
+        if ($cobro->grupo_id !== null && Grupo::columnaPeriodoDisponible()) {
+            $grupo = $grupos->get($cobro->grupo_id);
+            if ($grupo instanceof Grupo && $grupo->periodo_id !== null) {
+                return (int) $grupo->periodo_id;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * @param  Collection<int, TarifaCobro>  $tarifas
+     * @param  Collection<int, Grupo>  $grupos
+     */
+    private function resolverPeriodoIdDePago(PagoCobro $pago, Collection $tarifas, Collection $grupos): ?int
+    {
+        if ($pago->cobroEstudiante !== null) {
+            return $this->resolverPeriodoIdDeCobro($pago->cobroEstudiante, $tarifas, $grupos);
+        }
+
+        $tarifa = $pago->tarifa ?? $tarifas->get($pago->tarifa_cobro_id);
+
+        return $this->resolverPeriodoIdDeTarifa($tarifa, $tarifas, $grupos);
+    }
+
+    private function perteneceAPeriodo(
+        ?int $registroPeriodoId,
+        int $periodoIdObjetivo,
+        ?string $fechaRegistro,
+        string $inicioCiclo,
+        string $finCiclo,
+    ): bool {
+        if ($registroPeriodoId !== null) {
+            return $registroPeriodoId === $periodoIdObjetivo;
+        }
+
+        return $fechaRegistro !== null && $fechaRegistro >= $inicioCiclo && $fechaRegistro <= $finCiclo;
+    }
+
+    /**
+     * @param  array<int, array<string, mixed>>  $ciclosConfigurados
+     * @param  array<string, mixed>  $semestreActual
+     * @return array<string, mixed>|null
+     */
+    private function buscarCicloAnterior(array $ciclosConfigurados, array $semestreActual): ?array
+    {
+        $actualId = (int) ($semestreActual['periodo_id'] ?? 0);
+        $actualInicio = (string) ($semestreActual['fecha_inicio'] ?? '');
+
+        $candidatos = array_values(array_filter(
+            $ciclosConfigurados,
+            static fn (array $c): bool => (int) ($c['periodo_id'] ?? 0) !== $actualId
+        ));
+
+        if ($candidatos === []) {
+            return null;
+        }
+
+        $anteriores = array_values(array_filter(
+            $candidatos,
+            static fn (array $c): bool => (string) ($c['fecha_inicio'] ?? '') < $actualInicio
+                || ((string) ($c['fecha_inicio'] ?? '') === $actualInicio && (int) ($c['periodo_id'] ?? 0) < $actualId)
+        ));
+
+        if ($anteriores === []) {
+            return null;
+        }
+
+        usort($anteriores, static function (array $a, array $b): int {
+            $cmp = strcmp((string) ($b['fecha_inicio'] ?? ''), (string) ($a['fecha_inicio'] ?? ''));
+
+            return $cmp !== 0 ? $cmp : ((int) ($b['periodo_id'] ?? 0) <=> (int) ($a['periodo_id'] ?? 0));
+        });
+
+        return $anteriores[0];
+    }
+
+    /**
+     * @param  array<int, array<string, mixed>>  $meses
+     */
+    private function asignarFechaAMesClave(?string $fecha, string $primerClave, string $ultimaClave, array $meses): string
+    {
+        if ($fecha === null || strlen($fecha) < 7) {
+            return $primerClave;
+        }
+
+        $ym = substr($fecha, 0, 7);
+
+        if ($ym < $primerClave) {
+            return $primerClave;
+        }
+
+        if ($ym > $ultimaClave) {
+            return $ultimaClave;
+        }
+
+        foreach ($meses as $m) {
+            if (($m['clave'] ?? '') === $ym) {
+                return $ym;
+            }
+        }
+
+        return $primerClave;
+    }
+
+    /**
+     * Construye el resumen de «Recaudo y Cartera por Grupo» y metadatos de sus filtros independientes
+     * (Año, Ciclo con cursos o habilitado, y reservado para semestre del estudiante).
+     *
+     * @param  array<int, array<string, mixed>>  $ciclosConfigurados
+     * @param  array<string, mixed>  $semestreActual
+     * @param  Collection<int, Grupo>  $todosGrupos
+     * @param  Collection<int, PagoCobro>  $pagos
+     * @param  Collection<int, CobroEstudiante>  $cobrosActivos
+     * @param  Collection<int, TarifaCobro>  $tarifas
+     * @param  Collection<int, PagoCobro>  $pagosVentanaFallback
+     * @param  Collection<int, CobroEstudiante>  $cobrosVentanaMoraFallback
+     * @param  Collection<int, CobroEstudiante>  $cobrosEnMoraFallback
+     * @param  array<string, mixed>|null  $mesInfo
+     * @return array{grupos: array<int, array<string, mixed>>, grupos_filtros: array<string, mixed>}
+     */
+    private function construirSeccionGruposConFiltros(
+        array $ciclosConfigurados,
+        array $semestreActual,
+        Collection $todosGrupos,
+        Collection $pagos,
+        Collection $cobrosActivos,
+        Collection $tarifas,
+        Collection $pagosVentanaFallback,
+        Collection $cobrosVentanaMoraFallback,
+        Collection $cobrosEnMoraFallback,
+        ?string $gruposFiltroAnio,
+        ?string $gruposFiltroCiclo,
+        ?array $mesInfo,
+        string $ventanaInicio,
+        string $ventanaFin,
+        string $moraInicio,
+        string $moraFin,
+        string $hoyStr,
+    ): array {
+        if ($ciclosConfigurados === []) {
+            $aniosLegacy = $todosGrupos
+                ->pluck('anio')
+                ->filter(static fn ($a): bool => is_numeric($a) && (int) $a > 0)
+                ->map(static fn ($a): int => (int) $a)
+                ->unique()
+                ->sortDesc()
+                ->values()
+                ->all();
+
+            return [
+                'grupos' => $this->construirResumenGrupos(
+                    grupos: $todosGrupos,
+                    pagosVentana: $pagosVentanaFallback,
+                    cobrosVentanaMora: $cobrosVentanaMoraFallback,
+                    cobrosEnMora: $cobrosEnMoraFallback,
+                    tarifas: $tarifas,
+                ),
+                'grupos_filtros' => [
+                    'tiene_periodos' => false,
+                    'anios' => $aniosLegacy,
+                    'anio_seleccionado' => (string) ($semestreActual['anio'] ?? ($aniosLegacy[0] ?? '')),
+                    'ciclos' => [],
+                    'ciclo_seleccionado' => 'todos',
+                ],
+            ];
+        }
+
+        $anios = collect($ciclosConfigurados)
+            ->pluck('anio')
+            ->map(static fn ($a): int => (int) $a)
+            ->unique()
+            ->sortDesc()
+            ->values()
+            ->all();
+
+        $anioRaw = trim((string) ($gruposFiltroAnio ?? ''));
+        if ($anioRaw === 'todos') {
+            $anioSel = 'todos';
+        } elseif ($anioRaw !== '' && ctype_digit($anioRaw) && in_array((int) $anioRaw, $anios, true)) {
+            $anioSel = (string) (int) $anioRaw;
+        } else {
+            $anioDefault = (int) ($semestreActual['anio'] ?? ($anios[0] ?? 0));
+            $anioSel = $anioDefault > 0 ? (string) $anioDefault : 'todos';
+        }
+
+        $ciclosElegibles = array_values(array_filter(
+            $ciclosConfigurados,
+            static function (array $c) use ($anioSel): bool {
+                $coincideAnio = $anioSel === 'todos' || (int) ($c['anio'] ?? 0) === (int) $anioSel;
+                $elegible = (bool) ($c['activo'] ?? false) || (int) ($c['grupos_count'] ?? 0) > 0;
+
+                return $coincideAnio && $elegible;
+            }
+        ));
+
+        $cicloRaw = trim((string) ($gruposFiltroCiclo ?? ''));
+        $clavesElegibles = array_column($ciclosElegibles, 'clave');
+
+        if ($cicloRaw === 'todos') {
+            $cicloSel = 'todos';
+        } elseif ($cicloRaw !== '' && in_array($cicloRaw, $clavesElegibles, true)) {
+            $cicloSel = $cicloRaw;
+        } elseif ($cicloRaw === '' && in_array((string) ($semestreActual['clave'] ?? ''), $clavesElegibles, true)) {
+            $cicloSel = (string) $semestreActual['clave'];
+        } else {
+            $cicloSel = 'todos';
+        }
+
+        $ciclosPorId = [];
+        foreach ($ciclosElegibles as $c) {
+            $ciclosPorId[(int) $c['periodo_id']] = $c;
+        }
+
+        if ($cicloSel === 'todos') {
+            $periodoIdsGrupos = array_keys($ciclosPorId);
+        } else {
+            $pid = $this->extraerPeriodoIdDeClave($cicloSel);
+            $periodoIdsGrupos = $pid !== null ? [$pid] : [];
+        }
+
+        $mapaPids = array_fill_keys($periodoIdsGrupos, true);
+
+        $gruposFiltrados = Grupo::columnaPeriodoDisponible()
+            ? $todosGrupos->filter(static fn (Grupo $g): bool => isset($mapaPids[(int) ($g->periodo_id ?? 0)]))
+            : $todosGrupos;
+
+        $usarVentanaMesActual = $mesInfo !== null && $cicloSel === (string) ($semestreActual['clave'] ?? '');
+
+        $pagosGrupos = $pagos->filter(function (PagoCobro $p) use ($tarifas, $todosGrupos, $mapaPids, $ciclosPorId, $usarVentanaMesActual, $ventanaInicio, $ventanaFin): bool {
+            $pid = $this->resolverPeriodoIdDePago($p, $tarifas, $todosGrupos);
+            if ($pid === null || ! isset($mapaPids[$pid])) {
+                return false;
+            }
+            if ($usarVentanaMesActual) {
+                $fecha = $p->fecha_pago?->toDateString();
+
+                return $fecha !== null && $fecha >= $ventanaInicio && $fecha <= $ventanaFin;
+            }
+
+            return isset($ciclosPorId[$pid]);
+        })->values();
+
+        $cobrosGrupos = $cobrosActivos->filter(function (CobroEstudiante $c) use ($tarifas, $todosGrupos, $mapaPids, $ciclosPorId, $usarVentanaMesActual, $moraInicio, $moraFin): bool {
+            $pid = $this->resolverPeriodoIdDeCobro($c, $tarifas, $todosGrupos);
+            if ($pid === null || ! isset($mapaPids[$pid])) {
+                return false;
+            }
+            if ($usarVentanaMesActual) {
+                $fecha = $this->resolverFechaCobro($c);
+
+                return $fecha !== null && $fecha >= $moraInicio && $fecha <= $moraFin;
+            }
+
+            return isset($ciclosPorId[$pid]);
+        })->values();
+
+        $cobrosMoraGrupos = $cobrosGrupos
+            ->filter(fn (CobroEstudiante $c): bool => $this->estaCobroEnMora($c, $hoyStr))
+            ->values();
+
+        $resumen = $this->construirResumenGrupos(
+            grupos: $gruposFiltrados,
+            pagosVentana: $pagosGrupos,
+            cobrosVentanaMora: $cobrosGrupos,
+            cobrosEnMora: $cobrosMoraGrupos,
+            tarifas: $tarifas,
+        );
+
+        foreach ($resumen as &$fila) {
+            $grupoObj = $gruposFiltrados->get((int) $fila['grupo_id']);
+            $pid = $grupoObj instanceof Grupo ? (int) ($grupoObj->periodo_id ?? 0) : 0;
+            $fila['ciclo_etiqueta'] = $pid > 0 && isset($ciclosPorId[$pid])
+                ? (string) ($ciclosPorId[$pid]['nombre_base'] ?? $ciclosPorId[$pid]['etiqueta'] ?? '')
+                : '';
+        }
+        unset($fila);
+
+        return [
+            'grupos' => $resumen,
+            'grupos_filtros' => [
+                'tiene_periodos' => true,
+                'anios' => $anios,
+                'anio_seleccionado' => $anioSel,
+                'ciclos' => $ciclosElegibles,
+                'ciclo_seleccionado' => $cicloSel,
+            ],
+        ];
     }
 }

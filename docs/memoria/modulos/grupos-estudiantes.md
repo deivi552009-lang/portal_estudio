@@ -17,8 +17,9 @@ Permite al docente crear, editar y eliminar sus grupos, definir materia, jornada
 
 ## Ciclo académico, aula, regla de matrícula, importación y solo lectura (2026-12-27)
 - El campo «Período académico» se renombró a **«Ciclo académico»** como `<select>` de ciclos activos y vigentes de `PeriodoService` (`grupos.periodo_id`); se añadió **«Nombre del aula para la clase»** (`grupos.aula`). Ambos se muestran en encabezado y tarjetas de `MIS GRUPOS`.
-- En `GrupoEstudiantesService`: `cobrosActivoParaDocente()` y `mapaEstudiantesMatriculados()`. Cuando **Cobros y Pagos** está activo, `agregarEstudiante()` exige estudiante matriculado (badges `Matriculado`/`Sin matrícula` en UI); si está desactivado, no restringe. `buscarEstudiantes()` usa `ilike` en PostgreSQL y `like` en SQLite.
+- En `GrupoEstudiantesService`: `cobrosActivoParaDocente()` y `mapaEstudiantesMatriculados($docenteId, $estudianteIds, ?int $periodoId = null)`. Cuando **Cobros y Pagos** está activo, `agregarEstudiante()` exige estudiante matriculado estrictamente en **`$grupo->periodo_id`** (badges `Matriculado`/`Sin matrícula` en UI); si está desactivado, no restringe. `buscarEstudiantes()` usa `ilike` en PostgreSQL y `like` en SQLite.
 - «Importar estructura de período anterior» (`PeriodoService::importarEstructuraDesdePeriodoAnterior()`) copia estructura de grupos sin arrastrar alumnos ni horas previas.
+- **Materias limpias al iniciar ciclo (segundo bloque del 2026-12-27):** `GrupoEstudiantes` ejecuta `PeriodoService::prepararMateriasLimpiasParaPeriodo()` en un ciclo activo con `materiasInicializadas() === false`, mostrando los grupos pendientes con el badge **«Pendiente de configurar fecha y horario»** (`Grupo::estaPendienteConfiguracionHorario()`). Al pulsar Editar en uno de esos grupos se limpian los campos `aula`, `fechaCreacion`, `horaInicio`, `horaFin`, `jornada` y `diaClase`; al guardar se marca `estado = activo` (`cerrado_at = null`); y al eliminar un grupo (`confirmarEliminacion()`), se llama a `PeriodoService::marcarMateriasInicializadas()` para que no reaparezca.
 - Con `ConFiltroPeriodoDocente`, los grupos filtran por Año/Ciclo en sesión y quedan en modo solo lectura (`banner-solo-lectura`) cuando el período está cerrado (`Grupo::esEditable()` bloquea agregar/quitar estudiantes en `GrupoEstudiantesService`).
 
 ## Campos de jornada y día
@@ -44,7 +45,8 @@ Permite al docente crear, editar y eliminar sus grupos, definir materia, jornada
 **En progreso.** El CRUD, la jornada/día con validación de cruces y la inscripción están implementados; faltan la gestión global de estudiantes y la administración de períodos.
 
 ## Reglas de cruce de horario
-- Se comparan solo grupos del **mismo docente** (`docente_id`) y **mismo `dia_clase`**.
+- Se comparan solo grupos del **mismo docente** (`docente_id`), **mismo `dia_clase`** y **mismo ciclo (`periodo_id`)** (`$periodoObjetivoId` cuando `grupos.periodo_id` está disponible).
+- Se excluyen grupos con `estado = 'cerrado'` (`Grupo::ESTADO_CERRADO`).
 - Solapamiento estricto: `inicio_existente < fin_nuevo && fin_existente > inicio_nuevo`. Los horarios consecutivos (fin = inicio) se permiten.
 - La **jornada no excluye** la comparación: un cruce entre Diurna y Nocturna también se rechaza.
 - Al editar se excluye el grupo actual.
@@ -70,7 +72,7 @@ Permite al docente crear, editar y eliminar sus grupos, definir materia, jornada
 - **[Comprobado localmente]** El filtro por rol se hace por nombre (`Estudiante`) desde 2026-11-03; cubierto por `tests/Feature/Services/GrupoEstudiantesServiceTest.php`.
 - **[Comprobado en base remota]** El supuesto duplicado de P1 con IDs 3 y 4 no se reproduce: el ID 3 no existe y no hay P1 duplicados por grupo. No se modificaron registros.
 - **[Verificado en código]** Ponderación configurable por grupo implementada el 2026-12-09 (sustituye la ponderación fija `P1–P4/A`).
-- **[Verificado en código] [Comprobado localmente]** Ciclo académico (`grupos.periodo_id`), aula (`grupos.aula`), validación de matrícula cuando Cobros y Pagos está activo (`GrupoEstudiantesService`, `GrupoCicloAulaYMatriculaTest`), compatibilidad `ilike`/`like`, importación de estructura sin alumnos ni horas y modo solo lectura en período cerrado implementados el 2026-12-27. Migración `2026_12_27_000001` reportada como aplicada (`[Reportado por el usuario]`); `2026_12_27_000002` pendiente/por confirmar en Supabase.
+- **[Verificado en código] [Comprobado localmente]** Ciclo académico (`grupos.periodo_id`), aula (`grupos.aula`), validación de matrícula estricta por ciclo (`$grupo->periodo_id`) cuando Cobros y Pagos está activo (`GrupoEstudiantesService`, `GrupoCicloAulaYMatriculaTest`), materias limpias conservadas al iniciar ciclo con badge «Pendiente de configurar fecha y horario», limpieza de campos al editar, no reaparición tras borrado, cruce horario aislado por ciclo excluyendo `cerrado`, compatibilidad `ilike`/`like`, importación de estructura sin alumnos ni horas y modo solo lectura en período cerrado implementados el 2026-12-27. Migración `2026_12_27_000001` reportada como aplicada (`[Reportado por el usuario]`); `2026_12_27_000002` pendiente/por confirmar en Supabase.
 
 ## Por confirmar
 - Si se implementará la gestión global de estudiantes y materias.

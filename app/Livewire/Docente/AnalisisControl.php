@@ -9,6 +9,7 @@ use App\Models\InformeFinanciero;
 use App\Models\TarifaCobro;
 use App\Services\AnalisisCobrosService;
 use App\Services\CobrosService;
+use App\Services\ContextoPeriodoDocenteService;
 use App\Services\InformeFinancieroExportService;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Auth;
@@ -26,6 +27,9 @@ class AnalisisControl extends Component
 {
     #[Locked]
     public bool $tablasCobrosDisponibles = false;
+
+    #[Locked]
+    public bool $cobrosModuloActivo = false;
 
     #[Locked]
     public bool $tablaInformesDisponible = false;
@@ -73,6 +77,13 @@ class AnalisisControl extends Component
     public string $distribucionModo = 'concepto';
 
     public string $filtroMoraRango = 'todos';
+
+    // Filtros independientes de «Recaudo y Cartera por Grupo»
+    public string $gruposFiltroAnio = '';
+
+    public string $gruposFiltroCiclo = 'todos';
+
+    public string $gruposFiltroSemestreEstudiante = '';
 
     // Modales
     public bool $modalIaAbierto = false;
@@ -129,38 +140,161 @@ class AnalisisControl extends Component
 
     private ?Docente $docenteCache = null;
 
-    public function mount(AnalisisCobrosService $analisis): void
-    {
+    public function mount(
+        AnalisisCobrosService $analisis,
+        CobrosService $cobrosService,
+        ContextoPeriodoDocenteService $contextoService,
+    ): void {
         $docente = $this->docente();
 
         $this->emailDocente = trim((string) (Auth::user()?->email ?? ''));
         $this->tablasCobrosDisponibles = CobrosService::tablasDisponibles();
         $this->tablaInformesDisponible = AnalisisCobrosService::tablaInformesDisponible();
-        $this->gruposOpciones = $this->cargarGruposOpciones($docente);
+        $this->cobrosModuloActivo = $this->tablasCobrosDisponibles
+            ? (bool) $cobrosService->obtenerConfiguracion($docente)->modulo_activo
+            : false;
 
-        $semestreActual = $analisis->resolverSemestre($docente);
-        $this->semestreSeleccionado = (string) $semestreActual['clave'];
-        $this->infSemestreClave = (string) $semestreActual['clave'];
-        $this->infFechaInicio = (string) $semestreActual['fecha_inicio'];
-        $this->infFechaFin = (string) $semestreActual['fecha_fin'];
+        if (! $this->cobrosModuloActivo) {
+            $this->analitica = [];
+            $this->informesGuardados = [];
+            $this->gruposOpciones = [];
 
-        $this->analitica = $analisis->cargarAnaliticaDocente($docente, $this->semestreSeleccionado);
+            return;
+        }
+
+        $contexto = $contextoService->resolverContexto($docente, null, null, false);
+        $periodoIdContexto = ($contexto['tiene_periodos'] ?? false) && ! empty($contexto['periodo_seleccionado_id'])
+            ? (int) $contexto['periodo_seleccionado_id']
+            : null;
+
+        if ($periodoIdContexto !== null) {
+            $this->semestreSeleccionado = "periodo:{$periodoIdContexto}";
+            $this->gruposFiltroAnio = (string) ($contexto['anio_seleccionado'] ?? '');
+            $this->gruposFiltroCiclo = "periodo:{$periodoIdContexto}";
+        } else {
+            $semestreActual = $analisis->resolverSemestre($docente);
+            $this->semestreSeleccionado = (string) $semestreActual['clave'];
+            $this->gruposFiltroAnio = (string) ($semestreActual['anio'] ?? '');
+            $this->gruposFiltroCiclo = 'todos';
+        }
+
+        $this->analitica = $analisis->cargarAnaliticaDocente(
+            $docente,
+            $this->semestreSeleccionado,
+            null,
+            null,
+            $this->gruposFiltroAnio,
+            $this->gruposFiltroCiclo,
+        );
+
+        $semResuelto = (array) ($this->analitica['semestre_actual'] ?? []);
+        $this->semestreSeleccionado = (string) ($semResuelto['clave'] ?? $this->semestreSeleccionado);
+        $this->infSemestreClave = $this->semestreSeleccionado;
+        $this->infFechaInicio = (string) ($semResuelto['fecha_inicio'] ?? '');
+        $this->infFechaFin = (string) ($semResuelto['fecha_fin'] ?? '');
+
+        $gf = (array) ($this->analitica['grupos_filtros'] ?? []);
+        $this->gruposFiltroAnio = (string) ($gf['anio_seleccionado'] ?? $this->gruposFiltroAnio);
+        $this->gruposFiltroCiclo = (string) ($gf['ciclo_seleccionado'] ?? $this->gruposFiltroCiclo);
+
+        $periodoIdActual = isset($semResuelto['periodo_id']) ? (int) $semResuelto['periodo_id'] : null;
+        $this->gruposOpciones = $this->cargarGruposOpciones($docente, $periodoIdActual);
         $this->cargarInformesGuardados($docente);
     }
 
-    public function updatedSemestreSeleccionado(AnalisisCobrosService $analisis): void
-    {
+    public function updatedSemestreSeleccionado(
+        AnalisisCobrosService $analisis,
+        ContextoPeriodoDocenteService $contextoService,
+    ): void {
+        if (! $this->cobrosModuloActivo) {
+            return;
+        }
+
         $this->mesSeleccionado = null;
         $this->semanaSeleccionada = null;
         $this->filtroMoraRango = 'todos';
 
         $docente = $this->docente();
-        $this->analitica = $analisis->cargarAnaliticaDocente($docente, $this->semestreSeleccionado);
-        $this->semestreSeleccionado = (string) ($this->analitica['semestre_actual']['clave'] ?? $this->semestreSeleccionado);
+        $periodoId = null;
+
+        if (preg_match('/^periodo:(\d+)$/', trim($this->semestreSeleccionado), $m) === 1) {
+            $periodoId = (int) $m[1];
+            $contextoService->resolverContexto($docente, null, $periodoId, true);
+            $this->gruposFiltroCiclo = "periodo:{$periodoId}";
+            $this->gruposFiltroAnio = '';
+        } else {
+            $this->gruposFiltroCiclo = 'todos';
+        }
+
+        $this->analitica = $analisis->cargarAnaliticaDocente(
+            $docente,
+            $this->semestreSeleccionado,
+            null,
+            null,
+            $this->gruposFiltroAnio,
+            $this->gruposFiltroCiclo,
+        );
+
+        $semResuelto = (array) ($this->analitica['semestre_actual'] ?? []);
+        $this->semestreSeleccionado = (string) ($semResuelto['clave'] ?? $this->semestreSeleccionado);
+        $this->infSemestreClave = $this->semestreSeleccionado;
+        $this->infFechaInicio = (string) ($semResuelto['fecha_inicio'] ?? '');
+        $this->infFechaFin = (string) ($semResuelto['fecha_fin'] ?? '');
+
+        $gf = (array) ($this->analitica['grupos_filtros'] ?? []);
+        $this->gruposFiltroAnio = (string) ($gf['anio_seleccionado'] ?? $this->gruposFiltroAnio);
+        $this->gruposFiltroCiclo = (string) ($gf['ciclo_seleccionado'] ?? $this->gruposFiltroCiclo);
+
+        $periodoIdActual = isset($semResuelto['periodo_id']) ? (int) $semResuelto['periodo_id'] : $periodoId;
+        $this->gruposOpciones = $this->cargarGruposOpciones($docente, $periodoIdActual);
+    }
+
+    public function updatedGruposFiltroAnio(AnalisisCobrosService $analisis): void
+    {
+        if (! $this->cobrosModuloActivo) {
+            return;
+        }
+
+        $this->gruposFiltroCiclo = 'todos';
+        $this->analitica = $analisis->cargarAnaliticaDocente(
+            $this->docente(),
+            $this->semestreSeleccionado,
+            $this->mesSeleccionado,
+            $this->semanaSeleccionada,
+            $this->gruposFiltroAnio,
+            $this->gruposFiltroCiclo,
+        );
+
+        $gf = (array) ($this->analitica['grupos_filtros'] ?? []);
+        $this->gruposFiltroAnio = (string) ($gf['anio_seleccionado'] ?? $this->gruposFiltroAnio);
+        $this->gruposFiltroCiclo = (string) ($gf['ciclo_seleccionado'] ?? $this->gruposFiltroCiclo);
+    }
+
+    public function updatedGruposFiltroCiclo(AnalisisCobrosService $analisis): void
+    {
+        if (! $this->cobrosModuloActivo) {
+            return;
+        }
+
+        $this->analitica = $analisis->cargarAnaliticaDocente(
+            $this->docente(),
+            $this->semestreSeleccionado,
+            $this->mesSeleccionado,
+            $this->semanaSeleccionada,
+            $this->gruposFiltroAnio,
+            $this->gruposFiltroCiclo,
+        );
+
+        $gf = (array) ($this->analitica['grupos_filtros'] ?? []);
+        $this->gruposFiltroCiclo = (string) ($gf['ciclo_seleccionado'] ?? $this->gruposFiltroCiclo);
     }
 
     public function seleccionarMes(string $mesClave, AnalisisCobrosService $analisis): void
     {
+        if (! $this->cobrosModuloActivo) {
+            return;
+        }
+
         $mesLimpio = trim($mesClave);
         $meses = $this->analitica['semestre_actual']['meses'] ?? [];
         $existe = false;
@@ -185,11 +319,17 @@ class AnalisisControl extends Component
             $this->semestreSeleccionado,
             $this->mesSeleccionado,
             null,
+            $this->gruposFiltroAnio,
+            $this->gruposFiltroCiclo,
         );
     }
 
     public function volverAVistaMensual(AnalisisCobrosService $analisis): void
     {
+        if (! $this->cobrosModuloActivo) {
+            return;
+        }
+
         $this->mesSeleccionado = null;
         $this->semanaSeleccionada = null;
         $this->filtroMoraRango = 'todos';
@@ -197,11 +337,19 @@ class AnalisisControl extends Component
         $this->analitica = $analisis->cargarAnaliticaDocente(
             $this->docente(),
             $this->semestreSeleccionado,
+            null,
+            null,
+            $this->gruposFiltroAnio,
+            $this->gruposFiltroCiclo,
         );
     }
 
     public function seleccionarSemana(int $semanaNum, AnalisisCobrosService $analisis): void
     {
+        if (! $this->cobrosModuloActivo) {
+            return;
+        }
+
         if ($this->mesSeleccionado === null || $semanaNum < 1) {
             return;
         }
@@ -227,6 +375,8 @@ class AnalisisControl extends Component
             $this->semestreSeleccionado,
             $this->mesSeleccionado,
             $this->semanaSeleccionada,
+            $this->gruposFiltroAnio,
+            $this->gruposFiltroCiclo,
         );
     }
 
@@ -246,7 +396,7 @@ class AnalisisControl extends Component
 
     public function recordarPago(int $cobroId, CobrosService $service): void
     {
-        if ($cobroId <= 0) {
+        if (! $this->cobrosModuloActivo || $cobroId <= 0) {
             return;
         }
 
@@ -273,6 +423,10 @@ class AnalisisControl extends Component
         AnalisisCobrosService $analisis,
         InformeFinancieroExportService $exportService,
     ): void {
+        if (! $this->cobrosModuloActivo) {
+            return;
+        }
+
         $docente = $this->docente();
         $resumen = $analisis->generarResumenEjecutivoIa($docente, $this->analitica);
 
@@ -386,6 +540,10 @@ class AnalisisControl extends Component
 
     public function abrirModalInforme(bool $activarAuditoria = false): void
     {
+        if (! $this->cobrosModuloActivo) {
+            return;
+        }
+
         $docente = $this->docente();
         $semActual = $this->analitica['semestre_actual'] ?? [];
 
@@ -425,6 +583,10 @@ class AnalisisControl extends Component
         AnalisisCobrosService $analisis,
         InformeFinancieroExportService $exportService,
     ): ?StreamedResponse {
+        if (! $this->cobrosModuloActivo) {
+            return null;
+        }
+
         $this->tablaInformesDisponible = AnalisisCobrosService::tablaInformesDisponible();
 
         if (! $this->tablaInformesDisponible) {
@@ -434,7 +596,7 @@ class AnalisisControl extends Component
         }
 
         $this->validate([
-            'infSemestreClave' => ['required', 'string', 'max:20'],
+            'infSemestreClave' => ['required', 'string', 'max:32'],
             'infFechaInicio' => ['required', 'date'],
             'infFechaFin' => ['required', 'date', 'after_or_equal:infFechaInicio'],
             'infGrupoId' => ['nullable', 'string'],
@@ -517,7 +679,7 @@ class AnalisisControl extends Component
 
     public function eliminarInformeGuardado(int $informeId, InformeFinancieroExportService $exportService): void
     {
-        if (! $this->tablaInformesDisponible || $informeId <= 0) {
+        if (! $this->cobrosModuloActivo || ! $this->tablaInformesDisponible || $informeId <= 0) {
             return;
         }
 
@@ -553,6 +715,10 @@ class AnalisisControl extends Component
 
     public function abrirModalComparar(AnalisisCobrosService $analisis): void
     {
+        if (! $this->cobrosModuloActivo) {
+            return;
+        }
+
         $semestres = $this->analitica['semestres'] ?? [];
         $baseClave = $this->semestreSeleccionado !== ''
             ? $this->semestreSeleccionado
@@ -562,9 +728,19 @@ class AnalisisControl extends Component
         $compClave = $baseClave;
 
         if ($baseInfo !== null) {
-            $objetivoMismoSemAnioAnt = ((int) $baseInfo['anio'] - 1).'-'.(int) $baseInfo['semestre'];
-            if ($this->buscarSemestreEnLista($objetivoMismoSemAnioAnt) !== null) {
-                $compClave = $objetivoMismoSemAnioAnt;
+            $esClavePeriodo = str_starts_with($baseClave, 'periodo:');
+            if (! $esClavePeriodo) {
+                $objetivoMismoSemAnioAnt = ((int) $baseInfo['anio'] - 1).'-'.(int) $baseInfo['semestre'];
+                if ($this->buscarSemestreEnLista($objetivoMismoSemAnioAnt) !== null) {
+                    $compClave = $objetivoMismoSemAnioAnt;
+                } else {
+                    foreach ($semestres as $sem) {
+                        if (($sem['clave'] ?? '') !== $baseClave) {
+                            $compClave = (string) $sem['clave'];
+                            break;
+                        }
+                    }
+                }
             } else {
                 foreach ($semestres as $sem) {
                     if (($sem['clave'] ?? '') !== $baseClave) {
@@ -607,6 +783,10 @@ class AnalisisControl extends Component
 
     public function aplicarComparacion(AnalisisCobrosService $analisis): void
     {
+        if (! $this->cobrosModuloActivo) {
+            return;
+        }
+
         $docente = $this->docente();
         $grupoId = $this->compGrupoId !== '' && ctype_digit($this->compGrupoId) ? (int) $this->compGrupoId : null;
 
@@ -663,7 +843,11 @@ class AnalisisControl extends Component
     public function exportarComparativa(
         AnalisisCobrosService $analisis,
         InformeFinancieroExportService $exportService,
-    ): StreamedResponse {
+    ): ?StreamedResponse {
+        if (! $this->cobrosModuloActivo) {
+            return null;
+        }
+
         if ($this->comparativa === null) {
             $this->aplicarComparacion($analisis);
         }
@@ -760,11 +944,17 @@ class AnalisisControl extends Component
     /**
      * @return array<int, array{id: int, nombre: string}>
      */
-    private function cargarGruposOpciones(Docente $docente): array
+    private function cargarGruposOpciones(Docente $docente, ?int $periodoId = null): array
     {
-        return Grupo::query()
+        $query = Grupo::query()
             ->where('docente_id', (int) $docente->id)
-            ->with('materia')
+            ->with('materia');
+
+        if ($periodoId !== null && Grupo::columnaPeriodoDisponible()) {
+            $query->where('periodo_id', $periodoId);
+        }
+
+        return $query
             ->orderByDesc('anio')
             ->orderByDesc('semestre')
             ->orderBy('id')

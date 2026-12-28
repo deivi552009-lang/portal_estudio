@@ -1171,7 +1171,7 @@ class CobrosPagos extends Component
         $this->resetValidation();
 
         try {
-            $resumen = $service->cargarResumenEstudiante($this->docente(), $estudianteId);
+            $resumen = $service->cargarResumenEstudiante($this->docente(), $estudianteId, $this->periodoFiltroIdInt());
         } catch (ValidationException $e) {
             $this->addError('pagoEstudianteId', collect($e->errors())->flatten()->first() ?? 'Estudiante no válido.');
 
@@ -1517,7 +1517,7 @@ class CobrosPagos extends Component
                 $this->pagoEstudianteId,
                 $nuevoValor
             );
-            $this->resumenEstudiantePago = $service->cargarResumenEstudiante($this->docente(), $this->pagoEstudianteId);
+            $this->resumenEstudiantePago = $service->cargarResumenEstudiante($this->docente(), $this->pagoEstudianteId, $this->periodoFiltroIdInt());
             $this->becasEstudiantePago = (array) ($this->resumenEstudiantePago['becas_activas'] ?? []);
             $this->pagoConceptoKey = $conceptoPrevio;
             $this->sincronizarConceptoPagoSeleccionado();
@@ -1540,7 +1540,7 @@ class CobrosPagos extends Component
             $resultado = $service->distribuirSaldoMatriculaExistente($this->docente(), $cobroMatriculaId);
 
             if ($this->pagoEstudianteId !== null) {
-                $this->resumenEstudiantePago = $service->cargarResumenEstudiante($this->docente(), $this->pagoEstudianteId);
+                $this->resumenEstudiantePago = $service->cargarResumenEstudiante($this->docente(), $this->pagoEstudianteId, $this->periodoFiltroIdInt());
             }
 
             $this->cargarDatos($service);
@@ -1844,7 +1844,7 @@ class CobrosPagos extends Component
         }
 
         try {
-            $this->detallesPagoEstudiante = $service->cargarResumenEstudiante($this->docente(), $estudianteId);
+            $this->detallesPagoEstudiante = $service->cargarResumenEstudiante($this->docente(), $estudianteId, $this->periodoFiltroIdInt());
             $this->modalDetallesPagoAbierto = true;
         } catch (ValidationException $e) {
             session()->flash('error_cobros', collect($e->errors())->flatten()->first() ?? 'No se pudieron cargar los detalles de pago.');
@@ -1916,7 +1916,7 @@ class CobrosPagos extends Component
             $this->despacharBadgeMora();
 
             if ($this->modalDetallesPagoAbierto && $estudianteId !== null && $estudianteId > 0) {
-                $this->detallesPagoEstudiante = $service->cargarResumenEstudiante($this->docente(), $estudianteId);
+                $this->detallesPagoEstudiante = $service->cargarResumenEstudiante($this->docente(), $estudianteId, $this->periodoFiltroIdInt());
             }
 
             session()->flash('mensaje_cobros', 'Registro de pago eliminado correctamente.');

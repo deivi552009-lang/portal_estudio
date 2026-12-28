@@ -192,7 +192,7 @@ class CicloVidaPeriodoUiTest extends TestCase
             ->assertSee('08:00–10:00');
     }
 
-    public function test_filtro_periodo_persiste_y_periodo_nuevo_vacio_carga_limpio(): void
+    public function test_filtro_periodo_persiste_y_periodo_nuevo_conserva_materias_limpias(): void
     {
         session([
             ContextoPeriodoDocenteService::SESSION_ANIO => 2026,
@@ -204,19 +204,128 @@ class CicloVidaPeriodoUiTest extends TestCase
             ->assertSet('periodoFiltroId', (string) $this->periodo2->id)
             ->assertSet('horaInicio', '')
             ->assertSet('horaFin', '')
+            ->assertSee('Estructuras de Datos')
+            ->assertSee('Pendiente de configurar fecha y horario')
             ->assertSee('Importar estructura de período anterior');
 
+        // El grupo original del ciclo anterior permanece intacto
+        $this->grupoP1->refresh();
+        $this->assertSame('08:00:00', $this->grupoP1->hora_inicio);
+        $this->assertSame(1, $this->grupoP1->estudiantes()->count());
+
+        // El grupo copiado al nuevo ciclo está limpio y sin estudiantes ni horario
+        $grupoNuevo = Grupo::query()
+            ->where('periodo_id', $this->periodo2->id)
+            ->where('materia_id', $this->materia->id)
+            ->firstOrFail();
+
+        $this->assertNull($grupoNuevo->hora_inicio);
+        $this->assertNull($grupoNuevo->hora_fin);
+        $this->assertNull($grupoNuevo->jornada);
+        $this->assertNull($grupoNuevo->dia_clase);
+        $this->assertSame(0, $grupoNuevo->estudiantes()->count());
+
+        // Al pulsar editar, los campos de fecha y horario aparecen vacíos para completar
+        Livewire::actingAs($this->userDocente)
+            ->test(GrupoEstudiantes::class)
+            ->call('editar', $grupoNuevo->id)
+            ->assertSet('fechaCreacion', '')
+            ->assertSet('jornada', '')
+            ->assertSet('diaClase', '')
+            ->assertSet('horaInicio', '')
+            ->assertSet('horaFin', '')
+            ->assertSet('aula', '');
+
+        // En el nuevo ciclo, Notas/Asistencia/Historial muestran el grupo limpio sin estudiantes
         Livewire::actingAs($this->userDocente)
             ->test(GrupoNotas::class)
-            ->assertSet('grupo', null);
+            ->assertSet('grupo.id', $grupoNuevo->id);
 
         Livewire::actingAs($this->userDocente)
             ->test(GrupoAsistencia::class)
-            ->assertSet('grupo', null);
+            ->assertSet('grupo.id', $grupoNuevo->id);
 
         Livewire::actingAs($this->userDocente)
             ->test(HistorialAsistencia::class)
-            ->assertSet('grupo', null);
+            ->assertSet('grupo.id', $grupoNuevo->id);
+    }
+
+    public function test_cruce_horario_solo_valida_en_el_mismo_ciclo_y_eliminacion_no_reaparece(): void
+    {
+        $materiaAuditoria = Materia::create(['nombre' => 'Auditoria y control de sistemas']);
+        Grupo::create([
+            'materia_id' => $materiaAuditoria->id,
+            'docente_id' => $this->docente->id,
+            'periodo_id' => $this->periodo1->id,
+            'semestre' => 1,
+            'anio' => 2026,
+            'fecha_creacion' => '2026-01-15',
+            'hora_inicio' => '07:45:00',
+            'hora_fin' => '08:30:00',
+            'jornada' => 'Sabatina',
+            'dia_clase' => 'Sábado',
+            'estado' => Grupo::ESTADO_ACTIVO,
+        ]);
+
+        session([
+            ContextoPeriodoDocenteService::SESSION_ANIO => 2026,
+            ContextoPeriodoDocenteService::SESSION_PERIODO_ID => $this->periodo2->id,
+        ]);
+
+        $componente = Livewire::actingAs($this->userDocente)
+            ->test(GrupoEstudiantes::class)
+            ->assertSee('Auditoria y control de sistemas')
+            ->assertSee('Estructuras de Datos');
+
+        $grupoAuditoriaNuevo = Grupo::query()
+            ->where('periodo_id', $this->periodo2->id)
+            ->where('materia_id', $materiaAuditoria->id)
+            ->firstOrFail();
+
+        // Configurar Sábado 07:00-08:30 en el ciclo 2 NO debe cruzarse con el ciclo 1 (07:45-08:30)
+        $componente
+            ->call('editar', $grupoAuditoriaNuevo->id)
+            ->set('periodoId', (string) $this->periodo2->id)
+            ->set('fechaCreacion', '2026-07-20')
+            ->set('jornada', 'Sabatina')
+            ->set('diaClase', 'Sábado')
+            ->set('horaInicio', '07:00')
+            ->set('horaFin', '08:30')
+            ->call('guardarGrupo')
+            ->assertHasNoErrors();
+
+        $grupoAuditoriaNuevo->refresh();
+        $this->assertSame('07:00', substr((string) $grupoAuditoriaNuevo->hora_inicio, 0, 5));
+        $this->assertSame('08:30', substr((string) $grupoAuditoriaNuevo->hora_fin, 0, 5));
+
+        // Configurar otra materia en el MISMO ciclo 2 con horario solapado SÍ debe marcar cruce
+        $grupoEstructurasNuevo = Grupo::query()
+            ->where('periodo_id', $this->periodo2->id)
+            ->where('materia_id', $this->materia->id)
+            ->firstOrFail();
+
+        $componente
+            ->call('editar', $grupoEstructurasNuevo->id)
+            ->set('periodoId', (string) $this->periodo2->id)
+            ->set('fechaCreacion', '2026-07-20')
+            ->set('jornada', 'Sabatina')
+            ->set('diaClase', 'Sábado')
+            ->set('horaInicio', '07:30')
+            ->set('horaFin', '09:00')
+            ->call('guardarGrupo')
+            ->assertHasErrors('horaInicio');
+
+        // Eliminar una materia en el nuevo ciclo y recargar NO la regenera
+        $componente
+            ->call('solicitarEliminacion', $grupoEstructurasNuevo->id)
+            ->call('confirmarEliminacion');
+
+        $this->assertNull(Grupo::find($grupoEstructurasNuevo->id));
+
+        Livewire::actingAs($this->userDocente)
+            ->test(GrupoEstudiantes::class)
+            ->assertDontSee('Estructuras de Datos')
+            ->assertSee('Auditoria y control de sistemas');
     }
 
     public function test_rutas_notas_asistencia_e_historial_sin_grupos_responden_200_con_boton_crear_grupos(): void

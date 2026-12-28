@@ -24,6 +24,17 @@
     $distribucionTotal = (int) ($distribucion['total'] ?? 0);
 
     $gruposResumen = (array) ($analitica['grupos'] ?? []);
+    $gruposFiltros = (array) ($analitica['grupos_filtros'] ?? []);
+    $gruposTienePeriodos = (bool) ($gruposFiltros['tiene_periodos'] ?? false);
+    $gruposAniosOpciones = (array) ($gruposFiltros['anios'] ?? []);
+    $gruposCiclosOpciones = (array) ($gruposFiltros['ciclos'] ?? []);
+    $usaCiclosConfigurados = $semestres !== [] && array_key_exists('activo', (array) ($semestres[0] ?? []));
+    $ciclosActivosSelect = $usaCiclosConfigurados
+        ? array_values(array_filter($semestres, static fn (array $s): bool => (bool) ($s['activo'] ?? false)))
+        : [];
+    $ciclosDesactivadosSelect = $usaCiclosConfigurados
+        ? array_values(array_filter($semestres, static fn (array $s): bool => ! (bool) ($s['activo'] ?? false)))
+        : [];
     $auditoria = (array) ($analitica['auditoria'] ?? []);
     $moraConteos = (array) ($analitica['mora_antiguedad']['conteos'] ?? [
         'todos' => 0,
@@ -193,7 +204,7 @@
         </div>
 
         <div class="flex shrink-0 flex-nowrap items-center gap-2 overflow-x-auto pb-1 lg:pb-0">
-            {{-- Selector de semestre con ícono calendario --}}
+            {{-- Selector de ciclo/semestre con ícono calendario --}}
             <div class="relative inline-flex shrink-0 items-center">
                 <svg class="pointer-events-none absolute left-3 h-4 w-4 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <rect x="3" y="4" width="18" height="18" rx="2" ry="2"/>
@@ -203,12 +214,32 @@
                 </svg>
                 <select
                     wire:model.live="semestreSeleccionado"
-                    aria-label="Seleccionar semestre financiero"
-                    class="h-10 appearance-none rounded-xl border border-slate-200 bg-white pl-9 pr-8 text-xs font-semibold text-slate-700 shadow-sm transition hover:border-slate-300 focus:border-[#2563EB] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 sm:text-sm"
+                    @disabled(! $cobrosModuloActivo)
+                    aria-label="Seleccionar ciclo o semestre financiero"
+                    class="h-10 appearance-none rounded-xl border border-slate-200 bg-white pl-9 pr-8 text-xs font-semibold text-slate-700 shadow-sm transition hover:border-slate-300 focus:border-[#2563EB] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-400 disabled:opacity-70 sm:text-sm"
                 >
-                    @foreach ($semestres as $sem)
-                        <option value="{{ $sem['clave'] }}">{{ $sem['etiqueta'] }}</option>
-                    @endforeach
+                    @if (! $cobrosModuloActivo)
+                        <option value="">Cobros desactivado</option>
+                    @elseif ($usaCiclosConfigurados)
+                        @if ($ciclosActivosSelect !== [])
+                            <optgroup label="Ciclos activos">
+                                @foreach ($ciclosActivosSelect as $sem)
+                                    <option value="{{ $sem['clave'] }}">{{ $sem['etiqueta'] }}</option>
+                                @endforeach
+                            </optgroup>
+                        @endif
+                        @if ($ciclosDesactivadosSelect !== [])
+                            <optgroup label="Ciclos desactivados (histórico)">
+                                @foreach ($ciclosDesactivadosSelect as $sem)
+                                    <option value="{{ $sem['clave'] }}">{{ $sem['etiqueta'] }}</option>
+                                @endforeach
+                            </optgroup>
+                        @endif
+                    @else
+                        @foreach ($semestres as $sem)
+                            <option value="{{ $sem['clave'] }}">{{ $sem['etiqueta'] }}</option>
+                        @endforeach
+                    @endif
                 </select>
                 <svg class="pointer-events-none absolute right-2.5 h-4 w-4 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <polyline points="6 9 12 15 18 9"/>
@@ -219,9 +250,10 @@
             <button
                 type="button"
                 wire:click="abrirResumenIa"
+                @disabled(! $cobrosModuloActivo)
                 wire:loading.attr="disabled"
                 wire:target="abrirResumenIa"
-                class="inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-xl border border-violet-200 bg-violet-50 px-3.5 text-xs font-semibold text-violet-700 shadow-sm transition hover:bg-violet-100 focus:outline-none focus:ring-2 focus:ring-violet-300 disabled:cursor-wait disabled:opacity-70 sm:text-sm"
+                class="inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-xl border border-violet-200 bg-violet-50 px-3.5 text-xs font-semibold text-violet-700 shadow-sm transition hover:bg-violet-100 focus:outline-none focus:ring-2 focus:ring-violet-300 disabled:cursor-not-allowed disabled:opacity-50 sm:text-sm"
             >
                 <svg class="h-4 w-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true" wire:loading.remove wire:target="abrirResumenIa">
                     <path stroke-linecap="round" stroke-linejoin="round" d="M12 3v2m-4 4h8a4 4 0 014 4v3a4 4 0 01-4 4H8a4 4 0 01-4-4v-3a4 4 0 014-4z" />
@@ -241,7 +273,8 @@
             <button
                 type="button"
                 wire:click="abrirModalInforme"
-                class="inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-xl border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-700 shadow-sm transition hover:border-slate-300 hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-slate-300 sm:text-sm"
+                @disabled(! $cobrosModuloActivo)
+                class="inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-xl border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-700 shadow-sm transition hover:border-slate-300 hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-slate-300 disabled:cursor-not-allowed disabled:opacity-50 sm:text-sm"
             >
                 <svg class="h-4 w-4 text-slate-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
@@ -255,7 +288,8 @@
             <button
                 type="button"
                 wire:click="abrirModalComparar"
-                class="inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-xl bg-[#2563EB] px-3.5 text-xs font-semibold text-white shadow-sm transition hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-[#2563EB]/40 sm:text-sm"
+                @disabled(! $cobrosModuloActivo)
+                class="inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-xl bg-[#2563EB] px-3.5 text-xs font-semibold text-white shadow-sm transition hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-[#2563EB]/40 disabled:cursor-not-allowed disabled:opacity-50 sm:text-sm"
             >
                 <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <line x1="18" y1="20" x2="18" y2="10"/>
@@ -318,6 +352,32 @@
         </div>
     @endif
 
+    @if ($tablasCobrosDisponibles && ! $cobrosModuloActivo)
+        <div class="rounded-2xl border border-slate-200 bg-white px-6 py-12 text-center shadow-sm">
+            <div class="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-slate-100 text-slate-500">
+                <svg class="h-7 w-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/>
+                    <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+                </svg>
+            </div>
+            <h2 class="mt-4 text-lg font-bold text-slate-900">Análisis y Control desactivado</h2>
+            <p class="mx-auto mt-2 max-w-lg text-sm text-slate-500">
+                Este apartado depende de Cobros y Pagos. Activa primero el módulo de Cobros y Pagos para visualizar indicadores financieros, evolución de recaudo, arqueo de caja y control de cartera.
+            </p>
+            @if ($tieneRutaCobros)
+                <a
+                    href="{{ route('docente.cobros-pagos') }}"
+                    class="mt-6 inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-[#2563EB] px-5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-[#2563EB]/40"
+                >
+                    <span>Ir a Cobros y Pagos</span>
+                    <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <line x1="5" y1="12" x2="19" y2="12"/>
+                        <polyline points="12 5 19 12 12 19"/>
+                    </svg>
+                </a>
+            @endif
+        </div>
+    @else
     {{-- INDICADOR DE FILTRO ACTIVO (mes/semana) --}}
     @if ($mesActivoInfo !== null)
         <div class="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-blue-100 bg-blue-50/70 px-4 py-2.5 text-xs text-blue-900">
@@ -808,8 +868,44 @@
     <div class="grid grid-cols-1 gap-5 xl:grid-cols-12">
         {{-- IZQUIERDA: Recaudo y Cartera por Grupo --}}
         <div class="flex flex-col rounded-2xl border border-slate-200 bg-white shadow-sm xl:col-span-5">
-            <div class="px-5 pt-5 pb-3">
+            <div class="space-y-3 px-5 pt-5 pb-3">
                 <h2 class="text-base font-bold text-slate-900">Recaudo y Cartera por Grupo</h2>
+
+                <div class="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                    <select
+                        wire:model.live="gruposFiltroAnio"
+                        aria-label="Filtrar grupos por año"
+                        class="h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 transition focus:border-[#2563EB] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20"
+                    >
+                        <option value="todos">Todos los años</option>
+                        @foreach ($gruposAniosOpciones as $anioOpt)
+                            <option value="{{ $anioOpt }}">{{ $anioOpt }}</option>
+                        @endforeach
+                    </select>
+
+                    <select
+                        wire:model.live="gruposFiltroCiclo"
+                        aria-label="Filtrar grupos por ciclo"
+                        class="h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 transition focus:border-[#2563EB] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20"
+                    >
+                        <option value="todos">Todos los ciclos</option>
+                        @if ($gruposTienePeriodos)
+                            @foreach ($gruposCiclosOpciones as $cicloOpt)
+                                <option value="{{ $cicloOpt['clave'] }}">{{ $cicloOpt['etiqueta'] }}</option>
+                            @endforeach
+                        @endif
+                    </select>
+
+                    <select
+                        disabled
+                        aria-disabled="true"
+                        aria-label="Filtrar grupos por semestre del estudiante (próximamente)"
+                        title="Disponible próximamente cuando se implemente semestre del estudiante"
+                        class="h-8 cursor-not-allowed rounded-lg border border-slate-200 bg-slate-100 px-2.5 text-xs font-medium text-slate-400 opacity-75"
+                    >
+                        <option value="">Semestre estudiante (Próx.)</option>
+                    </select>
+                </div>
             </div>
 
             <div class="flex-1 space-y-4 px-5 pb-3">
@@ -821,9 +917,16 @@
                         $pctCarBar = $maxGrupoTotal > 0 ? round(($gCar / $maxGrupoTotal) * 80, 1) : 0;
                     @endphp
                     <div class="space-y-1.5" title="{{ $grp['nombre'] }} — {{ (int) ($grp['estudiantes_count'] ?? 0) }} estudiante(s) · Puntualidad {{ number_format((float) ($grp['puntualidad_pct'] ?? 0), 1, ',', '.') }}%">
-                        <p class="truncate text-xs font-semibold text-slate-800">
-                            {{ $grp['nombre'] }}
-                        </p>
+                        <div class="flex items-center justify-between gap-2">
+                            <p class="truncate text-xs font-semibold text-slate-800">
+                                {{ $grp['nombre'] }}
+                            </p>
+                            @if ($gruposFiltroCiclo === 'todos' && ! empty($grp['ciclo_etiqueta']))
+                                <span class="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-600">
+                                    {{ $grp['ciclo_etiqueta'] }}
+                                </span>
+                            @endif
+                        </div>
                         <div class="flex items-center gap-1.5">
                             @if ($gRec > 0)
                                 <div
@@ -985,6 +1088,7 @@
             </div>
         </div>
     </div>
+    @endif
 
     {{-- ================================================================
          MODAL 1: GENERAR INFORME FINANCIERO (2 columnas)

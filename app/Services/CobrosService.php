@@ -1923,14 +1923,21 @@ class CobrosService
         return ! self::esConceptoQueIncluyeMatricula($tipo, $nombreConcepto);
     }
 
-    public function estudianteEstaMatriculado(int $docenteId, int $estudianteId): bool
+    public function estudianteEstaMatriculado(int $docenteId, int $estudianteId, ?int $periodoId = null): bool
     {
+        $filtrarPorPeriodo = $periodoId !== null
+            && self::columnasPeriodoYAlertaMesSiguienteDisponibles();
+
         $cobrosPagoContado = CobroEstudiante::query()
             ->where('docente_id', $docenteId)
             ->where('estudiante_id', $estudianteId)
             ->where('pagado', '>', 0)
-            ->whereHas('tarifa', static function ($query): void {
+            ->whereHas('tarifa', static function ($query) use ($filtrarPorPeriodo, $periodoId): void {
                 $query->where('tipo', TarifaCobro::TIPO_PAGO_CONTADO);
+
+                if ($filtrarPorPeriodo) {
+                    $query->where('periodo_id', $periodoId);
+                }
             })
             ->with('tarifa')
             ->get();
@@ -1949,8 +1956,12 @@ class CobrosService
         $cobrosMatricula = CobroEstudiante::query()
             ->where('docente_id', $docenteId)
             ->where('estudiante_id', $estudianteId)
-            ->whereHas('tarifa', static function ($query): void {
+            ->whereHas('tarifa', static function ($query) use ($filtrarPorPeriodo, $periodoId): void {
                 $query->where('tipo', TarifaCobro::TIPO_MATRICULA);
+
+                if ($filtrarPorPeriodo) {
+                    $query->where('periodo_id', $periodoId);
+                }
             })
             ->with('tarifa')
             ->get();
@@ -1962,6 +1973,27 @@ class CobrosService
         }
 
         return false;
+    }
+
+    private function resolverPeriodoIdDeTarifa(TarifaCobro $tarifa): ?int
+    {
+        if (! self::columnasPeriodoYAlertaMesSiguienteDisponibles()) {
+            return null;
+        }
+
+        if ($tarifa->periodo_id !== null) {
+            return (int) $tarifa->periodo_id;
+        }
+
+        if (self::columnaTarifaOrigenDisponible()) {
+            $tarifa->loadMissing('tarifaOrigen');
+
+            if ($tarifa->tarifaOrigen?->periodo_id !== null) {
+                return (int) $tarifa->tarifaOrigen->periodo_id;
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -2659,9 +2691,11 @@ class CobrosService
 
                     $this->asegurarTarifaDePeriodoEditable($docenteId, $tarifa, 'tarifa_cobro_id');
 
-                    if (self::tipoRequiereMatriculaPrevia((string) $tarifa->tipo, (string) $tarifa->nombre) && ! $this->estudianteEstaMatriculado($docenteId, $estudianteId)) {
+                    $periodoTarifaId = $this->resolverPeriodoIdDeTarifa($tarifa);
+
+                    if (self::tipoRequiereMatriculaPrevia((string) $tarifa->tipo, (string) $tarifa->nombre) && ! $this->estudianteEstaMatriculado($docenteId, $estudianteId, $periodoTarifaId)) {
                         throw ValidationException::withMessages([
-                            'cobro_estudiante_id' => 'El estudiante debe matricularse antes de realizar pagos. Registra primero la matrícula (total o cuota mínima) o un concepto combinado que incluya matrícula.',
+                            'cobro_estudiante_id' => 'El estudiante debe matricularse en este ciclo antes de realizar pagos. Registra primero la matrícula (total o cuota mínima) o un concepto combinado que incluya matrícula.',
                         ]);
                     }
 
@@ -2747,9 +2781,11 @@ class CobrosService
                     ]);
                 }
 
-                if (self::tipoRequiereMatriculaPrevia((string) $tarifa->tipo, (string) $tarifa->nombre) && ! $this->estudianteEstaMatriculado($docenteId, $estudianteId)) {
+                $periodoTarifaId = $this->resolverPeriodoIdDeTarifa($tarifa);
+
+                if (self::tipoRequiereMatriculaPrevia((string) $tarifa->tipo, (string) $tarifa->nombre) && ! $this->estudianteEstaMatriculado($docenteId, $estudianteId, $periodoTarifaId)) {
                     throw ValidationException::withMessages([
-                        'cobro_estudiante_id' => 'El estudiante debe matricularse antes de realizar pagos. Registra primero la matrícula (total o cuota mínima) o un concepto combinado que incluya matrícula.',
+                        'cobro_estudiante_id' => 'El estudiante debe matricularse en este ciclo antes de realizar pagos. Registra primero la matrícula (total o cuota mínima) o un concepto combinado que incluya matrícula.',
                     ]);
                 }
 
@@ -3504,7 +3540,7 @@ class CobrosService
      *
      * @throws ValidationException
      */
-    public function cargarResumenEstudiante(Docente $docente, int $estudianteId): array
+    public function cargarResumenEstudiante(Docente $docente, int $estudianteId, ?int $periodoId = null): array
     {
         $docenteId = (int) $docente->id;
 
@@ -3561,6 +3597,21 @@ class CobrosService
             ->orderBy('fecha_vencimiento')
             ->orderBy('id')
             ->get();
+
+        if ($periodoId !== null && $soportaPeriodoResumen) {
+            $cobros = $cobros
+                ->filter(function (CobroEstudiante $c) use ($periodoId): bool {
+                    $tarifa = $c->tarifa;
+                    if (! $tarifa instanceof TarifaCobro) {
+                        return false;
+                    }
+
+                    $periodoTarifa = $this->resolverPeriodoIdDeTarifa($tarifa);
+
+                    return $periodoTarifa === null || $periodoTarifa === $periodoId;
+                })
+                ->values();
+        }
 
         $pagos = PagoCobro::query()
             ->where('docente_id', $docenteId)
@@ -3633,7 +3684,17 @@ class CobrosService
         }
 
         $cobrosMatricula = $cobros->filter(
-            static fn (CobroEstudiante $c): bool => $c->tarifa?->tipo === TarifaCobro::TIPO_MATRICULA
+            static function (CobroEstudiante $c) use ($periodoId, $soportaPeriodoResumen): bool {
+                if ($c->tarifa?->tipo !== TarifaCobro::TIPO_MATRICULA) {
+                    return false;
+                }
+
+                if ($periodoId !== null && $soportaPeriodoResumen) {
+                    return (int) ($c->tarifa->periodo_id ?? 0) === $periodoId;
+                }
+
+                return true;
+            }
         );
         $saldoMatricula = (int) $cobrosMatricula->sum('saldo');
         $saldoMatriculaPendienteDistribuir = (int) $cobrosMatricula->sum(
@@ -3655,11 +3716,22 @@ class CobrosService
         $cobroMatriculaPendienteId = $cobroMatriculaPendiente ? (int) $cobroMatriculaPendiente->id : null;
 
         $tienePagoContadoConMatricula = $cobros->contains(
-            static fn (CobroEstudiante $c): bool => (int) $c->pagado > 0
-                && self::esConceptoQueIncluyeMatricula(
+            static function (CobroEstudiante $c) use ($periodoId, $soportaPeriodoResumen): bool {
+                if ((int) $c->pagado <= 0) {
+                    return false;
+                }
+
+                if ($periodoId !== null && $soportaPeriodoResumen) {
+                    if ((int) ($c->tarifa?->periodo_id ?? 0) !== $periodoId) {
+                        return false;
+                    }
+                }
+
+                return self::esConceptoQueIncluyeMatricula(
                     (string) ($c->tarifa?->tipo ?? ''),
                     (string) ($c->tarifa?->nombre ?? '')
-                )
+                );
+            }
         );
 
         $estaMatriculado = $tienePagoContadoConMatricula || (

@@ -440,6 +440,9 @@
                     $cobrosMoraDocente = $docente
                         ? \App\Services\CobrosService::contarMoraDocente((int) $docente->id)
                         : 0;
+                    $cobrosModuloActivoNav = ($docente && \App\Services\CobrosService::tablasDisponibles())
+                        ? (bool) \App\Models\ConfiguracionCobro::where('docente_id', (int) $docente->id)->value('modulo_activo')
+                        : false;
                 @endphp
 
                 {{-- Cobros y Pagos --}}
@@ -475,11 +478,12 @@
                 {{-- Sub-enlace Análisis y Control --}}
                 <div class="sidebar-subwrap ml-5 border-l border-slate-200 pl-3">
                     <a href="{{ route('docente.cobros.analisis') }}"
-                       title="Análisis y Control"
+                       title="{{ $cobrosModuloActivoNav ? 'Análisis y Control' : 'Análisis y Control (inactivo: activa Cobros y Pagos)' }}"
                        class="sidebar-item relative flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium transition
                               {{ request()->routeIs('docente.cobros.analisis*')
                                   ? 'bg-blue-50 text-blue-600'
-                                  : 'text-slate-500 hover:bg-slate-100 hover:text-slate-900' }}">
+                                  : 'text-slate-500 hover:bg-slate-100 hover:text-slate-900' }}
+                              {{ ! $cobrosModuloActivoNav ? 'opacity-60' : '' }}">
                         <span class="relative flex h-5 w-5 shrink-0 items-center justify-center">
                             <svg class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="1.75" viewBox="0 0 24 24">
                                 <path stroke-linecap="round" stroke-linejoin="round" d="M3 17l6-6 4 4 8-8" />
@@ -487,6 +491,11 @@
                             </svg>
                         </span>
                         <span class="sidebar-label truncate">Análisis y Control</span>
+                        @if (! $cobrosModuloActivoNav)
+                            <span class="sidebar-badge-pill ml-auto rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-500">
+                                Inactivo
+                            </span>
+                        @endif
                     </a>
                 </div>
 

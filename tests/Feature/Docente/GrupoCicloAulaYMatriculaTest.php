@@ -289,6 +289,160 @@ class GrupoCicloAulaYMatriculaTest extends TestCase
         $this->assertTrue($grupo->fresh()->estudiantes->contains('id', $this->estudianteMatriculado->id));
     }
 
+    public function test_matricula_se_valida_estrictamente_por_ciclo(): void
+    {
+        $periodo2026 = Periodo::create([
+            'docente_id' => $this->docenteA->id,
+            'nomenclatura' => 'Semestre',
+            'tipo_ciclo' => Periodo::TIPO_SEMESTRAL,
+            'nombre' => 'Semestre 2 — 2026',
+            'codigo' => '2026-2',
+            'anio' => 2026,
+            'numero_ciclo' => 2,
+            'clases_inicio' => '2026-07-15',
+            'clases_fin' => '2026-12-10',
+            'activo' => true,
+        ]);
+
+        $periodo2027 = Periodo::create([
+            'docente_id' => $this->docenteA->id,
+            'nomenclatura' => 'Semestre',
+            'tipo_ciclo' => Periodo::TIPO_SEMESTRAL,
+            'nombre' => 'Semestre 1 — 2027',
+            'codigo' => '2027-1',
+            'anio' => 2027,
+            'numero_ciclo' => 1,
+            'clases_inicio' => '2027-01-15',
+            'clases_fin' => '2027-06-15',
+            'activo' => true,
+        ]);
+
+        $materia = Materia::create(['nombre' => 'Algoritmos']);
+
+        $grupo2026 = Grupo::create([
+            'materia_id' => $materia->id,
+            'docente_id' => $this->docenteA->id,
+            'periodo_id' => $periodo2026->id,
+            'semestre' => 2,
+            'anio' => 2026,
+            'fecha_creacion' => '2026-07-15',
+            'hora_inicio' => '08:00:00',
+            'hora_fin' => '10:00:00',
+            'jornada' => 'Diurna',
+            'dia_clase' => 'Lunes',
+        ]);
+
+        $grupo2027 = Grupo::create([
+            'materia_id' => $materia->id,
+            'docente_id' => $this->docenteA->id,
+            'periodo_id' => $periodo2027->id,
+            'semestre' => 1,
+            'anio' => 2027,
+            'fecha_creacion' => '2027-01-15',
+            'hora_inicio' => '08:00:00',
+            'hora_fin' => '10:00:00',
+            'jornada' => 'Diurna',
+            'dia_clase' => 'Lunes',
+        ]);
+
+        $cobrosService = app(CobrosService::class);
+        $cobrosService->alternarModuloActivo($this->docenteA, true);
+
+        $tarifaMatricula2027 = $cobrosService->guardarTarifa($this->docenteA, [
+            'tipo' => TarifaCobro::TIPO_MATRICULA,
+            'periodo_id' => $periodo2027->id,
+            'nombre' => 'Matrícula 2027-1',
+            'valor' => 100000,
+            'abono_minimo' => 30000,
+            'alcance' => TarifaCobro::ALCANCE_OPCIONAL_INSCRIPCION,
+            'activa' => true,
+        ]);
+
+        $tarifaContado2026 = $cobrosService->guardarTarifa($this->docenteA, [
+            'tipo' => TarifaCobro::TIPO_PAGO_CONTADO,
+            'periodo_id' => $periodo2026->id,
+            'nombre' => 'Contado 2026-2',
+            'valor' => 500000,
+            'alcance' => TarifaCobro::ALCANCE_OPCIONAL_INSCRIPCION,
+            'activa' => true,
+        ]);
+
+        // Matricular al estudiante ÚNICAMENTE en Semestre 1 — 2027
+        $cobro2027 = CobroEstudiante::create([
+            'docente_id' => $this->docenteA->id,
+            'tarifa_cobro_id' => $tarifaMatricula2027->id,
+            'estudiante_id' => $this->estudianteMatriculado->id,
+            'grupo_id' => null,
+            'numero_cuota' => 1,
+            'total_cuotas' => 1,
+            'etiqueta_concepto' => 'Matrícula 2027-1',
+            'valor_original' => 100000,
+            'descuento_aplicado' => 0,
+            'valor_neto' => 100000,
+            'pagado' => 100000,
+            'saldo' => 0,
+            'estado' => CobroEstudiante::ESTADO_AL_DIA,
+        ]);
+        PagoCobro::create([
+            'numero_recibo' => 'REC-CICLO-2027',
+            'docente_id' => $this->docenteA->id,
+            'cobro_estudiante_id' => $cobro2027->id,
+            'estudiante_id' => $this->estudianteMatriculado->id,
+            'tarifa_cobro_id' => $tarifaMatricula2027->id,
+            'tipo_pago' => PagoCobro::TIPO_TOTAL,
+            'monto' => 100000,
+            'fecha_pago' => '2027-01-10',
+            'metodo_pago' => PagoCobro::METODO_EFECTIVO,
+            'estado' => PagoCobro::ESTADO_APROBADO,
+        ]);
+
+        // Validación directa en CobrosService
+        $this->assertFalse($cobrosService->estudianteEstaMatriculado($this->docenteA->id, $this->estudianteMatriculado->id, $periodo2026->id));
+        $this->assertTrue($cobrosService->estudianteEstaMatriculado($this->docenteA->id, $this->estudianteMatriculado->id, $periodo2027->id));
+
+        $this->actingAs($this->userDocenteA);
+
+        // En Semestre 2 — 2026 NO aparece matriculado y NO se puede agregar
+        Livewire::test(GrupoEstudiantes::class, ['grupoId' => $grupo2026->id])
+            ->set('busqueda', 'Sofía')
+            ->assertSee('Sin matrícula')
+            ->assertSee('No matriculado')
+            ->call('agregar', $this->estudianteMatriculado->id)
+            ->assertHasErrors(['agregarEstudiante']);
+
+        $this->assertFalse($grupo2026->fresh()->estudiantes->contains('id', $this->estudianteMatriculado->id));
+
+        // En Semestre 1 — 2027 SÍ aparece matriculado y SÍ se puede agregar
+        Livewire::test(GrupoEstudiantes::class, ['grupoId' => $grupo2027->id])
+            ->set('busqueda', 'Sofía')
+            ->assertSee('Matriculado')
+            ->call('agregar', $this->estudianteMatriculado->id)
+            ->assertHasNoErrors();
+
+        $this->assertTrue($grupo2027->fresh()->estudiantes->contains('id', $this->estudianteMatriculado->id));
+
+        // En Cobros, pagar Contado 2026-2 exige matrícula de 2026-2 (aunque esté matriculado en 2027-1)
+        try {
+            $cobrosService->registrarPagoManual($this->docenteA, [
+                'estudiante_id' => $this->estudianteMatriculado->id,
+                'tarifa_cobro_id' => $tarifaContado2026->id,
+                'tipo_pago' => PagoCobro::TIPO_TOTAL,
+                'monto' => 500000,
+                'fecha_pago' => '2026-07-20',
+                'metodo_pago' => PagoCobro::METODO_EFECTIVO,
+            ]);
+            $this->fail('Se esperaba ValidationException por falta de matrícula en el ciclo 2026-2.');
+        } catch (ValidationException $e) {
+            $this->assertArrayHasKey('cobro_estudiante_id', $e->errors());
+        }
+
+        // cargarResumenEstudiante también respeta el ciclo
+        $resumen2026 = $cobrosService->cargarResumenEstudiante($this->docenteA, $this->estudianteMatriculado->id, $periodo2026->id);
+        $resumen2027 = $cobrosService->cargarResumenEstudiante($this->docenteA, $this->estudianteMatriculado->id, $periodo2027->id);
+        $this->assertFalse($resumen2026['esta_matriculado']);
+        $this->assertTrue($resumen2027['esta_matriculado']);
+    }
+
     private function crearGrupoDocenteA(): Grupo
     {
         $materia = Materia::create(['nombre' => 'Redes']);

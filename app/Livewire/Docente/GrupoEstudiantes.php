@@ -116,6 +116,7 @@ class GrupoEstudiantes extends Component
             $this->inicializarFiltroPeriodo();
         }
 
+        $this->sincronizarMateriasLimpiasDelPeriodoActual();
         $this->preseleccionarCicloDisponible();
     }
 
@@ -143,8 +144,39 @@ class GrupoEstudiantes extends Component
             $this->grupoSeleccionadoId = null;
         }
 
+        $this->sincronizarMateriasLimpiasDelPeriodoActual();
         $this->preseleccionarCicloDisponible();
         $this->resetValidation();
+    }
+
+    private function sincronizarMateriasLimpiasDelPeriodoActual(): void
+    {
+        if (
+            ! $this->tienePeriodosConfigurados
+            || $this->periodoSoloLectura
+            || ! Grupo::columnaPeriodoDisponible()
+            || ! PeriodoService::tablaDisponible()
+        ) {
+            return;
+        }
+
+        $periodoId = $this->periodoFiltroIdInt();
+        $docente = Auth::user()?->docente;
+
+        if ($periodoId === null || ! $docente) {
+            return;
+        }
+
+        $periodo = Periodo::query()
+            ->delDocente((int) $docente->id)
+            ->whereKey($periodoId)
+            ->first();
+
+        if (! $periodo || ! $periodo->estaActivo() || $periodo->materiasInicializadas()) {
+            return;
+        }
+
+        app(PeriodoService::class)->prepararMateriasLimpiasParaPeriodo($docente, $periodo);
     }
 
     /*
@@ -211,25 +243,34 @@ class GrupoEstudiantes extends Component
             ? (string) $grupo->periodo_id
             : '';
 
-        $this->aula = Grupo::columnaAulaDisponible()
-            ? (string) ($grupo->aula ?? '')
-            : '';
+        if ($grupo->estaPendienteConfiguracionHorario()) {
+            $this->aula = '';
+            $this->fechaCreacion = '';
+            $this->horaInicio = '';
+            $this->horaFin = '';
+            $this->jornada = '';
+            $this->diaClase = '';
+        } else {
+            $this->aula = Grupo::columnaAulaDisponible()
+                ? (string) ($grupo->aula ?? '')
+                : '';
 
-        $this->fechaCreacion = $grupo->fecha_creacion
-            ? $grupo->fecha_creacion->format('Y-m-d')
-            : now()->toDateString();
+            $this->fechaCreacion = $grupo->fecha_creacion
+                ? $grupo->fecha_creacion->format('Y-m-d')
+                : now()->toDateString();
 
-        $this->horaInicio = $grupo->hora_inicio
-            ? substr($grupo->hora_inicio, 0, 5)
-            : '';
+            $this->horaInicio = $grupo->hora_inicio
+                ? substr($grupo->hora_inicio, 0, 5)
+                : '';
 
-        $this->horaFin = $grupo->hora_fin
-            ? substr($grupo->hora_fin, 0, 5)
-            : '';
+            $this->horaFin = $grupo->hora_fin
+                ? substr($grupo->hora_fin, 0, 5)
+                : '';
 
-        $this->jornada = $grupo->jornada ?? '';
+            $this->jornada = $grupo->jornada ?? '';
 
-        $this->diaClase = $grupo->dia_clase ?? '';
+            $this->diaClase = $grupo->dia_clase ?? '';
+        }
 
         $this->resetValidation();
     }
@@ -543,6 +584,11 @@ class GrupoEstudiantes extends Component
             $atributosUpdate['aula'] = $aulaLimpia !== '' ? $aulaLimpia : null;
         }
 
+        if (Grupo::columnaEstadoDisponible()) {
+            $atributosUpdate['estado'] = Grupo::ESTADO_ACTIVO;
+            $atributosUpdate['cerrado_at'] = null;
+        }
+
         $grupo->update($atributosUpdate);
 
         // Cerrar inmediatamente la ventana de confirmación
@@ -719,6 +765,14 @@ class GrupoEstudiantes extends Component
             /*
              * Finalmente eliminamos el grupo.
              */
+            $periodoDelGrupo = (Grupo::columnaPeriodoDisponible() && PeriodoService::tablaDisponible() && $grupo->periodo_id !== null)
+                ? $grupo->periodo
+                : null;
+
+            if ($periodoDelGrupo instanceof Periodo && $periodoDelGrupo->estaActivo() && ! $periodoDelGrupo->materiasInicializadas()) {
+                app(PeriodoService::class)->marcarMateriasInicializadas($periodoDelGrupo);
+            }
+
             $grupo->delete();
         });
 
@@ -1020,10 +1074,23 @@ class GrupoEstudiantes extends Component
         $nuevoInicio = Carbon::createFromFormat('H:i', $this->horaInicio);
         $nuevoFin = Carbon::createFromFormat('H:i', $this->horaFin);
 
+        $periodoObjetivoId = is_numeric($this->periodoId) && (int) $this->periodoId > 0
+            ? (int) $this->periodoId
+            : $this->periodoFiltroIdInt();
+
         $gruposDelDia = Grupo::query()
             ->with('materia')
             ->where('docente_id', $docente->id)
             ->where('dia_clase', $this->diaClase)
+            ->when(Grupo::columnaEstadoDisponible(), function ($query) {
+                $query->where(function ($sub) {
+                    $sub->whereNull('estado')
+                        ->orWhere('estado', '!=', Grupo::ESTADO_CERRADO);
+                });
+            })
+            ->when(Grupo::columnaPeriodoDisponible() && $periodoObjetivoId !== null, function ($query) use ($periodoObjetivoId) {
+                $query->where('periodo_id', $periodoObjetivoId);
+            })
             ->when($this->grupoEditandoId, function ($query) {
                 $query->where('id', '!=', $this->grupoEditandoId);
             })
@@ -1118,10 +1185,15 @@ class GrupoEstudiantes extends Component
             ? $grupoEstudiantesService->cobrosActivoParaDocente((int) $docente->id)
             : false;
 
+        $periodoGrupoSeleccionadoId = (Grupo::columnaPeriodoDisponible() && $this->grupo !== null && $this->grupo->periodo_id !== null)
+            ? (int) $this->grupo->periodo_id
+            : $this->periodoFiltroIdInt();
+
         $estudiantesMatriculadosMap = ($cobrosActivo && $docente !== null && $estudiantes->isNotEmpty())
             ? $grupoEstudiantesService->mapaEstudiantesMatriculados(
                 (int) $docente->id,
-                $estudiantes->pluck('id')->map(static fn ($id): int => (int) $id)->all()
+                $estudiantes->pluck('id')->map(static fn ($id): int => (int) $id)->all(),
+                $periodoGrupoSeleccionadoId
             )
             : [];
 

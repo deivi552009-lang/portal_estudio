@@ -122,6 +122,13 @@ class Periodo extends Model
         return ! $this->estaActivo();
     }
 
+    public function materiasInicializadas(): bool
+    {
+        $reglas = is_array($this->configuracion_reglas) ? $this->configuracion_reglas : [];
+
+        return (bool) ($reglas['ciclo_vida']['materias_inicializadas'] ?? false);
+    }
+
     public function notaMinimaAprobatoria(): float
     {
         $reglas = is_array($this->configuracion_reglas) ? $this->configuracion_reglas : [];
