@@ -6,6 +6,7 @@ use App\Livewire\Docente\Concerns\ConFiltroPeriodoDocente;
 use App\Models\Grupo;
 use App\Services\AsistenciasService;
 use App\Services\CalificacionesService;
+use App\Services\PeriodoService;
 use Illuminate\Support\Facades\Auth;
 use Livewire\Component;
 
@@ -76,9 +77,14 @@ class HistorialAsistencia extends Component
     {
         $docente = Auth::user()?->docente;
 
+        $relacionesGrupos = ['materia'];
+        if (Grupo::columnaPeriodoDisponible() && PeriodoService::tablaDisponible()) {
+            $relacionesGrupos[] = 'periodo';
+        }
+
         $grupos = $docente
             ? $this->aplicarFiltroPeriodoAGruposQuery(
-                $docente->grupos()->with('materia')
+                $docente->grupos()->with($relacionesGrupos)
             )
                 ->orderBy('anio')
                 ->orderBy('semestre')
@@ -134,13 +140,18 @@ class HistorialAsistencia extends Component
             return null;
         }
 
+        $relaciones = [
+            'materia',
+            'docente.user',
+            'estudiantes.user',
+            'evaluaciones',
+        ];
+        if (Grupo::columnaPeriodoDisponible() && PeriodoService::tablaDisponible()) {
+            $relaciones[] = 'periodo';
+        }
+
         return $this->aplicarFiltroPeriodoAGruposQuery(
-            $docente->grupos()->with([
-                'materia',
-                'docente.user',
-                'estudiantes.user',
-                'evaluaciones',
-            ])
+            $docente->grupos()->with($relaciones)
         )
             ->orderBy('anio')
             ->orderBy('semestre')
@@ -155,13 +166,18 @@ class HistorialAsistencia extends Component
 
     private function cargarGrupo(int $grupoId): Grupo
     {
+        $relaciones = [
+            'materia',
+            'docente.user',
+            'estudiantes.user',
+            'evaluaciones',
+        ];
+        if (Grupo::columnaPeriodoDisponible() && PeriodoService::tablaDisponible()) {
+            $relaciones[] = 'periodo';
+        }
+
         return Grupo::query()
-            ->with([
-                'materia',
-                'docente.user',
-                'estudiantes.user',
-                'evaluaciones',
-            ])
+            ->with($relaciones)
             ->whereHas('docente', function ($query) {
                 $query->where('user_id', Auth::id());
             })

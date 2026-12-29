@@ -33,6 +33,8 @@ class TarifaCobro extends Model
 
     public const ALCANCE_GRUPO_ESPECIFICO = 'grupo_especifico';
 
+    public const ALCANCE_PROGRAMA = 'programa';
+
     public const ALCANCE_OPCIONAL_INSCRIPCION = 'opcional_inscripcion';
 
     public const ALCANCE_SOLICITUD_INDIVIDUAL = 'solicitud_individual';
@@ -40,6 +42,7 @@ class TarifaCobro extends Model
     public const ALCANCES = [
         self::ALCANCE_TODOS_GRUPOS,
         self::ALCANCE_GRUPO_ESPECIFICO,
+        self::ALCANCE_PROGRAMA,
         self::ALCANCE_OPCIONAL_INSCRIPCION,
         self::ALCANCE_SOLICITUD_INDIVIDUAL,
     ];
@@ -66,6 +69,7 @@ class TarifaCobro extends Model
         'alcance',
         'grupo_id',
         'periodo_id',
+        'programa_id',
         'tarifa_origen_id',
         'fecha_inicio_pagos',
         'fecha_limite',
@@ -86,6 +90,7 @@ class TarifaCobro extends Model
 
     protected $casts = [
         'periodo_id' => 'integer',
+        'programa_id' => 'integer',
         'tarifa_origen_id' => 'integer',
         'valor' => 'integer',
         'fecha_inicio_pagos' => 'date',
@@ -116,6 +121,11 @@ class TarifaCobro extends Model
     public function periodo(): BelongsTo
     {
         return $this->belongsTo(Periodo::class, 'periodo_id');
+    }
+
+    public function programa(): BelongsTo
+    {
+        return $this->belongsTo(Programa::class, 'programa_id');
     }
 
     public function tarifaOrigen(): BelongsTo

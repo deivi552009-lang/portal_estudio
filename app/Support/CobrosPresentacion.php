@@ -29,6 +29,151 @@ final class CobrosPresentacion
         return $conMoneda ? $texto.' COP' : $texto;
     }
 
+    public static function montoEnLetras(int $valor): string
+    {
+        if ($valor === 0) {
+            return 'Cero pesos';
+        }
+
+        $esNegativo = $valor < 0;
+        $abs = abs($valor);
+
+        if ($abs === 1) {
+            return $esNegativo ? 'Menos un peso' : 'Un peso';
+        }
+
+        $texto = self::enteroEnLetras($abs);
+
+        if ($abs >= 1_000_000 && $abs % 1_000_000 === 0) {
+            $resultado = $texto.' de pesos';
+        } else {
+            $resultado = $texto.' pesos';
+        }
+
+        if ($esNegativo) {
+            $resultado = 'menos '.$resultado;
+        }
+
+        return mb_strtoupper(mb_substr($resultado, 0, 1, 'UTF-8'), 'UTF-8')
+            .mb_substr($resultado, 1, null, 'UTF-8');
+    }
+
+    private static function enteroEnLetras(int $numero): string
+    {
+        if ($numero === 0) {
+            return 'cero';
+        }
+
+        if ($numero >= 1_000_000_000_000) {
+            $billones = intdiv($numero, 1_000_000_000_000);
+            $resto = $numero % 1_000_000_000_000;
+            $prefijo = $billones === 1 ? 'un billón' : self::enteroEnLetras($billones).' billones';
+
+            return $resto > 0 ? $prefijo.' '.self::enteroEnLetras($resto) : $prefijo;
+        }
+
+        if ($numero >= 1_000_000) {
+            $millones = intdiv($numero, 1_000_000);
+            $resto = $numero % 1_000_000;
+            $prefijo = $millones === 1 ? 'un millón' : self::enteroEnLetras($millones).' millones';
+
+            return $resto > 0 ? $prefijo.' '.self::enteroEnLetras($resto) : $prefijo;
+        }
+
+        if ($numero >= 1_000) {
+            $miles = intdiv($numero, 1_000);
+            $resto = $numero % 1_000;
+            $prefijo = $miles === 1 ? 'mil' : self::enteroEnLetras($miles).' mil';
+
+            return $resto > 0 ? $prefijo.' '.self::enteroEnLetras($resto) : $prefijo;
+        }
+
+        return self::convertirMenorAMil($numero);
+    }
+
+    private static function convertirMenorAMil(int $numero): string
+    {
+        $unidades = [
+            1 => 'un',
+            2 => 'dos',
+            3 => 'tres',
+            4 => 'cuatro',
+            5 => 'cinco',
+            6 => 'seis',
+            7 => 'siete',
+            8 => 'ocho',
+            9 => 'nueve',
+        ];
+
+        $especiales = [
+            10 => 'diez',
+            11 => 'once',
+            12 => 'doce',
+            13 => 'trece',
+            14 => 'catorce',
+            15 => 'quince',
+            16 => 'dieciséis',
+            17 => 'diecisiete',
+            18 => 'dieciocho',
+            19 => 'diecinueve',
+            20 => 'veinte',
+            21 => 'veintiún',
+            22 => 'veintidós',
+            23 => 'veintitrés',
+            24 => 'veinticuatro',
+            25 => 'veinticinco',
+            26 => 'veintiséis',
+            27 => 'veintisiete',
+            28 => 'veintiocho',
+            29 => 'veintinueve',
+        ];
+
+        $decenas = [
+            3 => 'treinta',
+            4 => 'cuarenta',
+            5 => 'cincuenta',
+            6 => 'sesenta',
+            7 => 'setenta',
+            8 => 'ochenta',
+            9 => 'noventa',
+        ];
+
+        $centenas = [
+            1 => 'ciento',
+            2 => 'doscientos',
+            3 => 'trescientos',
+            4 => 'cuatrocientos',
+            5 => 'quinientos',
+            6 => 'seiscientos',
+            7 => 'setecientos',
+            8 => 'ochocientos',
+            9 => 'novecientos',
+        ];
+
+        if ($numero === 100) {
+            return 'cien';
+        }
+
+        $partes = [];
+
+        if ($numero >= 100) {
+            $partes[] = $centenas[intdiv($numero, 100)];
+            $numero %= 100;
+        }
+
+        if ($numero >= 10 && $numero <= 29) {
+            $partes[] = $especiales[$numero];
+        } elseif ($numero >= 30) {
+            $dec = intdiv($numero, 10);
+            $uni = $numero % 10;
+            $partes[] = $uni > 0 ? $decenas[$dec].' y '.$unidades[$uni] : $decenas[$dec];
+        } elseif ($numero > 0) {
+            $partes[] = $unidades[$numero];
+        }
+
+        return implode(' ', $partes);
+    }
+
     public static function formatearCopCorto(int $valor): string
     {
         $prefijo = $valor < 0 ? '-$' : '$';
@@ -75,6 +220,7 @@ final class CobrosPresentacion
         return match ($alcance) {
             TarifaCobro::ALCANCE_TODOS_GRUPOS => 'Todos los grupos',
             TarifaCobro::ALCANCE_GRUPO_ESPECIFICO => 'Grupo específico',
+            TarifaCobro::ALCANCE_PROGRAMA => 'Programa / Curso específico',
             TarifaCobro::ALCANCE_OPCIONAL_INSCRIPCION => 'Opcional / Inscripción',
             TarifaCobro::ALCANCE_SOLICITUD_INDIVIDUAL => 'Por solicitud individual',
             default => 'General',

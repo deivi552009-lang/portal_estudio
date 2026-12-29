@@ -28,11 +28,7 @@
             </a>
         </div>
 
-        @if (session('mensaje'))
-            <div class="mb-5 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-700">
-                {{ session('mensaje') }}
-            </div>
-        @endif
+        <x-toast-flash :mensaje="session('mensaje')" />
 
         <div class="mb-5 space-y-3">
             @include('components.docente.partials.filtro-periodo')
@@ -112,8 +108,7 @@
                                             {{ $grupoSeleccionado?->materia?->nombre ?? '—' }}
                                         </p>
                                         <p class="mt-0.5 text-xs text-slate-500">
-                                            Semestre {{ $grupoSeleccionado?->semestre ?? '—' }}
-                                            · {{ $grupoSeleccionado?->anio ?? '—' }}
+                                            {{ $grupoSeleccionado?->etiquetaCiclo() ?? '—' }}
                                         </p>
                                     </div>
 
@@ -131,8 +126,7 @@
                                         @foreach ($grupos as $grupo)
                                             <option value="{{ $grupo->id }}">
                                                 {{ $grupo->materia->nombre }}
-                                                — Semestre {{ $grupo->semestre }}
-                                                — {{ $grupo->anio }}
+                                                — {{ $grupo->etiquetaCiclo() }}
                                             </option>
                                         @endforeach
                                     </select>
@@ -375,8 +369,7 @@
                                 </p>
                                 <p class="mt-0.5 text-xs text-slate-600">
                                     {{ $grupoSeleccionado?->materia?->nombre ?? '—' }}
-                                    · Semestre {{ $grupoSeleccionado?->semestre ?? '—' }}
-                                    · {{ $grupoSeleccionado?->anio ?? '—' }}
+                                    · {{ $grupoSeleccionado?->etiquetaCiclo() ?? '—' }}
                                     · Último guardado: {{ $ultimoGuardado ?? '—' }}
                                 </p>
                                 <div class="mt-2.5 flex flex-wrap items-center gap-2">
@@ -435,8 +428,7 @@
                             <div class="flex justify-between gap-3">
                                 <span class="text-slate-500">Grupo</span>
                                 <span class="text-right font-semibold text-slate-700">
-                                    Semestre {{ $grupoSeleccionado?->semestre ?? '—' }}
-                                    · {{ $grupoSeleccionado?->anio ?? '—' }}
+                                    {{ $grupoSeleccionado?->etiquetaCiclo() ?? '—' }}
                                 </span>
                             </div>
                             <div class="flex justify-between gap-3">
@@ -1165,8 +1157,7 @@
                                             {{ $grupoSeleccionado->materia->nombre }}
                                         </p>
                                         <p class="text-sm text-slate-500">
-                                            Semestre {{ $grupoSeleccionado->semestre }}
-                                            · {{ $grupoSeleccionado->anio }}
+                                            {{ $grupoSeleccionado->etiquetaCiclo() }}
                                         </p>
                                     </div>
 
@@ -1463,12 +1454,17 @@
                                             Editando
                                         </span>
                                     @endif
+
+                                    @foreach (($reutilizacionesPorEvaluacion[$borrador->id] ?? []) as $etiquetaReut)
+                                        <span class="inline-flex items-center rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[11px] font-semibold text-sky-700">
+                                            {{ $etiquetaReut }}
+                                        </span>
+                                    @endforeach
                                 </div>
 
                                 <p class="mt-1 text-xs text-slate-500">
                                     {{ $borrador->grupo?->materia?->nombre ?? 'Sin materia' }}
-                                    · {{ $borrador->grupo?->semestre ?? '—' }}
-                                    · {{ $borrador->grupo?->anio ?? '—' }}
+                                    · {{ $borrador->grupo?->etiquetaCiclo() ?? '—' }}
                                     · {{ $borrador->tipo === 'parcial' ? ($borrador->parcial ? 'Parcial ' . $borrador->parcial : 'Parcial') : 'Quiz' }}
                                     @if ($borrador->porcentaje !== null)
                                         · {{ number_format((float) $borrador->porcentaje, 0) }} %
@@ -1486,6 +1482,16 @@
                             </div>
 
                             <div class="flex shrink-0 flex-wrap items-center gap-2">
+                                @if ($tieneDestinosReutilizacion ?? false)
+                                    <button
+                                        type="button"
+                                        wire:click="abrirModalReutilizar({{ $borrador->id }})"
+                                        class="rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-sm font-semibold text-sky-700 transition hover:bg-sky-100"
+                                    >
+                                        Reutilizar
+                                    </button>
+                                @endif
+
                                 <a
                                     href="{{ route('docente.quizzes.pdf.ver', $borrador->id) }}"
                                     target="_blank"
@@ -1556,12 +1562,17 @@
                                     <span class="rounded-md bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-700">
                                         Publicada
                                     </span>
+
+                                    @foreach (($reutilizacionesPorEvaluacion[$publicacion->id] ?? []) as $etiquetaReut)
+                                        <span class="inline-flex items-center rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[11px] font-semibold text-sky-700">
+                                            {{ $etiquetaReut }}
+                                        </span>
+                                    @endforeach
                                 </div>
 
                                 <p class="mt-1 text-xs text-slate-500">
                                     {{ $publicacion->grupo?->materia?->nombre ?? 'Sin materia' }}
-                                    · Semestre {{ $publicacion->grupo?->semestre ?? '—' }}
-                                    · {{ $publicacion->grupo?->anio ?? '—' }}
+                                    · {{ $publicacion->grupo?->etiquetaCiclo() ?? '—' }}
                                     · {{ $publicacion->tipo === \App\Models\EvaluacionDigital::TIPO_PARCIAL
                                         ? ($publicacion->parcial ? 'Parcial ' . $publicacion->parcial : 'Parcial')
                                         : 'Quiz' }}
@@ -1582,6 +1593,16 @@
                             </div>
 
                             <div class="flex shrink-0 flex-wrap items-center gap-2">
+                                @if ($tieneDestinosReutilizacion ?? false)
+                                    <button
+                                        type="button"
+                                        wire:click="abrirModalReutilizar({{ $publicacion->id }})"
+                                        class="rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-sm font-semibold text-sky-700 transition hover:bg-sky-100"
+                                    >
+                                        Reutilizar
+                                    </button>
+                                @endif
+
                                 @if ($publicacion->en_curso)
                                     <a
                                         href="{{ route('docente.quizzes.monitoreo', ['evaluacion' => $publicacion->id]) }}"
@@ -2014,8 +2035,7 @@
                             {{ $publicacionSeleccionada->grupo?->materia?->nombre ?? 'Sin materia' }}
                         </p>
                         <p class="text-slate-500">
-                            Semestre {{ $publicacionSeleccionada->grupo?->semestre ?? '—' }}
-                            · {{ $publicacionSeleccionada->grupo?->anio ?? '—' }}
+                            {{ $publicacionSeleccionada->grupo?->etiquetaCiclo() ?? '—' }}
                         </p>
                     </div>
 
@@ -2169,6 +2189,80 @@
                             @endforeach
                         </div>
                     @endif
+                </div>
+            </div>
+        </div>
+    @endif
+
+    {{-- MODAL REUTILIZAR QUIZ / PARCIAL EN OTRO CICLO --}}
+    @if ($mostrarModalReutilizar && $reutilizarEvaluacionId)
+        @php
+            $periodoDestSelEval = collect($destinosReutilizacion)->firstWhere('id', (int) $reutilizarPeriodoDestinoId);
+            $gruposDestEval = is_array($periodoDestSelEval['grupos'] ?? null) ? $periodoDestSelEval['grupos'] : [];
+        @endphp
+        <div
+            class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-[1px]"
+            wire:click.self="cerrarModalReutilizar"
+            role="dialog"
+            aria-modal="true"
+        >
+            <div class="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl" wire:click.stop>
+                <h3 class="text-base font-bold text-slate-900">Reutilizar quiz / parcial</h3>
+                <p class="mt-1 text-xs text-slate-500">
+                    Trae <strong>{{ $reutilizarEvaluacionTitulo }}</strong> como borrador editable en el nuevo ciclo sin duplicar los archivos adjuntos.
+                </p>
+
+                @error('reutilizar')
+                    <div class="mt-3 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+                        {{ $message }}
+                    </div>
+                @enderror
+
+                <div class="mt-4 space-y-3">
+                    <div>
+                        <label for="reut-eval-periodo" class="mb-1 block text-xs font-semibold text-slate-700">Ciclo destino</label>
+                        <select
+                            id="reut-eval-periodo"
+                            wire:model.live="reutilizarPeriodoDestinoId"
+                            class="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-100"
+                        >
+                            @foreach ($destinosReutilizacion as $destOpt)
+                                <option value="{{ $destOpt['id'] }}">{{ $destOpt['etiqueta'] }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+
+                    <div>
+                        <label for="reut-eval-grupo" class="mb-1 block text-xs font-semibold text-slate-700">Asignatura destino</label>
+                        <select
+                            id="reut-eval-grupo"
+                            wire:model="reutilizarGrupoDestinoId"
+                            class="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-100"
+                        >
+                            <option value="">Selecciona una asignatura...</option>
+                            @foreach ($gruposDestEval as $gOpt)
+                                <option value="{{ $gOpt['id'] }}">{{ $gOpt['nombre'] }} · {{ $gOpt['ciclo'] }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                </div>
+
+                <div class="mt-5 flex justify-end gap-2">
+                    <button
+                        type="button"
+                        wire:click="cerrarModalReutilizar"
+                        class="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                    >
+                        Cancelar
+                    </button>
+                    <button
+                        type="button"
+                        wire:click="confirmarReutilizar"
+                        @disabled($gruposDestEval === [])
+                        class="rounded-xl bg-sky-600 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-sky-700 disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                        Reutilizar aquí
+                    </button>
                 </div>
             </div>
         </div>

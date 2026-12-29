@@ -201,6 +201,19 @@
             background-color: #f8fafc;
         }
 
+        .fila-beca td {
+            background-color: #f5f3ff;
+            color: #5b21b6;
+            border-top: 1px solid #ddd6fe;
+            border-bottom: 1px solid #ddd6fe;
+        }
+
+        .fila-beca td.col-label,
+        .fila-beca td.col-valor {
+            color: #6d28d9;
+            font-weight: bold;
+        }
+
         .fila-descuento td {
             background-color: #ecfdf5;
             color: #065f46;
@@ -211,6 +224,23 @@
         .fila-descuento td.col-label,
         .fila-descuento td.col-valor {
             color: #047857;
+            font-weight: bold;
+        }
+
+        .fila-no-aplica td.col-valor {
+            color: #64748b;
+            font-weight: normal;
+        }
+
+        .fila-total-descuento td {
+            background-color: #f8fafc;
+            border-top: 1px solid #cbd5e1;
+            border-bottom: 1px solid #cbd5e1;
+        }
+
+        .fila-total-descuento td.col-label,
+        .fila-total-descuento td.col-valor {
+            color: #0f172a;
             font-weight: bold;
         }
 
@@ -231,6 +261,14 @@
             color: #1d4ed8;
             font-size: 12pt;
             font-weight: bold;
+        }
+
+        .monto-letras {
+            display: block;
+            margin-top: 3px;
+            font-size: 8.2pt;
+            font-weight: normal;
+            color: #1e40af;
         }
 
         .fila-saldo td {
@@ -325,9 +363,26 @@
                     <p class="parte-dato">
                         <span class="parte-dato-label">Código:</span> {{ $estudianteCodigo }}
                     </p>
-                    <p class="parte-dato" style="margin-bottom: 0;">
-                        <span class="parte-dato-label">Grupo(s):</span> {{ $estudianteGruposTexto }}
-                    </p>
+                    @if (! empty($programaNombre))
+                        <p class="parte-dato">
+                            <span class="parte-dato-label">Programa / Curso:</span> {{ $programaNombre }}
+                        </p>
+                    @endif
+                    @if (! empty($programaNivelTexto))
+                        <p class="parte-dato">
+                            <span class="parte-dato-label">Ciclo cursando:</span> {{ $programaNivelTexto }}
+                        </p>
+                    @endif
+                    @if (! empty($programaDuracionTexto))
+                        <p class="parte-dato">
+                            <span class="parte-dato-label">Duración:</span> {{ $programaDuracionTexto }}
+                        </p>
+                    @endif
+                    @if ($mostrarAsignaturas)
+                        <p class="parte-dato" style="margin-bottom: 0;">
+                            <span class="parte-dato-label">Asignatura(s):</span> {{ $estudianteAsignaturasTexto }}
+                        </p>
+                    @endif
                 </td>
                 <td>
                     <p class="parte-nombre">{{ $docenteNombre }}</p>
@@ -358,11 +413,19 @@
                 <td class="col-label">Concepto</td>
                 <td class="col-valor">{{ $conceptoTexto }}</td>
             </tr>
-            <tr class="fila-alterna">
+            @if (! empty($programaNombre))
+                <tr class="fila-alterna">
+                    <td class="col-label">Programa / Curso</td>
+                    <td class="col-valor">
+                        {{ $programaNombre }}@if (! empty($programaNivelTexto)) — {{ $programaNivelTexto }}@elseif (! empty($programaDuracionTexto)) ({{ $programaDuracionTexto }})@endif
+                    </td>
+                </tr>
+            @endif
+            <tr class="{{ ! empty($programaNombre) ? '' : 'fila-alterna' }}">
                 <td class="col-label">Tipo de pago</td>
                 <td class="col-valor">{{ $tipoPagoEtiqueta }}</td>
             </tr>
-            <tr>
+            <tr class="{{ ! empty($programaNombre) ? 'fila-alterna' : '' }}">
                 <td class="col-label">Método de pago</td>
                 <td class="col-valor">{{ $metodoPagoEtiqueta }}</td>
             </tr>
@@ -383,19 +446,38 @@
                 </tr>
             @endif
             @if (($becaMonto ?? 0) > 0)
-                <tr class="fila-descuento">
+                <tr class="fila-beca">
                     <td class="col-label">Beca aplicada: {{ $becaNombre }}</td>
                     <td class="col-valor">{{ $becaMontoTexto }}</td>
                 </tr>
+            @else
+                <tr class="fila-no-aplica">
+                    <td class="col-label">Beca aplicada</td>
+                    <td class="col-valor">No aplica</td>
+                </tr>
             @endif
-            @if ($descuentoMonto > 0)
+            @if (($descuentoMonto ?? 0) > 0)
                 <tr class="fila-descuento">
                     <td class="col-label">Descuento aplicado: {{ $descuentoNombre }}</td>
                     <td class="col-valor">{{ $descuentoMontoTexto }}</td>
                 </tr>
+            @else
+                <tr class="fila-no-aplica">
+                    <td class="col-label">Descuento aplicado</td>
+                    <td class="col-valor">No aplica</td>
+                </tr>
+            @endif
+            @if (($becaMonto ?? 0) > 0 && ($descuentoMonto ?? 0) > 0)
+                <tr class="fila-total-descuento">
+                    <td class="col-label">Total descontado (beca + descuento)</td>
+                    <td class="col-valor">{{ $totalDescontadoTexto }}</td>
+                </tr>
             @endif
             <tr class="fila-pagado">
-                <td class="col-label">Monto pagado en este recibo</td>
+                <td class="col-label">
+                    Monto pagado en este recibo
+                    <span class="monto-letras">{{ $montoPagadoLetras }}</span>
+                </td>
                 <td class="col-valor">{{ $montoPagadoTexto }}</td>
             </tr>
             <tr class="fila-saldo">

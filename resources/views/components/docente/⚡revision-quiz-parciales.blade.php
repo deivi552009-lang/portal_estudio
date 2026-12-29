@@ -25,11 +25,7 @@
             </a>
         </div>
 
-        @if (session('mensaje'))
-            <div class="mb-5 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-700">
-                {{ session('mensaje') }}
-            </div>
-        @endif
+        <x-toast-flash :mensaje="session('mensaje')" />
 
         <div class="mb-5 space-y-3">
             @include('components.docente.partials.filtro-periodo')
@@ -93,7 +89,7 @@
                         >
                             @forelse ($grupos as $grupo)
                                 <option value="{{ $grupo->id }}">
-                                    {{ $grupo->materia->nombre }} · Semestre {{ $grupo->semestre }} · {{ $grupo->anio }}
+                                    {{ $grupo->materia->nombre }} · {{ $grupo->etiquetaCiclo() }}
                                 </option>
                             @empty
                                 <option value="">Sin grupos disponibles</option>
@@ -469,7 +465,7 @@
                 x-cloak
                 role="status"
                 aria-live="polite"
-                style="position: fixed; bottom: 1.25rem; right: 1.25rem; z-index: 60; max-width: 22rem;"
+                style="position: fixed; bottom: 5.5rem; right: 1.25rem; z-index: 60; max-width: 22rem;"
             >
                 <div class="flex items-center gap-2.5 rounded-xl border border-emerald-200 bg-white px-3.5 py-2.5 text-xs text-slate-800 shadow-lg ring-1 ring-emerald-100">
                     <span class="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-emerald-100 text-emerald-700">

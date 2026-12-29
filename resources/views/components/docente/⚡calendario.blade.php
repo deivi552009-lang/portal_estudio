@@ -34,13 +34,9 @@
     @endif
 
     {{-- =========================================================
-         ALERTAS FLASH Y VALIDACIÓN
+         ALERTAS FLASH (Toast) Y VALIDACIÓN
     ========================================================== --}}
-    @if (session()->has('mensaje') && ! $mostrarModalEvento)
-        <div class="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-700">
-            {{ session('mensaje') }}
-        </div>
-    @endif
+    <x-toast-flash :mensaje="session('mensaje')" />
 
     @error('grupoFiltro')
         <div class="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-700">
@@ -1031,12 +1027,6 @@
                 </div>
 
                 <form wire:submit="guardarEvento" class="space-y-4 p-6">
-                    @if (session()->has('mensaje'))
-                        <div class="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-semibold text-emerald-700">
-                            {{ session('mensaje') }}
-                        </div>
-                    @endif
-
                     @error('evento')
                         <div class="rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-xs font-semibold text-red-700">
                             {{ $message }}

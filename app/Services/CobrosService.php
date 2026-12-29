@@ -14,6 +14,8 @@ use App\Models\Estudiante;
 use App\Models\Grupo;
 use App\Models\PagoCobro;
 use App\Models\Periodo;
+use App\Models\Programa;
+use App\Models\ProgramaEstudiante;
 use App\Models\TarifaCobro;
 use App\Support\CobrosPresentacion;
 use Carbon\Carbon;
@@ -51,20 +53,107 @@ class CobrosService
         'pagos_cobro',
     ];
 
+    private const CACHE_CONFIG_TTL_MINUTOS = 10;
+
     /**
      * @var array<string, bool>
      */
     private static array $tablaDisponibleCache = [];
 
+    /**
+     * @var array<int, bool>
+     */
+    private static array $moduloActivoCache = [];
+
+    /**
+     * @var array<int, ConfiguracionCobro>
+     */
+    private array $configuracionPorDocenteCache = [];
+
     public static function tablasDisponibles(): bool
     {
+        if (app()->runningUnitTests()) {
+            foreach (self::TABLAS_PRINCIPALES as $tabla) {
+                if (! Schema::hasTable($tabla)) {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        $connection = (string) config('database.default', 'pgsql');
+        $schema = (string) config("database.connections.{$connection}.search_path", 'public');
+        $claveAgrupada = "schema_has_tables:{$connection}:{$schema}:cobros_principales";
+
+        if (array_key_exists($claveAgrupada, self::$tablaDisponibleCache)) {
+            return self::$tablaDisponibleCache[$claveAgrupada];
+        }
+
+        $enCache = Cache::get($claveAgrupada);
+
+        if (is_bool($enCache)) {
+            self::$tablaDisponibleCache[$claveAgrupada] = $enCache;
+
+            return $enCache;
+        }
+
+        $todasExisten = true;
+
         foreach (self::TABLAS_PRINCIPALES as $tabla) {
-            if (! self::verificarTablaDisponible($tabla)) {
-                return false;
+            if (! Schema::hasTable($tabla)) {
+                $todasExisten = false;
+                break;
             }
         }
 
-        return true;
+        Cache::put(
+            $claveAgrupada,
+            $todasExisten,
+            $todasExisten ? now()->addHours(12) : now()->addSeconds(30)
+        );
+        self::$tablaDisponibleCache[$claveAgrupada] = $todasExisten;
+
+        return $todasExisten;
+    }
+
+    public static function moduloActivoParaDocente(int $docenteId): bool
+    {
+        if ($docenteId <= 0 || ! self::tablasDisponibles()) {
+            return false;
+        }
+
+        if (app()->runningUnitTests()) {
+            return (bool) (ConfiguracionCobro::query()
+                ->where('docente_id', $docenteId)
+                ->value('modulo_activo') ?? false);
+        }
+
+        if (array_key_exists($docenteId, self::$moduloActivoCache)) {
+            return self::$moduloActivoCache[$docenteId];
+        }
+
+        $activo = (bool) Cache::remember(
+            self::claveModuloActivoDocente($docenteId),
+            now()->addMinutes(self::CACHE_CONFIG_TTL_MINUTOS),
+            static fn (): bool => (bool) (ConfiguracionCobro::query()
+                ->where('docente_id', $docenteId)
+                ->value('modulo_activo') ?? false)
+        );
+
+        self::$moduloActivoCache[$docenteId] = $activo;
+
+        return $activo;
+    }
+
+    public static function invalidarCacheConfigDocente(int $docenteId): void
+    {
+        if ($docenteId <= 0) {
+            return;
+        }
+
+        unset(self::$moduloActivoCache[$docenteId]);
+        Cache::forget(self::claveModuloActivoDocente($docenteId));
     }
 
     public static function tablaNotificacionesDisponible(): bool
@@ -121,7 +210,7 @@ class CobrosService
             }
         }
 
-        $ttl = $existe ? now()->addMinutes(5) : now()->addSeconds(30);
+        $ttl = $existe ? now()->addHours(12) : now()->addSeconds(30);
         Cache::put($clave, $existe, $ttl);
         self::$tablaDisponibleCache[$clave] = $existe;
 
@@ -154,7 +243,7 @@ class CobrosService
         $existe = Schema::hasTable('tarifas_cobro')
             && Schema::hasColumn('tarifas_cobro', 'tarifa_origen_id');
 
-        $ttl = $existe ? now()->addMinutes(5) : now()->addSeconds(30);
+        $ttl = $existe ? now()->addHours(12) : now()->addSeconds(30);
         Cache::put($clave, $existe, $ttl);
         self::$tablaDisponibleCache[$clave] = $existe;
 
@@ -189,7 +278,7 @@ class CobrosService
             && Schema::hasColumn('descuentos_cobro', 'es_beca')
             && Schema::hasColumn('descuentos_cobro', 'estudiante_id');
 
-        $ttl = $existe ? now()->addMinutes(5) : now()->addSeconds(30);
+        $ttl = $existe ? now()->addHours(12) : now()->addSeconds(30);
         Cache::put($clave, $existe, $ttl);
         self::$tablaDisponibleCache[$clave] = $existe;
 
@@ -224,7 +313,7 @@ class CobrosService
             && Schema::hasColumn('pagos_cobro', 'beca_cobro_id')
             && Schema::hasColumn('pagos_cobro', 'beca_aplicada_monto');
 
-        $ttl = $existe ? now()->addMinutes(5) : now()->addSeconds(30);
+        $ttl = $existe ? now()->addHours(12) : now()->addSeconds(30);
         Cache::put($clave, $existe, $ttl);
         self::$tablaDisponibleCache[$clave] = $existe;
 
@@ -257,7 +346,7 @@ class CobrosService
         $existe = Schema::hasTable('tarifas_cobro')
             && Schema::hasColumn('tarifas_cobro', 'fecha_inicio_pagos');
 
-        $ttl = $existe ? now()->addMinutes(5) : now()->addSeconds(30);
+        $ttl = $existe ? now()->addHours(12) : now()->addSeconds(30);
         Cache::put($clave, $existe, $ttl);
         self::$tablaDisponibleCache[$clave] = $existe;
 
@@ -292,7 +381,7 @@ class CobrosService
             && Schema::hasColumn('tarifas_cobro', 'periodo_id')
             && Schema::hasColumn('tarifas_cobro', 'iniciar_alertas_mes_siguiente');
 
-        $ttl = $existe ? now()->addMinutes(5) : now()->addSeconds(30);
+        $ttl = $existe ? now()->addHours(12) : now()->addSeconds(30);
         Cache::put($clave, $existe, $ttl);
         self::$tablaDisponibleCache[$clave] = $existe;
 
@@ -307,11 +396,14 @@ class CobrosService
     public static function resetCacheTablas(): void
     {
         self::$tablaDisponibleCache = [];
+        self::$moduloActivoCache = [];
 
         $connection = (string) config('database.default', 'pgsql');
         $schema = (string) config("database.connections.{$connection}.search_path", 'public');
 
         $tablas = array_merge(self::TABLAS_PRINCIPALES, ['cobros_notificaciones', 'cobros_preferencias_estudiantes']);
+
+        Cache::forget("schema_has_tables:{$connection}:{$schema}:cobros_principales");
 
         foreach ($tablas as $tabla) {
             Cache::forget("schema_has_table:{$connection}:{$schema}:{$tabla}");
@@ -320,6 +412,7 @@ class CobrosService
         Cache::forget("schema_has_cols:{$connection}:{$schema}:cobros_estudiantes:distribucion");
         Cache::forget("schema_has_cols:{$connection}:{$schema}:tarifas_cobro:tarifa_origen_id");
         Cache::forget("schema_has_cols:{$connection}:{$schema}:descuentos_cobro:becas");
+        Cache::forget("schema_has_cols:{$connection}:{$schema}:pagos_cobro:beca");
         Cache::forget("schema_has_cols:{$connection}:{$schema}:tarifas_cobro:fecha_inicio_pagos");
         Cache::forget("schema_has_cols:{$connection}:{$schema}:tarifas_cobro:periodo_y_alerta");
     }
@@ -726,21 +819,32 @@ class CobrosService
 
     public function obtenerConfiguracion(Docente $docente): ConfiguracionCobro
     {
-        $config = ConfiguracionCobro::query()
-            ->where('docente_id', (int) $docente->id)
-            ->first();
+        $docenteId = (int) $docente->id;
 
-        if ($config !== null) {
-            return $config;
+        if (! app()->runningUnitTests() && isset($this->configuracionPorDocenteCache[$docenteId])) {
+            return $this->configuracionPorDocenteCache[$docenteId];
         }
 
-        return new ConfiguracionCobro([
-            'docente_id' => (int) $docente->id,
-            'modulo_activo' => false,
-            'dia_cobro_mensual' => 1,
-            'interes_mora_porcentaje' => 0,
-            'dias_gracia_mora' => 5,
-        ]);
+        $config = ConfiguracionCobro::query()
+            ->where('docente_id', $docenteId)
+            ->first();
+
+        if ($config === null) {
+            $config = new ConfiguracionCobro([
+                'docente_id' => $docenteId,
+                'modulo_activo' => false,
+                'dia_cobro_mensual' => 1,
+                'interes_mora_porcentaje' => 0,
+                'dias_gracia_mora' => 5,
+            ]);
+        }
+
+        if (! app()->runningUnitTests()) {
+            $this->configuracionPorDocenteCache[$docenteId] = $config;
+            self::$moduloActivoCache[$docenteId] = (bool) $config->modulo_activo;
+        }
+
+        return $config;
     }
 
     public function alternarModuloActivo(Docente $docente, bool $activo): ConfiguracionCobro
@@ -782,6 +886,8 @@ class CobrosService
             $this->eliminarEventosCalendarioDeTarifas($tarifaIds);
         }
 
+        $this->configuracionPorDocenteCache[$docenteId] = $config;
+        self::invalidarCacheConfigDocente($docenteId);
         self::invalidarCacheMoraDocente($docenteId);
 
         return $config;
@@ -841,6 +947,8 @@ class CobrosService
             $this->sincronizarCobrosDocente($docente);
         }
 
+        $this->configuracionPorDocenteCache[$docenteId] = $config;
+        self::invalidarCacheConfigDocente($docenteId);
         self::invalidarCacheMoraDocente($docenteId);
 
         return $config;
@@ -882,6 +990,7 @@ class CobrosService
                 'iniciar_alertas_mes_siguiente' => ['nullable', 'boolean'],
                 'alcance' => ['required', 'string', Rule::in(TarifaCobro::ALCANCES)],
                 'grupo_id' => ['nullable', 'integer'],
+                'programa_id' => ['nullable', 'integer', 'min:1'],
                 'fecha_inicio_pagos' => ['nullable', 'date'],
                 'fecha_limite' => ['nullable', 'date'],
                 'dia_limite_pago' => ['nullable', 'integer', 'min:1', 'max:28'],
@@ -967,6 +1076,9 @@ class CobrosService
 
         $alcance = (string) $v['alcance'];
         $grupoId = isset($v['grupo_id']) ? (int) $v['grupo_id'] : null;
+        $programaId = isset($v['programa_id']) ? (int) $v['programa_id'] : null;
+        $soportaPrograma = ProgramaService::columnaProgramaEnTarifasDisponible() && ProgramaService::tablaDisponible();
+        $programaSeleccionado = null;
         $soportaFechaInicio = self::columnaFechaInicioPagosDisponible();
         $fechaInicioPagos = $v['fecha_inicio_pagos'] ?? null;
         $fechaLimite = $v['fecha_limite'] ?? null;
@@ -1008,8 +1120,50 @@ class CobrosService
                     'grupo_id' => 'El grupo seleccionado no te pertenece.',
                 ]);
             }
+            $programaId = null;
+        } elseif ($alcance === TarifaCobro::ALCANCE_PROGRAMA) {
+            if (! $soportaPrograma) {
+                throw ValidationException::withMessages([
+                    'programa_id' => 'La tabla de programas aún no está disponible. Ejecuta las migraciones pendientes.',
+                ]);
+            }
+
+            if ($programaId === null || $programaId <= 0) {
+                throw ValidationException::withMessages([
+                    'programa_id' => 'Selecciona el programa o curso al que aplica esta tarifa.',
+                ]);
+            }
+
+            $programaSeleccionado = Programa::query()
+                ->delDocente($docenteId)
+                ->independientes()
+                ->whereKey($programaId)
+                ->first();
+
+            if (! $programaSeleccionado) {
+                throw ValidationException::withMessages([
+                    'programa_id' => 'El programa seleccionado no existe o no te pertenece.',
+                ]);
+            }
+
+            $grupoId = null;
         } else {
             $grupoId = null;
+            if ($programaId !== null && $soportaPrograma) {
+                $programaSeleccionado = Programa::query()
+                    ->delDocente($docenteId)
+                    ->independientes()
+                    ->whereKey($programaId)
+                    ->first();
+
+                if (! $programaSeleccionado) {
+                    throw ValidationException::withMessages([
+                        'programa_id' => 'El programa seleccionado no existe o no te pertenece.',
+                    ]);
+                }
+            } else {
+                $programaId = null;
+            }
         }
 
         $tarifaOrigen = null;
@@ -1187,6 +1341,10 @@ class CobrosService
             $atributos['iniciar_alertas_mes_siguiente'] = $iniciarAlertasMesSiguiente;
         }
 
+        if ($soportaPrograma) {
+            $atributos['programa_id'] = $programaId;
+        }
+
         $valorAnterior = $tarifaExistente !== null ? (int) $tarifaExistente->valor : null;
         $fechaInicioAnterior = ($soportaFechaInicio && $tarifaExistente !== null)
             ? $tarifaExistente->fecha_inicio_pagos?->toDateString()
@@ -1268,6 +1426,9 @@ class CobrosService
         }
         if ($soportaPeriodoYAlerta && $tablaPeriodosDisponible) {
             $relacionesFresh[] = 'periodo';
+        }
+        if ($soportaPrograma) {
+            $relacionesFresh[] = 'programa:id,nombre';
         }
 
         return $tarifa->fresh($relacionesFresh) ?? $tarifa;
@@ -2549,6 +2710,8 @@ class CobrosService
                 'descuento_cobro_id' => ['nullable', 'integer', 'min:1'],
                 'aplicar_beca' => ['boolean'],
                 'beca_cobro_id' => ['nullable', 'integer', 'min:1'],
+                'programa_id' => ['nullable', 'integer', 'min:1'],
+                'ciclo_cursando' => ['nullable', 'integer', 'min:1', 'max:20'],
                 'distribuir_saldo_mensualidades' => ['boolean'],
                 'enviar_recibo' => ['boolean'],
             ],
@@ -2565,6 +2728,9 @@ class CobrosService
                 'metodo_pago.required' => 'Selecciona el método de pago.',
                 'metodo_pago.in' => 'El método de pago no es válido.',
                 'referencia.max' => 'La referencia no puede superar 120 caracteres.',
+                'ciclo_cursando.integer' => 'El ciclo a cursar debe ser un número entero.',
+                'ciclo_cursando.min' => 'Selecciona un ciclo válido (mínimo 1).',
+                'ciclo_cursando.max' => 'El ciclo a cursar no puede superar 20.',
             ]
         );
 
@@ -2586,12 +2752,68 @@ class CobrosService
         $descuentoIdSolicitado = isset($v['descuento_cobro_id']) ? (int) $v['descuento_cobro_id'] : null;
         $aplicarBeca = (bool) ($v['aplicar_beca'] ?? false);
         $becaIdSolicitada = isset($v['beca_cobro_id']) ? (int) $v['beca_cobro_id'] : null;
+        $programaIdSolicitado = isset($v['programa_id']) ? (int) $v['programa_id'] : null;
+        $cicloCursando = isset($v['ciclo_cursando']) ? (int) $v['ciclo_cursando'] : null;
         $distribuirSaldoMensualidades = (bool) ($v['distribuir_saldo_mensualidades'] ?? false);
         $enviarRecibo = array_key_exists('enviar_recibo', $v) ? (bool) $v['enviar_recibo'] : true;
 
-        $grupoIdsEstudiante = $this->obtenerGrupoIdsEstudianteDocente($docenteId, $estudianteId);
+        $programaSeleccionado = null;
+        if ($programaIdSolicitado !== null && ProgramaService::tablaDisponible()) {
+            $programaSeleccionado = Programa::query()
+                ->delDocente($docenteId)
+                ->independientes()
+                ->with('periodo')
+                ->whereKey($programaIdSolicitado)
+                ->first();
 
-        if ($grupoIdsEstudiante === []) {
+            if (! $programaSeleccionado) {
+                throw ValidationException::withMessages([
+                    'programa_id' => 'El programa o curso seleccionado no existe o no te pertenece.',
+                ]);
+            }
+
+            if ($programaSeleccionado->usaDuracionCiclos()) {
+                $maxCiclo = (int) ((ProgramaService::columnaDuracionCiclosDisponible() ? $programaSeleccionado->duracion_ciclos : null) ?: 20);
+                $unidadSingular = (string) ($programaSeleccionado->periodo?->unidadDuracionSingular() ?? 'ciclo');
+
+                if ($cicloCursando === null || $cicloCursando < 1 || $cicloCursando > $maxCiclo) {
+                    throw ValidationException::withMessages([
+                        'ciclo_cursando' => "Selecciona el {$unidadSingular} al que se matricula el estudiante (1 a {$maxCiclo}).",
+                    ]);
+                }
+            } else {
+                $cicloCursando = null;
+            }
+        } else {
+            $cicloCursando = null;
+        }
+
+        $grupoIdsEstudiante = $this->obtenerGrupoIdsEstudianteDocente($docenteId, $estudianteId);
+        $enProgramaDocente = $this->estudianteInscritoEnProgramaDocente($docenteId, $estudianteId);
+        $tieneCobroPropio = CobroEstudiante::query()
+            ->where('docente_id', $docenteId)
+            ->where('estudiante_id', $estudianteId)
+            ->exists();
+
+        $esNuevoIngresoMatricula = false;
+        if ($grupoIdsEstudiante === [] && ! $enProgramaDocente && ! $tieneCobroPropio && $cobroEstudianteId === null && $tarifaCobroId !== null && $programaSeleccionado !== null) {
+            $tarifaPrevia = TarifaCobro::query()
+                ->where('id', $tarifaCobroId)
+                ->where('docente_id', $docenteId)
+                ->where('activa', true)
+                ->first(['id', 'tipo', 'nombre']);
+
+            $existeEstudianteValido = Estudiante::query()
+                ->whereKey($estudianteId)
+                ->whereHas('user.role', static fn ($q) => $q->where('nombre', 'Estudiante'))
+                ->exists();
+
+            $esNuevoIngresoMatricula = $tarifaPrevia !== null
+                && $existeEstudianteValido
+                && self::esConceptoQueIncluyeMatricula((string) $tarifaPrevia->tipo, (string) $tarifaPrevia->nombre);
+        }
+
+        if ($grupoIdsEstudiante === [] && ! $enProgramaDocente && ! $tieneCobroPropio && ! $esNuevoIngresoMatricula) {
             throw ValidationException::withMessages([
                 'estudiante_id' => 'El estudiante seleccionado no pertenece a tus grupos.',
             ]);
@@ -2637,6 +2859,8 @@ class CobrosService
                 $descuentoIdSolicitado,
                 $aplicarBeca,
                 $becaIdSolicitada,
+                $programaSeleccionado,
+                $cicloCursando,
                 $distribuirSaldoMensualidades,
                 $enviarRecibo,
                 $soporteRuta,
@@ -3150,6 +3374,25 @@ class CobrosService
                     ]);
                 }
 
+                if (
+                    $programaSeleccionado instanceof Programa
+                    && ProgramaService::tablaProgramaEstudiantesDisponible()
+                    && self::esConceptoQueIncluyeMatricula((string) $tarifa->tipo, (string) $tarifa->nombre)
+                ) {
+                    ProgramaEstudiante::query()->updateOrCreate(
+                        [
+                            'docente_id' => $docenteId,
+                            'programa_id' => (int) $programaSeleccionado->id,
+                            'estudiante_id' => $estudianteId,
+                        ],
+                        [
+                            'periodo_id' => $programaSeleccionado->periodo_id ?? $periodoTarifaId,
+                            'ciclo_cursando' => $cicloCursando,
+                            'matriculado_at' => $fechaPagoCarbon,
+                        ]
+                    );
+                }
+
                 return $pago;
             });
         } catch (\Throwable $e) {
@@ -3158,6 +3401,10 @@ class CobrosService
             }
 
             throw $e;
+        }
+
+        if ($programaSeleccionado instanceof Programa && (int) $programaSeleccionado->valor_cop > 0) {
+            app(ProgramaService::class)->sincronizarTarifaDePrograma($docente, $programaSeleccionado);
         }
 
         self::invalidarCacheMoraDocente($docenteId);
@@ -3247,9 +3494,15 @@ class CobrosService
         $docenteId = (int) $docente->id;
         $config = $this->obtenerConfiguracion($docente);
 
+        $soportaProgramaEnGrupos = Grupo::columnaProgramaDisponible() && ProgramaService::tablaDisponible();
+        $gruposWith = ['materia', 'estudiantes.user'];
+        if ($soportaProgramaEnGrupos) {
+            $gruposWith[] = 'programa:id,nombre';
+        }
+
         $grupos = Grupo::query()
             ->where('docente_id', $docenteId)
-            ->with(['materia', 'estudiantes.user'])
+            ->with($gruposWith)
             ->orderBy('id')
             ->get();
 
@@ -3259,6 +3512,9 @@ class CobrosService
 
         foreach ($grupos as $grupo) {
             $nombreGrupo = $this->formatearNombreGrupo($grupo);
+            $programaNombreGrupo = ($soportaProgramaEnGrupos && $grupo->relationLoaded('programa') && $grupo->programa)
+                ? trim((string) $grupo->programa->nombre)
+                : '';
             $gruposResumen[] = [
                 'id' => (int) $grupo->id,
                 'nombre' => $nombreGrupo,
@@ -3277,6 +3533,7 @@ class CobrosService
                         'email' => $email,
                         'codigo' => $this->formatearCodigoEstudiante($estId),
                         'carrera' => trim((string) ($estudiante->carrera ?? '')),
+                        'programas_nombres' => [],
                         'financiar_a_meses' => (bool) ($financiarPorEstudiante[$estId] ?? false),
                         'iniciales' => CobrosPresentacion::iniciales($nombre),
                         'color_avatar' => CobrosPresentacion::colorAvatar($estId),
@@ -3284,6 +3541,10 @@ class CobrosService
                         'grupos_nombres' => [],
                         'periodos_map' => [],
                     ];
+                }
+
+                if ($programaNombreGrupo !== '' && ! in_array($programaNombreGrupo, $estudiantesMap[$estId]['programas_nombres'], true)) {
+                    $estudiantesMap[$estId]['programas_nombres'][] = $programaNombreGrupo;
                 }
 
                 if (! in_array((int) $grupo->id, $estudiantesMap[$estId]['grupo_ids'], true)) {
@@ -3300,8 +3561,67 @@ class CobrosService
             }
         }
 
+        $inscripcionesDocente = $this->cargarInscripcionesProgramasDocente($docenteId);
+        foreach ($inscripcionesDocente as $inscripcion) {
+            $estModel = $inscripcion->estudiante;
+            $progModel = $inscripcion->programa;
+            if (! $estModel || ! $progModel) {
+                continue;
+            }
+
+            $estId = (int) $estModel->id;
+            if (! isset($estudiantesMap[$estId])) {
+                $nombre = trim((string) ($estModel->user?->name ?? 'Estudiante'));
+                $email = (string) ($estModel->user?->email ?? '');
+                $estudiantesMap[$estId] = [
+                    'id' => $estId,
+                    'nombre' => $nombre,
+                    'email' => $email,
+                    'codigo' => $this->formatearCodigoEstudiante($estId),
+                    'carrera' => trim((string) ($estModel->carrera ?? '')),
+                    'programas_nombres' => [],
+                    'financiar_a_meses' => (bool) ($financiarPorEstudiante[$estId] ?? false),
+                    'iniciales' => CobrosPresentacion::iniciales($nombre),
+                    'color_avatar' => CobrosPresentacion::colorAvatar($estId),
+                    'grupo_ids' => [],
+                    'grupos_nombres' => [],
+                    'periodos_map' => [],
+                ];
+            }
+
+            $nombreProg = trim((string) $progModel->nombre);
+            if ($nombreProg !== '' && ! in_array($nombreProg, $estudiantesMap[$estId]['programas_nombres'], true)) {
+                $estudiantesMap[$estId]['programas_nombres'][] = $nombreProg;
+            }
+
+            if ($progModel->usaDuracionCiclos() && $inscripcion->ciclo_cursando !== null && (int) $inscripcion->ciclo_cursando > 0) {
+                $unidad = (string) ($progModel->periodo?->unidadDuracionSingular() ?? 'Ciclo');
+                $durTotal = (ProgramaService::columnaDuracionCiclosDisponible() && $progModel->duracion_ciclos !== null)
+                    ? (int) $progModel->duracion_ciclos
+                    : null;
+                $etiquetaNivel = $durTotal !== null
+                    ? "{$unidad} {$inscripcion->ciclo_cursando} de {$durTotal}"
+                    : "{$unidad} {$inscripcion->ciclo_cursando}";
+                $estudiantesMap[$estId]['periodos_map']['prog-'.$progModel->id] = [
+                    'anio' => (int) ($progModel->periodo?->anio ?? 0),
+                    'semestre' => (int) $inscripcion->ciclo_cursando,
+                    'etiqueta' => $etiquetaNivel,
+                ];
+            } elseif ($progModel->periodo !== null && empty($estudiantesMap[$estId]['periodos_map'])) {
+                $estudiantesMap[$estId]['periodos_map']['prog-'.$progModel->id] = [
+                    'anio' => (int) $progModel->periodo->anio,
+                    'semestre' => (int) ($progModel->periodo->numero_ciclo ?? 1),
+                    'etiqueta' => $progModel->periodo->etiquetaCicloAcademico(),
+                ];
+            }
+        }
+
         $estudiantes = array_values(array_map(static function (array $est): array {
             $est['grupos_label'] = implode(', ', $est['grupos_nombres']);
+
+            if ($est['carrera'] === '' && $est['programas_nombres'] !== []) {
+                $est['carrera'] = implode(' + ', $est['programas_nombres']);
+            }
 
             $periodos = array_values($est['periodos_map']);
             usort($periodos, static function (array $a, array $b): int {
@@ -3313,7 +3633,7 @@ class CobrosService
             });
             $est['periodos_label'] = implode(', ', array_column($periodos, 'etiqueta'));
 
-            unset($est['grupos_nombres'], $est['periodos_map']);
+            unset($est['grupos_nombres'], $est['periodos_map'], $est['programas_nombres']);
 
             return $est;
         }, $estudiantesMap));
@@ -3322,6 +3642,7 @@ class CobrosService
 
         $soportaTarifaOrigen = self::columnaTarifaOrigenDisponible();
         $soportaPeriodo = self::columnasPeriodoYAlertaMesSiguienteDisponibles();
+        $soportaProgramaTarifa = ProgramaService::columnaProgramaEnTarifasDisponible() && ProgramaService::tablaDisponible();
         $tablaPeriodosDisponible = PeriodoService::tablaDisponible();
         $tarifaWith = ['grupo.materia'];
         if ($soportaTarifaOrigen) {
@@ -3332,6 +3653,9 @@ class CobrosService
             if ($soportaTarifaOrigen) {
                 $tarifaWith[] = 'tarifaOrigen.periodo';
             }
+        }
+        if ($soportaProgramaTarifa) {
+            $tarifaWith[] = 'programa:id,nombre';
         }
 
         $tarifas = TarifaCobro::query()
@@ -3389,7 +3713,9 @@ class CobrosService
 
         $descuentosArray = $descuentosData['descuentos'];
 
-        $this->sincronizarContadoConMatriculaDistribuida($docenteId);
+        if ($config->modulo_activo) {
+            $this->sincronizarContadoConMatriculaDistribuida($docenteId);
+        }
 
         $cobros = CobroEstudiante::query()
             ->where('docente_id', $docenteId)
@@ -3528,6 +3854,7 @@ class CobrosService
             ],
             'grupos' => $gruposResumen,
             'periodos_activos' => $periodosActivos,
+            'programas_activos' => app(ProgramaService::class)->listarProgramasActivosParaSelector($docente),
             'estudiantes' => $estudiantes,
             'tarifas' => $tarifasArray,
             'descuentos' => $descuentosArray,
@@ -3540,23 +3867,43 @@ class CobrosService
      *
      * @throws ValidationException
      */
-    public function cargarResumenEstudiante(Docente $docente, int $estudianteId, ?int $periodoId = null): array
+    public function cargarResumenEstudiante(Docente $docente, int $estudianteId, ?int $periodoId = null, bool $permitirNuevoIngreso = false): array
     {
         $docenteId = (int) $docente->id;
+
+        $soportaProgramaResumen = Grupo::columnaProgramaDisponible() && ProgramaService::tablaDisponible();
+        $gruposResumenWith = ['materia'];
+        if ($soportaProgramaResumen) {
+            $gruposResumenWith[] = 'programa:id,nombre';
+        }
 
         $gruposEstudiante = Grupo::query()
             ->where('docente_id', $docenteId)
             ->whereHas('estudiantes', static function ($query) use ($estudianteId): void {
                 $query->where('estudiantes.id', $estudianteId);
             })
-            ->with(['materia'])
+            ->with($gruposResumenWith)
             ->orderBy('id')
             ->get();
 
-        if ($gruposEstudiante->isEmpty()) {
-            throw ValidationException::withMessages([
-                'estudiante_id' => 'El estudiante seleccionado no pertenece a tus grupos.',
-            ]);
+        $inscripcionesModelos = $this->cargarInscripcionesProgramasDocente($docenteId, $estudianteId);
+        $tieneCobroPropio = CobroEstudiante::query()
+            ->where('docente_id', $docenteId)
+            ->where('estudiante_id', $estudianteId)
+            ->exists();
+
+        if ($gruposEstudiante->isEmpty() && $inscripcionesModelos->isEmpty() && ! $tieneCobroPropio) {
+            $esNuevoIngresoValido = $permitirNuevoIngreso
+                && Estudiante::query()
+                    ->whereKey($estudianteId)
+                    ->whereHas('user.role', static fn ($q) => $q->where('nombre', 'Estudiante'))
+                    ->exists();
+
+            if (! $esNuevoIngresoValido) {
+                throw ValidationException::withMessages([
+                    'estudiante_id' => 'El estudiante seleccionado no pertenece a tus grupos.',
+                ]);
+            }
         }
 
         $estudiante = Estudiante::query()
@@ -3912,10 +4259,16 @@ class CobrosService
         $tarifasOpcionalesQuery = TarifaCobro::query()
             ->where('docente_id', $docenteId)
             ->where('activa', true)
-            ->whereIn('alcance', [
-                TarifaCobro::ALCANCE_OPCIONAL_INSCRIPCION,
-                TarifaCobro::ALCANCE_SOLICITUD_INDIVIDUAL,
-            ])
+            ->where(function ($q) use ($gruposEstudiante): void {
+                $q->whereIn('alcance', [
+                    TarifaCobro::ALCANCE_OPCIONAL_INSCRIPCION,
+                    TarifaCobro::ALCANCE_SOLICITUD_INDIVIDUAL,
+                ]);
+
+                if ($gruposEstudiante->isEmpty()) {
+                    $q->orWhere('tipo', TarifaCobro::TIPO_MATRICULA);
+                }
+            })
             ->whereNotIn('id', $tarifasConCobroIds);
 
         if ($opcWith !== []) {
@@ -3925,6 +4278,16 @@ class CobrosService
         $tarifasOpcionales = $tarifasOpcionalesQuery
             ->orderBy('nombre')
             ->get()
+            ->filter(function (TarifaCobro $tarifa) use ($periodoId, $gruposEstudiante): bool {
+                if ($gruposEstudiante->isEmpty() && $periodoId !== null && self::columnasPeriodoYAlertaMesSiguienteDisponibles()) {
+                    $pTarifa = $this->resolverPeriodoIdDeTarifa($tarifa);
+
+                    return $pTarifa === null || $pTarifa === $periodoId;
+                }
+
+                return true;
+            })
+            ->values()
             ->map(function (TarifaCobro $tarifa) use ($descuentosPorTarifa, $becasEstudianteModelos, $saldoMatriculaPendienteDistribuir, $hoy, $soportaOrigen): array {
                 $totalCuotasTarifa = max(1, (int) ($tarifa->numero_cuotas ?? 1));
                 $cuotaMatriculaIncluida = 0;
@@ -4048,19 +4411,87 @@ class CobrosService
             ->filter(static fn (CobroEstudiante $c): bool => (int) $c->saldo > 0 && $c->tarifa?->tipo === TarifaCobro::TIPO_MENSUALIDAD)
             ->count();
 
+        $inscripcionesProgramas = $inscripcionesModelos
+            ->map(static function (ProgramaEstudiante $ins): ?array {
+                $prog = $ins->programa;
+                if (! $prog) {
+                    return null;
+                }
+
+                $duracionCiclos = (ProgramaService::columnaDuracionCiclosDisponible() && $prog->duracion_ciclos !== null)
+                    ? (int) $prog->duracion_ciclos
+                    : null;
+                $usaDuracion = $prog->usaDuracionCiclos();
+                $unidadSingular = $prog->periodo?->unidadDuracionSingular();
+                $cicloCursando = ($usaDuracion && $ins->ciclo_cursando !== null) ? (int) $ins->ciclo_cursando : null;
+                $nivelEtiqueta = null;
+
+                if ($usaDuracion && $cicloCursando !== null) {
+                    $nivelEtiqueta = $duracionCiclos !== null
+                        ? "{$unidadSingular} {$cicloCursando} de {$duracionCiclos}"
+                        : "{$unidadSingular} {$cicloCursando}";
+                }
+
+                return [
+                    'programa_id' => (int) $prog->id,
+                    'programa_nombre' => (string) $prog->nombre,
+                    'periodo_id' => $ins->periodo_id !== null ? (int) $ins->periodo_id : ($prog->periodo_id !== null ? (int) $prog->periodo_id : null),
+                    'periodo_etiqueta' => $prog->periodo ? $prog->periodo->etiquetaCicloAcademico() : '',
+                    'ciclo_cursando' => $cicloCursando,
+                    'duracion_ciclos' => $duracionCiclos,
+                    'duracion_etiqueta' => $prog->etiquetaDuracion(),
+                    'usa_duracion_programa' => $usaDuracion,
+                    'unidad_singular' => $unidadSingular,
+                    'nivel_etiqueta' => $nivelEtiqueta,
+                ];
+            })
+            ->filter()
+            ->values()
+            ->all();
+
+        $inscripcionProgramaActual = null;
+        if ($inscripcionesProgramas !== []) {
+            if ($periodoId !== null) {
+                foreach ($inscripcionesProgramas as $insArr) {
+                    if ((int) ($insArr['periodo_id'] ?? 0) === $periodoId) {
+                        $inscripcionProgramaActual = $insArr;
+                        break;
+                    }
+                }
+            }
+            $inscripcionProgramaActual ??= $inscripcionesProgramas[0];
+        }
+
+        $carreraResumen = trim((string) ($estudiante->carrera ?? ''));
+        if ($carreraResumen === '' && $inscripcionProgramaActual !== null) {
+            $carreraResumen = (string) ($inscripcionProgramaActual['programa_nombre'] ?? '');
+        }
+        if ($carreraResumen === '' && $soportaProgramaResumen) {
+            $programasEst = $gruposEstudiante
+                ->map(static fn (Grupo $g): string => $g->relationLoaded('programa') && $g->programa ? trim((string) $g->programa->nombre) : '')
+                ->filter(static fn (string $n): bool => $n !== '')
+                ->unique()
+                ->values()
+                ->all();
+            $carreraResumen = implode(' + ', $programasEst);
+        }
+
         return [
             'estudiante' => [
                 'id' => $estudianteId,
                 'nombre' => $nombre,
                 'email' => (string) ($estudiante->user?->email ?? ''),
                 'codigo' => $this->formatearCodigoEstudiante($estudianteId),
-                'carrera' => trim((string) ($estudiante->carrera ?? '')),
+                'carrera' => $carreraResumen,
+                'nivel_programa_label' => $inscripcionProgramaActual['nivel_etiqueta'] ?? null,
                 'iniciales' => CobrosPresentacion::iniciales($nombre),
                 'color_avatar' => CobrosPresentacion::colorAvatar($estudianteId),
                 'grupo_ids' => $grupoIds,
                 'grupos_label' => implode(', ', $gruposNombres),
                 'periodos_label' => $this->formatearPeriodosGrupos($gruposEstudiante),
             ],
+            'inscripciones_programas' => $inscripcionesProgramas,
+            'inscripcion_programa' => $inscripcionProgramaActual,
             'valor_total' => $valorTotal,
             'total_pagado' => $totalPagado,
             'saldo_pendiente' => (int) $cobrosActivosResumen->sum('saldo'),
@@ -4246,6 +4677,12 @@ class CobrosService
             }
 
             $query->where('grupos.id', (int) $tarifa->grupo_id);
+        } elseif ($tarifa->alcance === TarifaCobro::ALCANCE_PROGRAMA) {
+            if (! ProgramaService::columnaProgramaEnGruposDisponible() || ! ProgramaService::columnaProgramaEnTarifasDisponible() || $tarifa->programa_id === null) {
+                return [];
+            }
+
+            $query->where('grupos.programa_id', (int) $tarifa->programa_id);
         }
 
         $destinatarios = [];
@@ -4255,6 +4692,24 @@ class CobrosService
 
             if (! isset($destinatarios[$estId])) {
                 $destinatarios[$estId] = (int) $fila->grupo_id;
+            }
+        }
+
+        if (
+            $tarifa->alcance === TarifaCobro::ALCANCE_PROGRAMA
+            && $tarifa->programa_id !== null
+            && ProgramaService::tablaProgramaEstudiantesDisponible()
+        ) {
+            $inscritosPrograma = ProgramaEstudiante::query()
+                ->where('docente_id', $docenteId)
+                ->where('programa_id', (int) $tarifa->programa_id)
+                ->pluck('estudiante_id');
+
+            foreach ($inscritosPrograma as $estIdRaw) {
+                $estId = (int) $estIdRaw;
+                if (! array_key_exists($estId, $destinatarios)) {
+                    $destinatarios[$estId] = null;
+                }
             }
         }
 
@@ -4593,6 +5048,36 @@ class CobrosService
             ->all();
     }
 
+    private function estudianteInscritoEnProgramaDocente(int $docenteId, int $estudianteId): bool
+    {
+        if (! ProgramaService::tablaProgramaEstudiantesDisponible()) {
+            return false;
+        }
+
+        return ProgramaEstudiante::query()
+            ->where('docente_id', $docenteId)
+            ->where('estudiante_id', $estudianteId)
+            ->exists();
+    }
+
+    /**
+     * @return Collection<int, ProgramaEstudiante>
+     */
+    private function cargarInscripcionesProgramasDocente(int $docenteId, ?int $estudianteId = null): Collection
+    {
+        if (! ProgramaService::tablaProgramaEstudiantesDisponible()) {
+            return collect();
+        }
+
+        return ProgramaEstudiante::query()
+            ->where('docente_id', $docenteId)
+            ->when($estudianteId !== null, static fn ($q) => $q->where('estudiante_id', $estudianteId))
+            ->with(['programa.periodo', 'estudiante.user'])
+            ->orderByDesc('matriculado_at')
+            ->orderByDesc('id')
+            ->get();
+    }
+
     /**
      * @param  Collection<int, CobroEstudiante>  $cobros
      * @param  array<int, bool>  $financiarPorEstudiante
@@ -4685,11 +5170,13 @@ class CobrosService
         $soportaTarifaOrigen ??= self::columnaTarifaOrigenDisponible();
         $soportaFechaInicio ??= self::columnaFechaInicioPagosDisponible();
         $soportaPeriodo ??= self::columnasPeriodoYAlertaMesSiguienteDisponibles();
+        $soportaPrograma = ProgramaService::columnaProgramaEnTarifasDisponible() && ProgramaService::tablaDisponible();
 
         $tarifaOrigen = $soportaTarifaOrigen ? $tarifa->tarifaOrigen : null;
         $fechaInicioResuelta = $soportaFechaInicio
             ? ($tarifa->fecha_inicio_pagos ?? $tarifaOrigen?->fecha_inicio_pagos)
             : null;
+        $programaTarifa = ($soportaPrograma && $tarifa->relationLoaded('programa')) ? $tarifa->programa : null;
 
         $arr = [
             'id' => (int) $tarifa->id,
@@ -4702,6 +5189,10 @@ class CobrosService
             'alcance_etiqueta' => CobrosPresentacion::etiquetaAlcanceTarifa((string) $tarifa->alcance),
             'grupo_id' => $tarifa->grupo_id !== null ? (int) $tarifa->grupo_id : null,
             'grupo_nombre' => $tarifa->grupo ? $this->formatearNombreGrupo($tarifa->grupo) : null,
+            'programa_id' => $soportaPrograma
+                ? ($tarifa->getAttribute('programa_id') !== null ? (int) $tarifa->getAttribute('programa_id') : null)
+                : null,
+            'programa_nombre' => $programaTarifa ? (string) $programaTarifa->nombre : null,
             'periodo_id' => $soportaPeriodo
                 ? ($tarifa->getAttribute('periodo_id') !== null ? (int) $tarifa->getAttribute('periodo_id') : null)
                 : null,
@@ -4830,6 +5321,7 @@ class CobrosService
     {
         $camposNullable = [
             'grupo_id',
+            'programa_id',
             'tarifa_origen_id',
             'periodo_id',
             'fecha_inicio_pagos',
@@ -4922,7 +5414,7 @@ class CobrosService
      */
     private function normalizarDatosPago(array $datos): array
     {
-        $camposNullable = ['cobro_estudiante_id', 'tarifa_cobro_id', 'referencia', 'descuento_cobro_id', 'beca_cobro_id'];
+        $camposNullable = ['cobro_estudiante_id', 'tarifa_cobro_id', 'referencia', 'descuento_cobro_id', 'beca_cobro_id', 'programa_id', 'ciclo_cursando'];
         $permitidos = [
             'estudiante_id',
             'cobro_estudiante_id',
@@ -4936,6 +5428,8 @@ class CobrosService
             'descuento_cobro_id',
             'aplicar_beca',
             'beca_cobro_id',
+            'programa_id',
+            'ciclo_cursando',
             'distribuir_saldo_mensualidades',
             'enviar_recibo',
         ];
@@ -5762,11 +6256,16 @@ class CobrosService
         }
 
         $existe = Schema::hasTable($tabla);
-        $ttl = $existe ? now()->addMinutes(5) : now()->addSeconds(30);
+        $ttl = $existe ? now()->addHours(12) : now()->addSeconds(30);
         Cache::put($clave, $existe, $ttl);
         self::$tablaDisponibleCache[$clave] = $existe;
 
         return $existe;
+    }
+
+    private static function claveModuloActivoDocente(int $docenteId): string
+    {
+        return "cobros_modulo_activo_docente:{$docenteId}";
     }
 
     private static function claveBadgeMoraDocente(int $docenteId): string

@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Docente;
 use App\Models\Grupo;
 use App\Models\GuiaEstudio;
+use App\Models\RecursoReutilizacion;
 use App\Services\Ia\GuiaEstudioPdfGeneratorService;
 use App\Services\Ia\VisualizacionPdfIaService;
 use Carbon\CarbonInterface;
@@ -52,6 +53,11 @@ class GuiaEstudioService
      * @var array<string, bool>
      */
     private static array $columnaImagenesCache = [];
+
+    /**
+     * @var array<string, bool>
+     */
+    private static array $tablaTemariosCache = [];
 
     public function __construct(
         private readonly ?GuiaEstudioPdfGeneratorService $pdfGenerator = null,
@@ -118,6 +124,36 @@ class GuiaEstudioService
         if ($existe) {
             Cache::put($clave, true, now()->addHours(12));
             self::$columnaImagenesCache[$clave] = true;
+        }
+
+        return $existe;
+    }
+
+    public static function tablaTemariosDisponible(): bool
+    {
+        if (app()->runningUnitTests()) {
+            return Schema::hasTable('guia_estudio_temarios');
+        }
+
+        $connection = (string) config('database.default', 'pgsql');
+        $schema = (string) config("database.connections.{$connection}.search_path", 'public');
+        $clave = "schema_has_table:{$connection}:{$schema}:guia_estudio_temarios";
+
+        if (self::$tablaTemariosCache[$clave] ?? false) {
+            return true;
+        }
+
+        if (Cache::get($clave) === true) {
+            self::$tablaTemariosCache[$clave] = true;
+
+            return true;
+        }
+
+        $existe = Schema::hasTable('guia_estudio_temarios');
+
+        if ($existe) {
+            Cache::put($clave, true, now()->addHours(12));
+            self::$tablaTemariosCache[$clave] = true;
         }
 
         return $existe;
@@ -1691,6 +1727,10 @@ class GuiaEstudioService
             }
 
             $registro->delete();
+            app(RecursoReutilizacionService::class)->eliminarVinculosDeDestino(
+                RecursoReutilizacion::TIPO_GUIA_ESTUDIO,
+                (int) $registro->id
+            );
         });
 
         $this->eliminarArchivoDeDisco($rutaArchivo);
@@ -1896,6 +1936,10 @@ class GuiaEstudioService
             return;
         }
 
+        if (RecursoReutilizacionService::imagenGuiaCompartida((string) $ruta)) {
+            return;
+        }
+
         Storage::disk('local')->delete((string) $ruta);
     }
 
@@ -2057,6 +2101,10 @@ class GuiaEstudioService
         }
 
         if (! str_starts_with($ruta, self::CARPETA_ARCHIVOS.'/') || str_contains($ruta, '..')) {
+            return;
+        }
+
+        if (RecursoReutilizacionService::archivoGuiaCompartido($ruta)) {
             return;
         }
 

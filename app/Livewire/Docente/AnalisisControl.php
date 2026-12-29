@@ -151,7 +151,7 @@ class AnalisisControl extends Component
         $this->tablasCobrosDisponibles = CobrosService::tablasDisponibles();
         $this->tablaInformesDisponible = AnalisisCobrosService::tablaInformesDisponible();
         $this->cobrosModuloActivo = $this->tablasCobrosDisponibles
-            ? (bool) $cobrosService->obtenerConfiguracion($docente)->modulo_activo
+            ? CobrosService::moduloActivoParaDocente((int) $docente->id)
             : false;
 
         if (! $this->cobrosModuloActivo) {
@@ -197,9 +197,8 @@ class AnalisisControl extends Component
         $this->gruposFiltroAnio = (string) ($gf['anio_seleccionado'] ?? $this->gruposFiltroAnio);
         $this->gruposFiltroCiclo = (string) ($gf['ciclo_seleccionado'] ?? $this->gruposFiltroCiclo);
 
-        $periodoIdActual = isset($semResuelto['periodo_id']) ? (int) $semResuelto['periodo_id'] : null;
-        $this->gruposOpciones = $this->cargarGruposOpciones($docente, $periodoIdActual);
-        $this->cargarInformesGuardados($docente);
+        $this->gruposOpciones = [];
+        $this->informesGuardados = [];
     }
 
     public function updatedSemestreSeleccionado(
@@ -564,6 +563,8 @@ class AnalisisControl extends Component
         }
 
         $this->tablaInformesDisponible = AnalisisCobrosService::tablaInformesDisponible();
+        $periodoIdActual = isset($semActual['periodo_id']) ? (int) $semActual['periodo_id'] : null;
+        $this->gruposOpciones = $this->cargarGruposOpciones($docente, $periodoIdActual);
         $this->cargarInformesGuardados($docente);
 
         $this->resetValidation();
@@ -717,6 +718,12 @@ class AnalisisControl extends Component
     {
         if (! $this->cobrosModuloActivo) {
             return;
+        }
+
+        if ($this->gruposOpciones === []) {
+            $semActual = $this->analitica['semestre_actual'] ?? [];
+            $periodoIdActual = isset($semActual['periodo_id']) ? (int) $semActual['periodo_id'] : null;
+            $this->gruposOpciones = $this->cargarGruposOpciones($this->docente(), $periodoIdActual);
         }
 
         $semestres = $this->analitica['semestres'] ?? [];

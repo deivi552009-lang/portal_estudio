@@ -1315,6 +1315,8 @@ class CalificacionAsistidaTest extends TestCase
                     '2026_12_26_000002_add_periodo_y_alerta_mes_siguiente_to_tarifas_cobro_table.php',
                     '2026_12_27_000001_add_periodo_y_aula_to_grupos_table.php',
                     '2026_12_27_000002_add_ciclo_vida_periodos_schema.php',
+                    '2026_12_27_000003_create_programas_table_and_links.php',
+                    '2026_12_28_000001_create_recurso_reutilizaciones_table.php',
                 ], true)
         ));
         $this->assertSame([], $migracionesPostFase8);

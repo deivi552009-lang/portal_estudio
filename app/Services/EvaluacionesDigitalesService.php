@@ -378,7 +378,10 @@ class EvaluacionesDigitalesService
     {
         if (self::columnaImagenesAdjuntasDisponible()) {
             foreach ($evaluacion->imagenesAdjuntasLista() as $img) {
-                if (self::esRutaImagenDeEvaluacion($img['ruta'], (int) $evaluacion->id)) {
+                if (
+                    self::esRutaImagenDeEvaluacion($img['ruta'], (int) $evaluacion->id)
+                    && ! RecursoReutilizacionService::imagenEvaluacionCompartida($img['ruta'], (int) $evaluacion->id)
+                ) {
                     Storage::disk('local')->delete($img['ruta']);
                 }
             }
@@ -386,7 +389,10 @@ class EvaluacionesDigitalesService
 
         $directorio = self::CARPETA_IMAGENES.'/evaluacion-'.(int) $evaluacion->id;
 
-        if (Storage::disk('local')->exists($directorio)) {
+        if (
+            Storage::disk('local')->exists($directorio)
+            && Storage::disk('local')->files($directorio) === []
+        ) {
             Storage::disk('local')->deleteDirectory($directorio);
         }
     }
@@ -2120,7 +2126,10 @@ class EvaluacionesDigitalesService
             foreach ($imagenesAnteriores as $anterior) {
                 $rutaAnterior = trim((string) ($anterior['ruta'] ?? ''));
 
-                if (self::esRutaImagenDeEvaluacion($rutaAnterior, (int) $evaluacion->id)) {
+                if (
+                    self::esRutaImagenDeEvaluacion($rutaAnterior, (int) $evaluacion->id)
+                    || self::esRutaImagenValida($rutaAnterior)
+                ) {
                     $rutasAnterioresValidas[$rutaAnterior] = true;
                 }
             }
@@ -2148,7 +2157,10 @@ class EvaluacionesDigitalesService
             $esTemporalPropia = self::esRutaImagenTemporalDeDocente($ruta, (int) $docente->id);
             $esExistentePropia = $evaluacion !== null
                 && isset($rutasAnterioresValidas[$ruta])
-                && self::esRutaImagenDeEvaluacion($ruta, (int) $evaluacion->id);
+                && (
+                    self::esRutaImagenDeEvaluacion($ruta, (int) $evaluacion->id)
+                    || self::esRutaImagenValida($ruta)
+                );
 
             if (! $esTemporalPropia && ! $esExistentePropia) {
                 throw ValidationException::withMessages([

@@ -9,6 +9,7 @@ use App\Models\EvaluacionDigitalIntento;
 use App\Models\EvaluacionDigitalPregunta;
 use App\Models\Grupo;
 use App\Services\CorreccionDigitalService;
+use App\Services\PeriodoService;
 use App\Services\TrasladoNotaParcialService;
 use Closure;
 use Illuminate\Support\Collection;
@@ -461,9 +462,14 @@ class RevisionQuizParciales extends Component
             return $this->gruposPropiosCache;
         }
 
+        $relacionesGrupos = ['materia'];
+        if (Grupo::columnaPeriodoDisponible() && PeriodoService::tablaDisponible()) {
+            $relacionesGrupos[] = 'periodo';
+        }
+
         $query = Grupo::query()
             ->where('docente_id', $docente->id)
-            ->with('materia');
+            ->with($relacionesGrupos);
 
         $this->aplicarFiltroPeriodoAGruposQuery($query);
 

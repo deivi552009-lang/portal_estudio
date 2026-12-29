@@ -25,6 +25,7 @@ class Grupo extends Model
         'materia_id',
         'docente_id',
         'periodo_id',
+        'programa_id',
         'semestre',
         'anio',
         'fecha_creacion',
@@ -39,6 +40,7 @@ class Grupo extends Model
 
     protected $casts = [
         'periodo_id' => 'integer',
+        'programa_id' => 'integer',
         'fecha_creacion' => 'date',
         'semestre' => 'integer',
         'anio' => 'integer',
@@ -60,6 +62,11 @@ class Grupo extends Model
         return self::verificarColumnaDisponible('estado');
     }
 
+    public static function columnaProgramaDisponible(): bool
+    {
+        return self::verificarColumnaDisponible('programa_id');
+    }
+
     public static function resetCacheColumnas(): void
     {
         self::$columnaDisponibleCache = [];
@@ -68,6 +75,7 @@ class Grupo extends Model
         $schema = (string) config("database.connections.{$connection}.search_path", 'public');
 
         Cache::forget("schema_has_col:{$connection}:{$schema}:grupos:periodo_id");
+        Cache::forget("schema_has_col:{$connection}:{$schema}:grupos:programa_id");
         Cache::forget("schema_has_col:{$connection}:{$schema}:grupos:aula");
         Cache::forget("schema_has_col:{$connection}:{$schema}:grupos:estado");
     }
@@ -114,6 +122,11 @@ class Grupo extends Model
     public function periodo(): BelongsTo
     {
         return $this->belongsTo(Periodo::class, 'periodo_id');
+    }
+
+    public function programa(): BelongsTo
+    {
+        return $this->belongsTo(Programa::class, 'programa_id');
     }
 
     public function actasCierre(): HasMany

@@ -98,7 +98,7 @@ class AnalisisCobrosService
         }
 
         $existe = Schema::hasTable(self::TABLA_INFORMES);
-        $ttl = $existe ? now()->addMinutes(5) : now()->addSeconds(30);
+        $ttl = $existe ? now()->addHours(12) : now()->addSeconds(30);
         Cache::put($clave, $existe, $ttl);
         self::$tablaDisponibleCache[$clave] = $existe;
 
@@ -502,9 +502,15 @@ class AnalisisCobrosService
             ->get()
             ->keyBy('id');
 
+        $soportaProgramaAnalisis = Grupo::columnaProgramaDisponible() && ProgramaService::tablaDisponible();
+        $cobrosAnalisisWith = ['estudiante.user', 'tarifa', 'grupo.materia'];
+        if ($soportaProgramaAnalisis) {
+            $cobrosAnalisisWith[] = 'grupo.programa:id,nombre';
+        }
+
         $cobros = CobroEstudiante::query()
             ->where('docente_id', $docenteId)
-            ->with(['estudiante.user', 'tarifa', 'grupo.materia'])
+            ->with($cobrosAnalisisWith)
             ->get();
 
         $pagos = PagoCobro::query()
@@ -1078,9 +1084,15 @@ class AnalisisCobrosService
         $pagosFiltrados = collect();
 
         if (CobrosService::tablasDisponibles()) {
+            $soportaProgramaInf = Grupo::columnaProgramaDisponible() && ProgramaService::tablaDisponible();
+            $cobrosInfWith = ['estudiante.user', 'tarifa', 'grupo.materia'];
+            if ($soportaProgramaInf) {
+                $cobrosInfWith[] = 'grupo.programa:id,nombre';
+            }
+
             $cobros = CobroEstudiante::query()
                 ->where('docente_id', $docenteId)
-                ->with(['estudiante.user', 'tarifa', 'grupo.materia'])
+                ->with($cobrosInfWith)
                 ->get();
 
             $pagos = PagoCobro::query()
@@ -2040,12 +2052,17 @@ class AnalisisCobrosService
             $grupoObj = $cobro->grupo ?? ($cobro->grupo_id !== null ? $grupos->get((int) $cobro->grupo_id) : null);
             $grupoNombre = $grupoObj instanceof Grupo ? $this->formatearNombreGrupo($grupoObj) : 'Sin grupo';
 
+            $carreraMora = trim((string) ($est?->carrera ?? ''));
+            if ($carreraMora === '' && $grupoObj instanceof Grupo && $grupoObj->relationLoaded('programa') && $grupoObj->programa) {
+                $carreraMora = trim((string) $grupoObj->programa->nombre);
+            }
+
             $items[] = [
                 'cobro_id' => (int) $cobro->id,
                 'estudiante_id' => $estId,
                 'estudiante_nombre' => $nombre,
                 'estudiante_codigo' => 'EST-'.str_pad((string) $estId, 4, '0', STR_PAD_LEFT),
-                'estudiante_carrera' => trim((string) ($est?->carrera ?? '')),
+                'estudiante_carrera' => $carreraMora,
                 'iniciales' => CobrosPresentacion::iniciales($nombre),
                 'color_avatar' => CobrosPresentacion::colorAvatar($estId),
                 'grupo_nombre' => $grupoNombre,

@@ -11,8 +11,12 @@ use App\Models\IaBorradorTaller;
 use App\Models\Materia;
 use App\Models\Periodo;
 use App\Models\PeriodoAcademico;
+use App\Models\Programa;
+use App\Services\ContextoPeriodoDocenteService;
 use App\Services\GrupoEstudiantesService;
 use App\Services\PeriodoService;
+use App\Services\ProgramaService;
+use App\Services\RecursoReutilizacionService;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
@@ -58,6 +62,8 @@ class GrupoEstudiantes extends Component
     public string $nombreMateria = '';
 
     public string $periodoId = '';
+
+    public string $programaId = '';
 
     public string $aula = '';
 
@@ -197,6 +203,10 @@ class GrupoEstudiantes extends Component
             $relaciones[] = 'periodo';
         }
 
+        if (Grupo::columnaProgramaDisponible() && ProgramaService::tablaDisponible()) {
+            $relaciones[] = 'programa:id,nombre';
+        }
+
         $grupo = Grupo::query()
             ->with($relaciones)
             ->whereHas('docente', function ($query) {
@@ -224,6 +234,10 @@ class GrupoEstudiantes extends Component
             $relaciones[] = 'periodo';
         }
 
+        if (Grupo::columnaProgramaDisponible() && ProgramaService::tablaDisponible()) {
+            $relaciones[] = 'programa:id,nombre';
+        }
+
         $grupo = Grupo::query()
             ->with($relaciones)
             ->whereHas('docente', function ($query) {
@@ -241,6 +255,10 @@ class GrupoEstudiantes extends Component
 
         $this->periodoId = Grupo::columnaPeriodoDisponible() && $grupo->periodo_id !== null
             ? (string) $grupo->periodo_id
+            : '';
+
+        $this->programaId = Grupo::columnaProgramaDisponible() && $grupo->programa_id !== null
+            ? (string) $grupo->programa_id
             : '';
 
         if ($grupo->estaPendienteConfiguracionHorario()) {
@@ -273,6 +291,30 @@ class GrupoEstudiantes extends Component
         }
 
         $this->resetValidation();
+    }
+
+    public function updatedProgramaId(): void
+    {
+        if (trim($this->programaId) === '' || ! ProgramaService::tablaDisponible()) {
+            return;
+        }
+
+        $docente = Auth::user()?->docente;
+        if (! $docente instanceof Docente) {
+            return;
+        }
+
+        $programa = Programa::query()
+            ->delDocente((int) $docente->id)
+            ->independientes()
+            ->whereKey((int) $this->programaId)
+            ->first(['id', 'periodo_id']);
+
+        if ($programa !== null && $programa->periodo_id !== null) {
+            $this->periodoId = (string) $programa->periodo_id;
+        }
+
+        $this->resetValidation(['programaId', 'periodoId']);
     }
 
     /*
@@ -318,6 +360,34 @@ class GrupoEstudiantes extends Component
             return;
         }
 
+        $docenteActual = Auth::user()?->docente;
+        if (
+            $docenteActual instanceof Docente
+            && Grupo::columnaProgramaDisponible()
+            && ProgramaService::tablaDisponible()
+            && app(GrupoEstudiantesService::class)->cobrosActivoParaDocente((int) $docenteActual->id)
+        ) {
+            if (trim($this->programaId) === '') {
+                $this->mostrarConfirmacionGuardar = false;
+                $this->addError(
+                    'programaId',
+                    'Debes crear y seleccionar primero un programa o curso antes de registrar una asignatura (Cobros y Pagos está activo).'
+                );
+
+                return;
+            }
+
+            $programaSync = Programa::query()
+                ->delDocente((int) $docenteActual->id)
+                ->independientes()
+                ->whereKey((int) $this->programaId)
+                ->first(['id', 'periodo_id']);
+
+            if ($programaSync !== null && $programaSync->periodo_id !== null) {
+                $this->periodoId = (string) $programaSync->periodo_id;
+            }
+        }
+
         $this->validate([
             'nombreMateria' => [
                 'required',
@@ -327,6 +397,12 @@ class GrupoEstudiantes extends Component
             ],
 
             'periodoId' => [
+                'nullable',
+                'integer',
+                'min:1',
+            ],
+
+            'programaId' => [
                 'nullable',
                 'integer',
                 'min:1',
@@ -402,6 +478,14 @@ class GrupoEstudiantes extends Component
                 403,
                 'El usuario autenticado no tiene un registro de docente.'
             );
+        }
+
+        $programaIdGuardar = null;
+        if (Grupo::columnaProgramaDisponible() && ProgramaService::tablaDisponible()) {
+            $programaIdGuardar = $this->resolverProgramaIdValido($docente);
+            if ($programaIdGuardar === false) {
+                return;
+            }
         }
 
         $anioGrupo = null;
@@ -484,6 +568,10 @@ class GrupoEstudiantes extends Component
             $atributosGrupo['periodo_id'] = $periodoIdGuardar;
         }
 
+        if (Grupo::columnaProgramaDisponible() && ProgramaService::tablaDisponible()) {
+            $atributosGrupo['programa_id'] = $programaIdGuardar;
+        }
+
         if (Grupo::columnaAulaDisponible()) {
             $aulaLimpia = trim($this->aula);
             $atributosGrupo['aula'] = $aulaLimpia !== '' ? $aulaLimpia : null;
@@ -493,13 +581,15 @@ class GrupoEstudiantes extends Component
             return Grupo::create($atributosGrupo);
         });
 
+        ContextoPeriodoDocenteService::invalidarCacheNavegacionDocente((int) $docente->id);
+
         $this->resetFormulario();
 
         $this->seleccionarGrupo($grupo->id);
 
         session()->flash(
             'mensaje',
-            'Grupo creado correctamente.'
+            'Asignatura creada correctamente.'
         );
     }
 
@@ -552,6 +642,19 @@ class GrupoEstudiantes extends Component
             'dia_clase' => $this->diaClase,
         ];
 
+        if (Grupo::columnaProgramaDisponible() && ProgramaService::tablaDisponible()) {
+            $docenteGrupo = Auth::user()?->docente;
+            if ($docenteGrupo instanceof Docente) {
+                $programaIdGuardar = $this->resolverProgramaIdValido($docenteGrupo, $grupo);
+                if ($programaIdGuardar === false) {
+                    $this->mostrarConfirmacionGuardar = false;
+
+                    return;
+                }
+                $atributosUpdate['programa_id'] = $programaIdGuardar;
+            }
+        }
+
         if (Grupo::columnaPeriodoDisponible() && PeriodoService::tablaDisponible() && $this->periodoId !== '') {
             $periodoSel = Periodo::query()
                 ->delDocente((int) $grupo->docente_id)
@@ -591,6 +694,8 @@ class GrupoEstudiantes extends Component
 
         $grupo->update($atributosUpdate);
 
+        ContextoPeriodoDocenteService::invalidarCacheNavegacionDocente((int) $grupo->docente_id);
+
         // Cerrar inmediatamente la ventana de confirmación
         $this->mostrarConfirmacionGuardar = false;
 
@@ -600,7 +705,7 @@ class GrupoEstudiantes extends Component
 
         $this->seleccionarGrupo($grupo->id);
 
-        session()->flash('mensaje', 'Grupo actualizado correctamente.');
+        session()->flash('mensaje', 'Asignatura actualizada correctamente.');
     }
 
     /*
@@ -616,6 +721,10 @@ class GrupoEstudiantes extends Component
         $relaciones = ['materia'];
         if (Grupo::columnaPeriodoDisponible() && PeriodoService::tablaDisponible()) {
             $relaciones[] = 'periodo';
+        }
+
+        if (Grupo::columnaProgramaDisponible() && ProgramaService::tablaDisponible()) {
+            $relaciones[] = 'programa:id,nombre';
         }
 
         $grupo = Grupo::query()
@@ -668,6 +777,10 @@ class GrupoEstudiantes extends Component
         $relaciones = ['actividades.respuestas'];
         if (Grupo::columnaPeriodoDisponible() && PeriodoService::tablaDisponible()) {
             $relaciones[] = 'periodo';
+        }
+
+        if (Grupo::columnaProgramaDisponible() && ProgramaService::tablaDisponible()) {
+            $relaciones[] = 'programa:id,nombre';
         }
 
         $grupo = Grupo::query()
@@ -776,8 +889,16 @@ class GrupoEstudiantes extends Component
             $grupo->delete();
         });
 
+        ContextoPeriodoDocenteService::invalidarCacheNavegacionDocente((int) $grupo->docente_id);
+
         if ($archivos) {
-            Storage::disk('public')->delete($archivos);
+            $archivosNoCompartidos = array_values(array_filter(
+                $archivos,
+                static fn (string $ruta): bool => ! RecursoReutilizacionService::archivoActividadCompartido($ruta)
+            ));
+            if ($archivosNoCompartidos !== []) {
+                Storage::disk('public')->delete($archivosNoCompartidos);
+            }
         }
 
         if ($archivosBorradoresIa !== []) {
@@ -1001,11 +1122,54 @@ class GrupoEstudiantes extends Component
     {
         $this->nombreMateria = '';
 
+        $this->programaId = '';
+
         $this->fechaCreacion = now()->toDateString();
 
         $this->limpiarHorarioYAula();
 
         $this->preseleccionarCicloDisponible();
+    }
+
+    private function resolverProgramaIdValido(Docente $docente, ?Grupo $grupoActual = null): int|null|false
+    {
+        $cobrosActivo = app(GrupoEstudiantesService::class)->cobrosActivoParaDocente((int) $docente->id);
+
+        if (trim($this->programaId) === '') {
+            if ($cobrosActivo) {
+                $this->addError('programaId', 'Debes crear y seleccionar primero un programa o curso antes de registrar una asignatura (Cobros y Pagos está activo).');
+
+                return false;
+            }
+
+            return null;
+        }
+
+        $id = (int) $this->programaId;
+        $programa = Programa::query()
+            ->delDocente((int) $docente->id)
+            ->independientes()
+            ->whereKey($id)
+            ->first();
+
+        if (! $programa) {
+            $this->addError('programaId', 'El programa seleccionado no existe o no te pertenece.');
+
+            return false;
+        }
+
+        $esMismoActual = $grupoActual !== null && (int) ($grupoActual->programa_id ?? 0) === $id;
+        if (! $esMismoActual && ! $programa->estaActivo()) {
+            $this->addError('programaId', 'Solo puedes vincular la asignatura a un programa activo.');
+
+            return false;
+        }
+
+        if ($programa->periodo_id !== null) {
+            $this->periodoId = (string) $programa->periodo_id;
+        }
+
+        return $id;
     }
 
     private function preseleccionarCicloDisponible(): void
@@ -1045,13 +1209,10 @@ class GrupoEstudiantes extends Component
      */
     private function ciclosActivosDocente(Docente $docente): Collection
     {
-        return Periodo::query()
-            ->delDocente((int) $docente->id)
-            ->activos()
-            ->orderByDesc('anio')
-            ->orderByDesc('clases_inicio')
-            ->orderByDesc('id')
-            ->get();
+        return app(ContextoPeriodoDocenteService::class)
+            ->periodosDeDocente($docente)
+            ->filter(static fn (Periodo $p): bool => (bool) $p->activo)
+            ->values();
     }
 
     /*
@@ -1124,10 +1285,14 @@ class GrupoEstudiantes extends Component
     {
         $docente = Auth::user()?->docente;
         $soportaPeriodo = Grupo::columnaPeriodoDisponible() && PeriodoService::tablaDisponible();
+        $soportaPrograma = Grupo::columnaProgramaDisponible() && ProgramaService::tablaDisponible();
 
         $relacionesGrupo = ['materia', 'estudiantes'];
         if ($soportaPeriodo) {
             $relacionesGrupo[] = 'periodo';
+        }
+        if ($soportaPrograma) {
+            $relacionesGrupo[] = 'programa:id,nombre';
         }
 
         $gruposQuery = Grupo::query()
@@ -1215,9 +1380,55 @@ class GrupoEstudiantes extends Component
             }
         }
 
-        $periodoActivo = PeriodoAcademico::query()
-            ->where('activo', true)
-            ->first();
+        $programasDisponibles = ($docente !== null && $soportaPrograma && $cobrosActivo)
+            ? app(ProgramaService::class)->listarProgramasActivosParaSelector($docente, null)
+            : [];
+
+        if ($this->grupoEditandoId !== null && $this->programaId !== '' && $docente !== null && $soportaPrograma && $cobrosActivo) {
+            $yaIncluidoProg = collect($programasDisponibles)->contains('id', (int) $this->programaId);
+            if (! $yaIncluidoProg) {
+                $progActual = Programa::query()
+                    ->delDocente((int) $docente->id)
+                    ->independientes()
+                    ->with('periodo')
+                    ->whereKey((int) $this->programaId)
+                    ->first();
+
+                if ($progActual !== null) {
+                    array_unshift($programasDisponibles, [
+                        'id' => (int) $progActual->id,
+                        'nombre' => (string) $progActual->nombre,
+                        'periodo_id' => $progActual->periodo_id !== null ? (int) $progActual->periodo_id : null,
+                        'periodo_etiqueta' => $progActual->periodo ? $progActual->periodo->etiquetaCicloAcademico() : '',
+                        'periodo_tipo_ciclo' => $progActual->periodo ? (string) $progActual->periodo->tipo_ciclo : null,
+                        'usa_duracion_programa' => $progActual->usaDuracionCiclos(),
+                        'unidad_duracion_singular' => $progActual->periodo?->unidadDuracionSingular(),
+                        'unidad_duracion_plural' => $progActual->periodo?->unidadDuracionPlural(),
+                        'duracion_ciclos' => ProgramaService::columnaDuracionCiclosDisponible() && $progActual->duracion_ciclos !== null ? (int) $progActual->duracion_ciclos : null,
+                        'duracion_etiqueta' => $progActual->etiquetaDuracion(),
+                        'valor_cop' => (int) $progActual->valor_cop,
+                        'cupos_maximos' => (int) $progActual->cupos_maximos,
+                        'modalidad_etiqueta' => $progActual->etiquetaModalidad(),
+                        'modalidad_badge' => $progActual->badgeModalidad(),
+                        'descripcion' => (string) ($progActual->descripcion ?? ''),
+                    ]);
+                }
+            }
+        }
+
+        $programaSeleccionadoInfo = null;
+        if ($this->programaId !== '') {
+            foreach ($programasDisponibles as $progOpt) {
+                if ((string) ($progOpt['id'] ?? '') === $this->programaId) {
+                    $programaSeleccionadoInfo = $progOpt;
+                    break;
+                }
+            }
+        }
+
+        $periodoActivo = $ciclosDisponibles->isEmpty()
+            ? PeriodoAcademico::query()->where('activo', true)->first()
+            : null;
 
         return view(
             'components.docente.⚡grupo-estudiantes',
@@ -1227,6 +1438,8 @@ class GrupoEstudiantes extends Component
                 'estudiantesGrupoIds' => $estudiantesGrupoIds,
                 'periodoActivo' => $periodoActivo,
                 'ciclosDisponibles' => $ciclosDisponibles,
+                'programasDisponibles' => $programasDisponibles,
+                'programaSeleccionadoInfo' => $programaSeleccionadoInfo,
                 'periodosOrigenImportacion' => $periodosOrigenImportacion,
                 'cobrosActivo' => $cobrosActivo,
                 'estudiantesMatriculadosMap' => $estudiantesMatriculadosMap,

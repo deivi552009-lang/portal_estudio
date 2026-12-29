@@ -330,27 +330,9 @@
         </div>
     @endif
 
-    {{-- FLASH MESSAGES --}}
-    @if (session('mensaje_analisis'))
-        <div class="flex items-start gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
-            <svg class="mt-0.5 h-5 w-5 shrink-0 text-emerald-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <circle cx="12" cy="12" r="10"/>
-                <path d="m9 12 2 2 4-4"/>
-            </svg>
-            <p class="font-medium">{{ session('mensaje_analisis') }}</p>
-        </div>
-    @endif
-
-    @if (session('error_analisis'))
-        <div class="flex items-start gap-3 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
-            <svg class="mt-0.5 h-5 w-5 shrink-0 text-rose-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <circle cx="12" cy="12" r="10"/>
-                <line x1="12" y1="8" x2="12" y2="12"/>
-                <line x1="12" y1="16" x2="12.01" y2="16"/>
-            </svg>
-            <p class="font-medium">{{ session('error_analisis') }}</p>
-        </div>
-    @endif
+    {{-- FLASH MESSAGES (Toast) --}}
+    <x-toast-flash :mensaje="session('mensaje_analisis')" />
+    <x-toast-flash :mensaje="session('error_analisis')" tipo="error" />
 
     @if ($tablasCobrosDisponibles && ! $cobrosModuloActivo)
         <div class="rounded-2xl border border-slate-200 bg-white px-6 py-12 text-center shadow-sm">

@@ -6,12 +6,15 @@ use App\Livewire\Docente\Concerns\ConFiltroPeriodoDocente;
 use App\Models\Docente;
 use App\Models\Estudiante;
 use App\Models\Grupo;
+use App\Models\Periodo;
 use App\Models\ReporteDocente;
 use App\Models\ReporteEstudiante;
+use App\Services\PeriodoService;
 use App\Services\ReporteDocenteService;
 use App\Services\ReporteEstudianteService;
 use App\Support\ReportePresentacion;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Locked;
@@ -196,7 +199,11 @@ class Reportes extends Component
     {
         $query = Grupo::query()
             ->where('docente_id', $docente->id)
-            ->with(['materia', 'estudiantes.user'])
+            ->with(
+                Grupo::columnaPeriodoDisponible() && PeriodoService::tablaDisponible()
+                    ? ['materia', 'periodo', 'estudiantes.user']
+                    : ['materia', 'estudiantes.user']
+            )
             ->orderByDesc('anio')
             ->orderBy('semestre')
             ->orderBy('id');
@@ -230,7 +237,7 @@ class Reportes extends Component
 
             $gruposOpciones[] = [
                 'id' => (int) $grupo->id,
-                'nombre' => $materiaTexto.' · Semestre '.$grupo->semestre.' · '.$grupo->anio,
+                'nombre' => $materiaTexto.' · '.$grupo->etiquetaCiclo(),
                 'nombre_corto' => $nombreCorto,
                 'total_estudiantes' => $estudiantesGrupo->count(),
             ];
@@ -950,6 +957,32 @@ class Reportes extends Component
         return null;
     }
 
+    /**
+     * @return array{inicio: ?Carbon, fin: ?Carbon}
+     */
+    private function resolverVentanaFechasPeriodo(Docente $docente, ?int $periodoId): array
+    {
+        if ($periodoId === null || ! PeriodoService::tablaDisponible()) {
+            return ['inicio' => null, 'fin' => null];
+        }
+
+        $periodo = Periodo::query()
+            ->delDocente((int) $docente->id)
+            ->whereKey($periodoId)
+            ->first();
+
+        if (! $periodo) {
+            return ['inicio' => null, 'fin' => null];
+        }
+
+        $inicio = $periodo->fechaInicioEfectiva()?->copy()->startOfDay();
+        $fin = $periodo->clases_fin?->copy()->endOfDay()
+            ?? $periodo->matricula_extra_fin?->copy()->endOfDay()
+            ?? $periodo->matricula_fin?->copy()->endOfDay();
+
+        return ['inicio' => $inicio, 'fin' => $fin];
+    }
+
     private function docente(): Docente
     {
         if ($this->docenteCache !== null) {
@@ -980,12 +1013,29 @@ class Reportes extends Component
             ->where('docente_id', $docente->id);
 
         if ($this->tienePeriodosConfigurados && $this->periodoFiltroIdInt() !== null && Grupo::columnaPeriodoDisponible()) {
+            $periodoIdFiltro = $this->periodoFiltroIdInt();
             $grupoIdsPeriodo = array_map('intval', array_column($this->gruposOpciones, 'id'));
-            $query->where(function ($q) use ($grupoIdsPeriodo): void {
-                $q->whereNull('grupo_id');
+            $ventana = $this->resolverVentanaFechasPeriodo($docente, $periodoIdFiltro);
+
+            $query->where(function ($q) use ($grupoIdsPeriodo, $ventana): void {
                 if ($grupoIdsPeriodo !== []) {
-                    $q->orWhereIn('grupo_id', $grupoIdsPeriodo);
+                    $q->whereIn('grupo_id', $grupoIdsPeriodo);
+                } else {
+                    $q->whereRaw('1 = 0');
                 }
+
+                $q->orWhere(function ($sub) use ($ventana): void {
+                    $sub->whereNull('grupo_id');
+                    if ($ventana['inicio'] !== null) {
+                        $sub->where('created_at', '>=', $ventana['inicio']);
+                    }
+                    if ($ventana['fin'] !== null) {
+                        $sub->where('created_at', '<=', $ventana['fin']);
+                    }
+                    if ($ventana['inicio'] === null && $ventana['fin'] === null) {
+                        $sub->whereRaw('1 = 0');
+                    }
+                });
             });
         }
 
@@ -1069,12 +1119,29 @@ class Reportes extends Component
             ->where('docente_id', $docente->id);
 
         if ($this->tienePeriodosConfigurados && $this->periodoFiltroIdInt() !== null && Grupo::columnaPeriodoDisponible()) {
+            $periodoIdFiltro = $this->periodoFiltroIdInt();
             $grupoIdsPeriodo = array_map('intval', array_column($this->gruposOpciones, 'id'));
-            $query->where(function ($q) use ($grupoIdsPeriodo): void {
-                $q->whereNull('grupo_id');
+            $ventana = $this->resolverVentanaFechasPeriodo($docente, $periodoIdFiltro);
+
+            $query->where(function ($q) use ($grupoIdsPeriodo, $ventana): void {
                 if ($grupoIdsPeriodo !== []) {
-                    $q->orWhereIn('grupo_id', $grupoIdsPeriodo);
+                    $q->whereIn('grupo_id', $grupoIdsPeriodo);
+                } else {
+                    $q->whereRaw('1 = 0');
                 }
+
+                $q->orWhere(function ($sub) use ($ventana): void {
+                    $sub->whereNull('grupo_id');
+                    if ($ventana['inicio'] !== null) {
+                        $sub->where('created_at', '>=', $ventana['inicio']);
+                    }
+                    if ($ventana['fin'] !== null) {
+                        $sub->where('created_at', '<=', $ventana['fin']);
+                    }
+                    if ($ventana['inicio'] === null && $ventana['fin'] === null) {
+                        $sub->whereRaw('1 = 0');
+                    }
+                });
             });
         }
 

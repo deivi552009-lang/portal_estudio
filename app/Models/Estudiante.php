@@ -91,6 +91,11 @@ class Estudiante extends Model
         return $this->hasMany(CobroNotificacion::class);
     }
 
+    public function inscripcionesProgramas(): HasMany
+    {
+        return $this->hasMany(ProgramaEstudiante::class, 'estudiante_id');
+    }
+
     /**
      * Calcula la nota final del estudiante acotada estrictamente al grupo indicado.
      */

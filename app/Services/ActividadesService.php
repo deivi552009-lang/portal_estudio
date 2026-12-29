@@ -912,6 +912,7 @@ class ActividadesService
             && $rutaArchivoAnterior !== null
             && $rutaArchivoAnterior !== ''
             && $rutaArchivoAnterior !== $rutaArchivoNueva
+            && ! RecursoReutilizacionService::archivoActividadCompartido($rutaArchivoAnterior)
         ) {
             Storage::disk('public')->delete($rutaArchivoAnterior);
         }

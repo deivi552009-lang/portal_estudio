@@ -42,11 +42,7 @@
             </div>
         @enderror
 
-        @if ($mensajeEnvio)
-            <div class="mb-5 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-700">
-                {{ $mensajeEnvio }}
-            </div>
-        @endif
+        <x-toast-flash :mensaje="$mensajeEnvio" posicion="estudiante" />
 
         @if ($grupos->isEmpty())
             <div class="rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-16 text-center shadow-sm">

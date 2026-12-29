@@ -24,6 +24,7 @@ use App\Livewire\Docente\GrupoNotas;
 use App\Livewire\Docente\GuiasEstudio;
 use App\Livewire\Docente\HistorialAsistencia;
 use App\Livewire\Docente\MonitoreoQuizParciales;
+use App\Livewire\Docente\ProgramasCursos;
 use App\Livewire\Docente\QuizParciales;
 use App\Livewire\Docente\Reportes as DocenteReportes;
 use App\Livewire\Docente\RevisionQuizParciales;
@@ -81,7 +82,11 @@ Route::middleware(['auth', 'role:docente'])->group(function () {
     Route::get('/docente/dashboard', Dashboard::class)
         ->name('docente.dashboard');
 
-    // Gestión de grupos y estudiantes
+    // Gestión de programas y cursos (Docente Independiente, depende de Cobros y Pagos)
+    Route::get('/docente/programas', ProgramasCursos::class)
+        ->name('docente.programas');
+
+    // Gestión de asignaturas (grupos) y estudiantes
     Route::get('/docente/grupos', GrupoEstudiantes::class)
         ->name('docente.grupos');
 

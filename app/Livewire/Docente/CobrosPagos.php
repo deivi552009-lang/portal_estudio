@@ -6,14 +6,17 @@ use App\Livewire\Docente\Concerns\ConFiltroPeriodoDocente;
 use App\Models\CobroEstudiante;
 use App\Models\DescuentoCobro;
 use App\Models\Docente;
+use App\Models\Estudiante;
 use App\Models\Grupo;
 use App\Models\PagoCobro;
 use App\Models\TarifaCobro;
 use App\Services\CobrosService;
+use App\Services\ReciboCobroPdfService;
 use App\Support\CobrosPresentacion;
 use Carbon\Carbon;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Locked;
 use Livewire\Component;
@@ -66,6 +69,12 @@ class CobrosPagos extends Component
      */
     #[Locked]
     public array $periodosActivos = [];
+
+    /**
+     * @var array<int, array<string, mixed>>
+     */
+    #[Locked]
+    public array $programasActivos = [];
 
     /**
      * @var array<int, array<string, mixed>>
@@ -160,6 +169,8 @@ class CobrosPagos extends Component
     public string $tarifaAlcance = TarifaCobro::ALCANCE_TODOS_GRUPOS;
 
     public string $tarifaGrupoId = '';
+
+    public string $tarifaProgramaId = '';
 
     public string $tarifaOrigenId = '';
 
@@ -265,9 +276,19 @@ class CobrosPagos extends Component
 
     public string $pagoBuscarEstudiante = '';
 
+    /**
+     * @var array<int, array<string, mixed>>
+     */
+    #[Locked]
+    public array $estudiantesBusquedaExternosPago = [];
+
     public ?int $pagoEstudianteId = null;
 
     public string $pagoConceptoKey = '';
+
+    public string $pagoProgramaId = '';
+
+    public string $pagoCicloCursando = '';
 
     public bool $aplicarDescuento = false;
 
@@ -340,6 +361,9 @@ class CobrosPagos extends Component
         $this->reciboEmitidoId = null;
         $this->pagoEstudianteId = null;
         $this->pagoConceptoKey = '';
+        $this->pagoProgramaId = '';
+        $this->pagoCicloCursando = '';
+        $this->estudiantesBusquedaExternosPago = [];
         $this->pagoSoporte = null;
         $this->paginaActual = 1;
         $this->resetValidation();
@@ -457,6 +481,7 @@ class CobrosPagos extends Component
             $this->tarifaValor = (string) ((int) ($encontrada['valor'] ?? 0));
             $this->tarifaAlcance = (string) ($encontrada['alcance'] ?? TarifaCobro::ALCANCE_TODOS_GRUPOS);
             $this->tarifaGrupoId = $encontrada['grupo_id'] !== null ? (string) $encontrada['grupo_id'] : '';
+            $this->tarifaProgramaId = ($encontrada['programa_id'] ?? null) !== null ? (string) $encontrada['programa_id'] : '';
             $this->tarifaOrigenId = $encontrada['tarifa_origen_id'] !== null ? (string) $encontrada['tarifa_origen_id'] : '';
             $this->tarifaFechaInicioPagos = (string) ($encontrada['fecha_inicio_pagos'] ?? '');
             $this->tarifaFechaLimite = (string) ($encontrada['fecha_limite'] ?? '');
@@ -488,6 +513,7 @@ class CobrosPagos extends Component
             $this->tarifaValor = '';
             $this->tarifaAlcance = TarifaCobro::ALCANCE_TODOS_GRUPOS;
             $this->tarifaGrupoId = '';
+            $this->tarifaProgramaId = '';
             $this->tarifaOrigenId = '';
             $this->tarifaFechaInicioPagos = '';
             $this->tarifaFechaLimite = '';
@@ -619,6 +645,38 @@ class CobrosPagos extends Component
         $this->recalcularMontoCuotaAuto();
     }
 
+    public function updatedTarifaProgramaId(): void
+    {
+        if ($this->tarifaProgramaId === '') {
+            if ($this->tarifaAlcance === TarifaCobro::ALCANCE_PROGRAMA) {
+                $this->tarifaAlcance = TarifaCobro::ALCANCE_TODOS_GRUPOS;
+            }
+
+            return;
+        }
+
+        $programa = collect($this->programasActivos)->firstWhere('id', (int) $this->tarifaProgramaId);
+        if (! is_array($programa)) {
+            return;
+        }
+
+        if (($programa['periodo_id'] ?? null) !== null && $this->tipoTarifaUsaPeriodo($this->tarifaTipo)) {
+            $this->tarifaPeriodoId = (string) $programa['periodo_id'];
+            $this->aplicarFechasDesdePeriodoSeleccionado(true);
+        }
+
+        if ($this->tarifaTipo !== TarifaCobro::TIPO_MENSUALIDAD && (int) ($programa['valor_cop'] ?? 0) > 0) {
+            $this->tarifaValor = (string) ((int) $programa['valor_cop']);
+            $this->recalcularMontoCuotaAuto();
+        }
+
+        if (trim($this->tarifaNombre) === '') {
+            $this->tarifaNombre = (string) ($programa['nombre'] ?? '');
+        }
+
+        $this->tarifaAlcance = TarifaCobro::ALCANCE_PROGRAMA;
+    }
+
     public function updatedTarifaOrigenId(): void
     {
         if ($this->tarifaOrigenId !== '' && $this->tarifaPeriodoId === '') {
@@ -718,6 +776,7 @@ class CobrosPagos extends Component
             'grupo_id' => $this->tarifaAlcance === TarifaCobro::ALCANCE_GRUPO_ESPECIFICO
                 ? ($this->tarifaGrupoId !== '' ? (int) $this->tarifaGrupoId : null)
                 : null,
+            'programa_id' => $this->tarifaProgramaId !== '' ? (int) $this->tarifaProgramaId : null,
             'fecha_inicio_pagos' => (! $esMensualidad && $this->tarifaFechaInicioPagos !== '') ? $this->tarifaFechaInicioPagos : null,
             'fecha_limite' => (! $esMensualidad && $this->tarifaFechaLimite !== '') ? $this->tarifaFechaLimite : null,
             'dia_limite_pago' => $esMensualidad
@@ -763,6 +822,7 @@ class CobrosPagos extends Component
                 'tarifa_origen_id' => 'tarifaOrigenId',
                 'alcance' => 'tarifaAlcance',
                 'grupo_id' => 'tarifaGrupoId',
+                'programa_id' => 'tarifaProgramaId',
                 'fecha_inicio_pagos' => 'tarifaFechaInicioPagos',
                 'fecha_limite' => 'tarifaFechaLimite',
                 'dia_limite_pago' => 'tarifaDiaLimitePago',
@@ -1121,9 +1181,12 @@ class CobrosPagos extends Component
 
         $this->resetValidation();
         $this->pagoBuscarEstudiante = '';
+        $this->estudiantesBusquedaExternosPago = [];
         $this->pagoEstudianteId = null;
         $this->resumenEstudiantePago = null;
         $this->pagoConceptoKey = '';
+        $this->pagoProgramaId = '';
+        $this->pagoCicloCursando = '';
         $this->descuentoActivoPago = null;
         $this->becaActivaPago = null;
         $this->descuentosDisponiblesPago = [];
@@ -1160,10 +1223,100 @@ class CobrosPagos extends Component
     public function cerrarModalPago(): void
     {
         $this->modalPagoAbierto = false;
+        $this->pagoProgramaId = '';
+        $this->pagoCicloCursando = '';
+        $this->estudiantesBusquedaExternosPago = [];
         $this->distribuirSaldoMensualidades = false;
         $this->pagoSoporte = null;
         $this->pagoSoporteInputKey++;
         $this->resetValidation();
+    }
+
+    public function updatedPagoBuscarEstudiante(): void
+    {
+        $busqueda = trim($this->pagoBuscarEstudiante);
+
+        if ($busqueda === '') {
+            $this->estudiantesBusquedaExternosPago = [];
+
+            return;
+        }
+
+        $idsExistentes = array_map(
+            static fn (array $e): int => (int) ($e['id'] ?? 0),
+            $this->estudiantesOpciones
+        );
+
+        $operadorLike = DB::connection()->getDriverName() === 'pgsql' ? 'ilike' : 'like';
+        $idDesdeCodigo = null;
+        if (preg_match('/^EST-?(\d+)$/i', $busqueda, $matches) === 1) {
+            $idDesdeCodigo = (int) $matches[1];
+        }
+
+        $this->estudiantesBusquedaExternosPago = Estudiante::query()
+            ->with('user')
+            ->whereHas('user.role', static fn ($q) => $q->where('nombre', 'Estudiante'))
+            ->when($idsExistentes !== [], static fn ($q) => $q->whereNotIn('id', $idsExistentes))
+            ->where(static function ($q) use ($busqueda, $operadorLike, $idDesdeCodigo): void {
+                $q->whereHas('user', static function ($uq) use ($busqueda, $operadorLike): void {
+                    $uq->where('name', $operadorLike, "%{$busqueda}%")
+                        ->orWhere('email', $operadorLike, "%{$busqueda}%");
+                });
+
+                if ($idDesdeCodigo !== null && $idDesdeCodigo > 0) {
+                    $q->orWhere('id', $idDesdeCodigo);
+                }
+            })
+            ->orderBy('id')
+            ->limit(8)
+            ->get()
+            ->map(static function (Estudiante $est): array {
+                $estId = (int) $est->id;
+                $nombre = trim((string) ($est->user?->name ?? 'Estudiante'));
+
+                return [
+                    'id' => $estId,
+                    'nombre' => $nombre,
+                    'email' => (string) ($est->user?->email ?? ''),
+                    'codigo' => 'EST-'.str_pad((string) $estId, 4, '0', STR_PAD_LEFT),
+                    'carrera' => trim((string) ($est->carrera ?? '')),
+                    'periodos_label' => 'Nuevo ingreso',
+                    'grupos_label' => '',
+                    'iniciales' => CobrosPresentacion::iniciales($nombre),
+                    'color_avatar' => CobrosPresentacion::colorAvatar($estId),
+                ];
+            })
+            ->values()
+            ->all();
+    }
+
+    public function updatedPagoProgramaId(): void
+    {
+        $this->resetValidation(['pagoProgramaId', 'pagoCicloCursando']);
+
+        if ($this->pagoProgramaId === '') {
+            $this->pagoCicloCursando = '';
+
+            return;
+        }
+
+        $prog = collect($this->programasActivos)->firstWhere('id', (int) $this->pagoProgramaId);
+        if (! is_array($prog) || ! (bool) ($prog['usa_duracion_programa'] ?? false) || (int) ($prog['duracion_ciclos'] ?? 0) <= 0) {
+            $this->pagoCicloCursando = '';
+
+            return;
+        }
+
+        // Si el estudiante ya tiene una inscripción en este programa, precargar su ciclo cursando
+        $cicloPrevio = null;
+        foreach ((array) ($this->resumenEstudiantePago['inscripciones_programas'] ?? []) as $ins) {
+            if ((int) ($ins['programa_id'] ?? 0) === (int) $this->pagoProgramaId && ($ins['ciclo_cursando'] ?? null) !== null) {
+                $cicloPrevio = (int) $ins['ciclo_cursando'];
+                break;
+            }
+        }
+
+        $this->pagoCicloCursando = (string) ($cicloPrevio !== null ? min((int) $prog['duracion_ciclos'], max(1, $cicloPrevio)) : 1);
     }
 
     public function seleccionarEstudiantePago(int $estudianteId, CobrosService $service): void
@@ -1171,7 +1324,7 @@ class CobrosPagos extends Component
         $this->resetValidation();
 
         try {
-            $resumen = $service->cargarResumenEstudiante($this->docente(), $estudianteId, $this->periodoFiltroIdInt());
+            $resumen = $service->cargarResumenEstudiante($this->docente(), $estudianteId, $this->periodoFiltroIdInt(), true);
         } catch (ValidationException $e) {
             $this->addError('pagoEstudianteId', collect($e->errors())->flatten()->first() ?? 'Estudiante no válido.');
 
@@ -1180,11 +1333,23 @@ class CobrosPagos extends Component
 
         $this->pagoEstudianteId = $estudianteId;
         $this->pagoBuscarEstudiante = '';
+        $this->estudiantesBusquedaExternosPago = [];
         $this->resumenEstudiantePago = $resumen;
         $this->becasEstudiantePago = (array) ($resumen['becas_activas'] ?? []);
         $this->financiarAMesesPago = (bool) ($resumen['financiar_a_meses'] ?? false);
         $this->distribuirSaldoMensualidades = false;
         $this->pagoTipo = PagoCobro::TIPO_TOTAL;
+
+        $inscripcionActual = is_array($resumen['inscripcion_programa'] ?? null) ? $resumen['inscripcion_programa'] : null;
+        if ($inscripcionActual !== null && (int) ($inscripcionActual['programa_id'] ?? 0) > 0) {
+            $this->pagoProgramaId = (string) $inscripcionActual['programa_id'];
+            $this->pagoCicloCursando = ($inscripcionActual['usa_duracion_programa'] ?? false) && ($inscripcionActual['ciclo_cursando'] ?? null) !== null
+                ? (string) $inscripcionActual['ciclo_cursando']
+                : '';
+        } else {
+            $this->pagoProgramaId = '';
+            $this->pagoCicloCursando = '';
+        }
 
         $pendientes = (array) ($resumen['cobros_pendientes'] ?? []);
         $opcionales = (array) ($resumen['tarifas_opcionales'] ?? []);
@@ -1220,6 +1385,9 @@ class CobrosPagos extends Component
         $this->pagoEstudianteId = null;
         $this->resumenEstudiantePago = null;
         $this->pagoConceptoKey = '';
+        $this->pagoProgramaId = '';
+        $this->pagoCicloCursando = '';
+        $this->estudiantesBusquedaExternosPago = [];
         $this->descuentoActivoPago = null;
         $this->becaActivaPago = null;
         $this->descuentosDisponiblesPago = [];
@@ -1676,6 +1844,16 @@ class CobrosPagos extends Component
         $conceptoSeleccionado = $this->obtenerConceptoSeleccionado();
         $resumenPagoCalc = $this->calcularResumenPagoActual($conceptoSeleccionado);
 
+        $programaSeleccionadoPago = null;
+        if ($this->pagoProgramaId !== '') {
+            foreach ($this->programasActivos as $progOpt) {
+                if ((string) ($progOpt['id'] ?? '') === $this->pagoProgramaId) {
+                    $programaSeleccionadoPago = $progOpt;
+                    break;
+                }
+            }
+        }
+
         if ((bool) ($resumenPagoCalc['bloqueado_por_matricula'] ?? false)) {
             $this->addError('pagoConceptoKey', 'El estudiante debe matricularse antes de realizar pagos.');
 
@@ -1701,6 +1879,8 @@ class CobrosPagos extends Component
             'beca_cobro_id' => ($this->aplicarBeca && $this->becaActivaPago !== null)
                 ? (int) ($this->becaActivaPago['id'] ?? 0)
                 : null,
+            'programa_id' => $this->pagoProgramaId !== '' ? (int) $this->pagoProgramaId : null,
+            'ciclo_cursando' => $this->pagoCicloCursando !== '' ? (int) $this->pagoCicloCursando : null,
             'distribuir_saldo_mensualidades' => $this->distribuirSaldoMensualidades,
             'enviar_recibo' => $this->pagoEnviarRecibo,
         ];
@@ -1732,6 +1912,8 @@ class CobrosPagos extends Component
                 'referencia' => 'pagoReferencia',
                 'descuento_cobro_id' => 'aplicarDescuento',
                 'beca_cobro_id' => 'aplicarBeca',
+                'programa_id' => 'pagoProgramaId',
+                'ciclo_cursando' => 'pagoCicloCursando',
                 'distribuir_saldo_mensualidades' => 'distribuirSaldoMensualidades',
                 'soporte' => 'pagoSoporte',
                 'modulo' => 'pagoGeneral',
@@ -1765,6 +1947,34 @@ class CobrosPagos extends Component
         }
 
         $estudiante = (array) ($this->resumenEstudiantePago['estudiante'] ?? []);
+        $esPagoMatricula = (string) ($seleccion['tarifa_tipo'] ?? '') === TarifaCobro::TIPO_MATRICULA;
+
+        $programaNombrePreview = null;
+        $programaDuracionPreview = null;
+        $programaNivelPreview = null;
+
+        if ($this->pagoProgramaId !== '') {
+            foreach ($this->programasActivos as $progOpt) {
+                if ((string) ($progOpt['id'] ?? '') === $this->pagoProgramaId) {
+                    $programaNombrePreview = (string) ($progOpt['nombre'] ?? '');
+                    $programaDuracionPreview = $progOpt['duracion_etiqueta'] ?? null;
+                    if ((bool) ($progOpt['usa_duracion_programa'] ?? false) && $this->pagoCicloCursando !== '') {
+                        $unidad = (string) ($progOpt['unidad_duracion_singular'] ?? 'Ciclo');
+                        $durTotal = (int) ($progOpt['duracion_ciclos'] ?? 0);
+                        $programaNivelPreview = $durTotal > 0
+                            ? "{$unidad} {$this->pagoCicloCursando} de {$durTotal}"
+                            : "{$unidad} {$this->pagoCicloCursando}";
+                    }
+                    break;
+                }
+            }
+        } elseif (is_array($this->resumenEstudiantePago['inscripcion_programa'] ?? null)) {
+            $ins = $this->resumenEstudiantePago['inscripcion_programa'];
+            $programaNombrePreview = ($ins['programa_nombre'] ?? '') !== '' ? (string) $ins['programa_nombre'] : null;
+            $programaDuracionPreview = $ins['duracion_etiqueta'] ?? null;
+            $programaNivelPreview = $ins['nivel_etiqueta'] ?? null;
+        }
+
         $fechaTexto = $this->pagoFecha !== ''
             ? Carbon::parse($this->pagoFecha, CobrosService::ZONA_HORARIA)->format('d/m/Y')
             : Carbon::now(CobrosService::ZONA_HORARIA)->format('d/m/Y');
@@ -1777,7 +1987,12 @@ class CobrosPagos extends Component
             'estudiante_nombre' => (string) ($estudiante['nombre'] ?? 'Estudiante'),
             'estudiante_codigo' => (string) ($estudiante['codigo'] ?? ''),
             'estudiante_email' => (string) ($estudiante['email'] ?? ''),
-            'grupos_label' => (string) ($estudiante['grupos_label'] ?? ''),
+            'es_pago_matricula' => $esPagoMatricula,
+            'programa_nombre' => $programaNombrePreview,
+            'programa_duracion' => $programaDuracionPreview,
+            'programa_nivel' => $programaNivelPreview,
+            'asignaturas_label' => $esPagoMatricula ? null : (string) ($estudiante['grupos_label'] ?? ''),
+            'grupos_label' => $esPagoMatricula ? '' : (string) ($estudiante['grupos_label'] ?? ''),
             'concepto' => (string) ($seleccion['etiqueta'] ?? 'Concepto'),
             'valor_base' => $saldoBase,
             'beca_nombre' => ($becaMonto > 0 && $this->becaActivaPago !== null)
@@ -1790,6 +2005,7 @@ class CobrosPagos extends Component
             'descuento_monto' => $descuentoMonto,
             'total_a_pagar' => $totalConDescuento,
             'monto_pagado' => $montoRecibido,
+            'monto_pagado_letras' => CobrosPresentacion::montoEnLetras($montoRecibido),
             'saldo_restante' => max(0, $totalConDescuento - $montoRecibido),
             'tipo_pago_etiqueta' => $this->pagoTipo === PagoCobro::TIPO_ABONO ? 'Abono parcial' : 'Pago total',
             'metodo_etiqueta' => CobrosPresentacion::etiquetaMetodoPago($this->pagoMetodo),
@@ -2026,6 +2242,16 @@ class CobrosPagos extends Component
         $conceptoSeleccionado = $this->obtenerConceptoSeleccionado();
         $resumenPagoCalc = $this->calcularResumenPagoActual($conceptoSeleccionado);
 
+        $programaSeleccionadoPago = null;
+        if ($this->pagoProgramaId !== '') {
+            foreach ($this->programasActivos as $progOpt) {
+                if ((string) ($progOpt['id'] ?? '') === $this->pagoProgramaId) {
+                    $programaSeleccionadoPago = $progOpt;
+                    break;
+                }
+            }
+        }
+
         $tarifaEliminarNombre = '';
 
         if ($this->tarifaEliminarId !== null) {
@@ -2052,6 +2278,7 @@ class CobrosPagos extends Component
             'estudiantesFiltradosBeca' => $estudiantesFiltradosBeca,
             'estudianteBecaSeleccionado' => $estudianteBecaSeleccionado,
             'conceptoSeleccionado' => $conceptoSeleccionado,
+            'programaSeleccionadoPago' => $programaSeleccionadoPago,
             'resumenPagoCalc' => $resumenPagoCalc,
             'tarifaEliminarNombre' => $tarifaEliminarNombre,
             'tarifaEditandoTieneDescuento' => $tarifaEditandoTieneDescuento,
@@ -2093,6 +2320,7 @@ class CobrosPagos extends Component
         $this->kpis = (array) ($datos['kpis'] ?? $this->kpis);
         $this->gruposOpciones = (array) ($datos['grupos'] ?? []);
         $this->periodosActivos = (array) ($datos['periodos_activos'] ?? []);
+        $this->programasActivos = (array) ($datos['programas_activos'] ?? []);
         $this->estudiantesOpciones = (array) ($datos['estudiantes'] ?? []);
 
         $tarifas = (array) ($datos['tarifas'] ?? []);
@@ -2659,7 +2887,28 @@ class CobrosPagos extends Component
      */
     private function filtrarEstudiantesPagoEnMemoria(): array
     {
-        return $this->filtrarEstudiantesEnMemoriaPorQuery($this->pagoBuscarEstudiante);
+        if (trim($this->pagoBuscarEstudiante) === '') {
+            return [];
+        }
+
+        $locales = $this->filtrarEstudiantesEnMemoriaPorQuery($this->pagoBuscarEstudiante);
+        if ($this->estudiantesBusquedaExternosPago === []) {
+            return $locales;
+        }
+
+        $idsLocales = array_fill_keys(
+            array_map(static fn (array $e): int => (int) ($e['id'] ?? 0), $locales),
+            true
+        );
+
+        foreach ($this->estudiantesBusquedaExternosPago as $ext) {
+            $extId = (int) ($ext['id'] ?? 0);
+            if ($extId > 0 && ! isset($idsLocales[$extId])) {
+                $locales[] = $ext;
+            }
+        }
+
+        return array_slice($locales, 0, 12);
     }
 
     /**
@@ -2963,48 +3212,36 @@ class CobrosPagos extends Component
      */
     private function construirArrayReciboDesdeModelo(PagoCobro $pago): array
     {
+        $datos = app(ReciboCobroPdfService::class)->prepararDatosVista($pago);
         $cobro = $pago->cobroEstudiante;
-        $valorBase = $cobro !== null ? (int) $cobro->valor_original : (int) $pago->monto + (int) $pago->descuento_aplicado_monto;
-        $totalReduccion = (int) $pago->descuento_aplicado_monto;
-        $becaMonto = 0;
-        $becaNombre = null;
-        $descuentoMonto = $totalReduccion;
-        $descuentoNombre = $pago->descuento?->nombre;
-
-        if (CobrosService::columnasBecaEnPagosDisponibles() && (int) ($pago->getAttribute('beca_aplicada_monto') ?? 0) > 0) {
-            $becaMonto = (int) $pago->getAttribute('beca_aplicada_monto');
-            $becaNombre = $pago->beca?->nombre ?? 'Beca';
-            $descuentoMonto = max(0, $totalReduccion - $becaMonto);
-            $descuentoNombre = $descuentoMonto > 0 ? ($pago->descuento?->nombre ?? 'Descuento') : null;
-        } elseif ($totalReduccion > 0 && CobrosService::columnasBecasDisponibles() && (bool) ($pago->descuento?->getAttribute('es_beca') ?? false)) {
-            $becaMonto = $totalReduccion;
-            $becaNombre = $pago->descuento?->nombre ?? 'Beca';
-            $descuentoMonto = 0;
-            $descuentoNombre = null;
-        }
-
-        $totalNeto = $cobro !== null ? (int) $cobro->valor_neto : max(0, $valorBase - $totalReduccion);
-        $saldoRestante = $cobro !== null ? (int) $cobro->saldo : 0;
+        $valorBase = $cobro !== null ? (int) $cobro->valor_original : (int) $pago->monto + (int) $datos['totalDescontado'];
+        $totalNeto = $cobro !== null ? (int) $cobro->valor_neto : max(0, $valorBase - (int) $datos['totalDescontado']);
 
         return [
             'emitido' => true,
             'numero_recibo' => (string) $pago->numero_recibo,
-            'docente_nombre' => (string) ($pago->docente?->user?->name ?? Auth::user()?->name ?? 'Docente'),
-            'estudiante_nombre' => (string) ($pago->estudiante?->user?->name ?? 'Estudiante'),
-            'estudiante_codigo' => 'EST-'.str_pad((string) $pago->estudiante_id, 4, '0', STR_PAD_LEFT),
+            'docente_nombre' => (string) $datos['docenteNombre'],
+            'estudiante_nombre' => (string) $datos['estudianteNombre'],
+            'estudiante_codigo' => (string) $datos['estudianteCodigo'],
             'estudiante_email' => (string) ($pago->estudiante?->user?->email ?? ''),
-            'grupos_label' => '',
-            'concepto' => (string) ($cobro?->etiqueta_concepto ?? $pago->tarifa?->nombre ?? 'Concepto'),
+            'es_pago_matricula' => (bool) $datos['esPagoMatricula'],
+            'programa_nombre' => $datos['programaNombre'],
+            'programa_duracion' => $datos['programaDuracionTexto'],
+            'programa_nivel' => $datos['programaNivelTexto'],
+            'asignaturas_label' => $datos['mostrarAsignaturas'] ? $datos['estudianteAsignaturasTexto'] : null,
+            'grupos_label' => $datos['mostrarAsignaturas'] ? (string) ($datos['estudianteAsignaturasTexto'] ?? '') : '',
+            'concepto' => (string) $datos['conceptoTexto'],
             'valor_base' => $valorBase,
-            'beca_nombre' => $becaNombre,
-            'beca_monto' => $becaMonto,
-            'descuento_nombre' => $descuentoNombre,
-            'descuento_monto' => $descuentoMonto,
+            'beca_nombre' => $datos['becaAplicada'] ? (string) $datos['becaNombre'] : null,
+            'beca_monto' => (int) $datos['becaMonto'],
+            'descuento_nombre' => $datos['descuentoAplicado'] ? (string) $datos['descuentoNombre'] : null,
+            'descuento_monto' => (int) $datos['descuentoMonto'],
             'total_a_pagar' => $totalNeto,
-            'monto_pagado' => (int) $pago->monto,
-            'saldo_restante' => $saldoRestante,
-            'tipo_pago_etiqueta' => $pago->tipo_pago === PagoCobro::TIPO_ABONO ? 'Abono parcial' : 'Pago total',
-            'metodo_etiqueta' => CobrosPresentacion::etiquetaMetodoPago((string) $pago->metodo_pago),
+            'monto_pagado' => (int) $datos['montoPagado'],
+            'monto_pagado_letras' => (string) $datos['montoPagadoLetras'],
+            'saldo_restante' => (int) $datos['saldoRestante'],
+            'tipo_pago_etiqueta' => (string) $datos['tipoPagoEtiqueta'],
+            'metodo_etiqueta' => (string) $datos['metodoPagoEtiqueta'],
             'fecha_texto' => $pago->fecha_pago?->format('d/m/Y') ?? '',
             'referencia' => $pago->referencia,
         ];

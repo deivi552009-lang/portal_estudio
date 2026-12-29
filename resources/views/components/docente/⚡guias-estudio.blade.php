@@ -12,11 +12,7 @@
             </div>
         @enderror
 
-        @if (session()->has('mensaje'))
-            <div class="mb-5 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-700">
-                {{ session('mensaje') }}
-            </div>
-        @endif
+        <x-toast-flash :mensaje="session('mensaje')" />
 
         @error('grupoFiltro')
             <div class="mb-5 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-700">
@@ -67,7 +63,7 @@
                                 <option value="">Todas las materias</option>
                                 @foreach ($grupos as $grupo)
                                     <option value="{{ $grupo->id }}">
-                                        {{ $grupo->materia?->nombre ?? 'Materia' }}, Semestre {{ $grupo->semestre }}, {{ $grupo->anio }}, {{ $grupo->dia_clase ?: 'Sin día' }}
+                                        {{ $grupo->materia?->nombre ?? 'Materia' }}, {{ $grupo->etiquetaCiclo() }}, {{ $grupo->dia_clase ?: 'Sin día' }}
                                     </option>
                                 @endforeach
                             </select>
@@ -364,7 +360,7 @@
                                     @endif
                                     @if ($guiaTemario->grupo?->materia)
                                         <span class="font-medium text-slate-700">
-                                            {{ $guiaTemario->grupo->materia->nombre }}, Semestre {{ $guiaTemario->grupo->semestre }}, {{ $guiaTemario->grupo->anio }}, {{ $guiaTemario->grupo->dia_clase ?: 'Sin día' }}
+                                            {{ $guiaTemario->grupo->materia->nombre }}, {{ $guiaTemario->grupo->etiquetaCiclo() }}, {{ $guiaTemario->grupo->dia_clase ?: 'Sin día' }}
                                         </span>
                                     @endif
                                 </p>
@@ -836,9 +832,9 @@
                                             wire:key="guia-estudio-{{ $guia->id }}"
                                             class="rounded-xl border border-slate-100 bg-white p-4 transition hover:border-slate-200 hover:bg-slate-50/60"
                                         >
-                                            <div class="grid grid-cols-1 gap-3 md:grid-cols-[minmax(0,1fr)_180px_112px_auto] md:items-center">
-                                                {{-- Columna 1: Icono + Título + Descripción + URLs acortadas + Materia --}}
-                                                <div class="flex min-w-0 items-start gap-3.5 overflow-hidden">
+                                            {{-- Fila superior: Icono + Información + Pill de estado --}}
+                                            <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                                                <div class="flex min-w-0 flex-1 items-start gap-3.5">
                                                     @if ($guia->esEnlace())
                                                         <div class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-sky-100 bg-sky-50 text-sky-600">
                                                             <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -861,9 +857,9 @@
                                                         </div>
                                                     @endif
 
-                                                    <div class="min-w-0 flex-1 overflow-hidden">
+                                                    <div class="min-w-0 flex-1">
                                                         <div class="flex flex-wrap items-center gap-2">
-                                                            <h3 class="truncate text-sm font-bold text-slate-900" title="{{ $guia->titulo }}">
+                                                            <h3 class="break-words text-sm font-bold text-slate-900" title="{{ $guia->titulo }}">
                                                                 {{ $guia->titulo }}
                                                             </h3>
 
@@ -878,10 +874,16 @@
                                                                     Individual · {{ $guia->estudiantes_count }} est.
                                                                 </span>
                                                             @endif
+
+                                                            @foreach (($reutilizacionesPorGuia[$guia->id] ?? []) as $etiquetaReut)
+                                                                <span class="inline-flex shrink-0 items-center rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[11px] font-semibold text-sky-700">
+                                                                    {{ $etiquetaReut }}
+                                                                </span>
+                                                            @endforeach
                                                         </div>
 
                                                         @if ($guia->descripcion)
-                                                            <p class="mt-0.5 line-clamp-1 text-xs text-slate-500" title="{{ $guia->descripcion }}">
+                                                            <p class="mt-0.5 line-clamp-2 text-xs text-slate-500" title="{{ $guia->descripcion }}">
                                                                 {{ $guia->descripcion }}
                                                             </p>
                                                         @endif
@@ -907,47 +909,14 @@
 
                                                         @if ($grupoFiltroId === null && $guia->grupo?->materia)
                                                             <p class="mt-1 truncate text-[11px] font-medium text-slate-400">
-                                                                {{ $guia->grupo->materia->nombre }}, Semestre {{ $guia->grupo->semestre }}, {{ $guia->grupo->anio }}, {{ $guia->grupo->dia_clase ?: 'Sin día' }}
+                                                                {{ $guia->grupo->materia->nombre }}, {{ $guia->grupo->etiquetaCiclo() }}, {{ $guia->grupo->dia_clase ?: 'Sin día' }}
                                                             </p>
                                                         @endif
                                                     </div>
                                                 </div>
 
-                                                {{-- Columna 2: Fecha + Tema --}}
-                                                <div class="flex min-w-0 flex-col gap-1 text-xs text-slate-500">
-                                                    <div class="flex items-center gap-1.5">
-                                                        <svg class="h-3.5 w-3.5 shrink-0 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
-                                                        </svg>
-                                                        @if ($guia->estaProgramada() && $guia->programada_at !== null)
-                                                            <span class="truncate font-medium text-indigo-700">Programada: {{ $guia->programada_at->copy()->timezone('America/Bogota')->format('d/m/Y H:i') }}</span>
-                                                        @elseif ($guia->estaPublicada() && $guia->publicada_at !== null)
-                                                            <span class="truncate">Publicada: {{ $guia->publicada_at->copy()->timezone('America/Bogota')->format('d/m/Y H:i') }}</span>
-                                                        @else
-                                                            <span class="truncate">Creada: {{ $guia->created_at?->copy()->timezone('America/Bogota')->format('d/m/Y') }}</span>
-                                                        @endif
-                                                    </div>
-
-                                                    <div class="flex items-center gap-1.5">
-                                                        <svg class="h-3.5 w-3.5 shrink-0 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M7 7h.01M7 3h5a2 2 0 011.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A2 2 0 013 12V7a4 4 0 014-4z" />
-                                                        </svg>
-                                                        <span class="truncate" title="{{ $guia->tema }}">{{ $guia->tema }}</span>
-                                                    </div>
-
-                                                    @if ($guia->estaArchivada() && $diasRestantes !== null)
-                                                        <span class="text-[11px] font-medium text-amber-600">
-                                                            @if ($diasRestantes === 0)
-                                                                Pendiente de purga automática
-                                                            @else
-                                                                Se elimina en {{ $diasRestantes }} {{ $diasRestantes === 1 ? 'día' : 'días' }}
-                                                            @endif
-                                                        </span>
-                                                    @endif
-                                                </div>
-
-                                                {{-- Columna 3: Pill de estado --}}
-                                                <div class="flex items-center md:justify-center">
+                                                {{-- Pill de estado --}}
+                                                <div class="flex shrink-0 items-center self-start">
                                                     @if ($guia->estaPublicada())
                                                         <span class="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700">
                                                             <span class="h-1.5 w-1.5 rounded-full bg-emerald-500"></span>
@@ -970,9 +939,44 @@
                                                         </span>
                                                     @endif
                                                 </div>
+                                            </div>
 
-                                                {{-- Columna 4: Acciones visibles (Ver guía + Ver temas [+ Editar en borrador] + Más opciones ⋮) --}}
-                                                <div class="flex flex-wrap items-center justify-end gap-1.5 md:flex-nowrap">
+                                            {{-- Barra inferior: Metadatos (fecha y tema) + Acciones --}}
+                                            <div class="mt-3 flex flex-wrap items-center justify-between gap-2.5 border-t border-slate-100 pt-2.5">
+                                                <div class="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500">
+                                                    <div class="flex items-center gap-1.5">
+                                                        <svg class="h-3.5 w-3.5 shrink-0 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                                                        </svg>
+                                                        @if ($guia->estaProgramada() && $guia->programada_at !== null)
+                                                            <span class="font-medium text-indigo-700">Programada: {{ $guia->programada_at->copy()->timezone('America/Bogota')->format('d/m/Y H:i') }}</span>
+                                                        @elseif ($guia->estaPublicada() && $guia->publicada_at !== null)
+                                                            <span>Publicada: {{ $guia->publicada_at->copy()->timezone('America/Bogota')->format('d/m/Y H:i') }}</span>
+                                                        @else
+                                                            <span>Creada: {{ $guia->created_at?->copy()->timezone('America/Bogota')->format('d/m/Y') }}</span>
+                                                        @endif
+                                                    </div>
+
+                                                    <div class="flex min-w-0 items-center gap-1.5">
+                                                        <svg class="h-3.5 w-3.5 shrink-0 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M7 7h.01M7 3h5a2 2 0 011.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A2 2 0 013 12V7a4 4 0 014-4z" />
+                                                        </svg>
+                                                        <span class="truncate" title="{{ $guia->tema }}">{{ $guia->tema }}</span>
+                                                    </div>
+
+                                                    @if ($guia->estaArchivada() && $diasRestantes !== null)
+                                                        <span class="text-[11px] font-medium text-amber-600">
+                                                            @if ($diasRestantes === 0)
+                                                                Pendiente de purga automática
+                                                            @else
+                                                                Se elimina en {{ $diasRestantes }} {{ $diasRestantes === 1 ? 'día' : 'días' }}
+                                                            @endif
+                                                        </span>
+                                                    @endif
+                                                </div>
+
+                                                {{-- Acciones visibles (Ver guía + Ver temas [+ Reutilizar] [+ Editar] + Más opciones ⋮) --}}
+                                                <div class="flex flex-wrap items-center justify-end gap-1.5">
                                                     <a
                                                         href="{{ route('docente.guias-estudio.ver', $guia) }}"
                                                         target="_blank"
@@ -999,6 +1003,20 @@
                                                         </svg>
                                                         <span>Ver temas</span>
                                                     </button>
+
+                                                    @if ($tieneDestinosReutilizacion ?? false)
+                                                        <button
+                                                            type="button"
+                                                            wire:click="abrirModalReutilizar({{ $guia->id }})"
+                                                            title="Reutilizar en un ciclo activo"
+                                                            class="inline-flex h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-sky-200 bg-sky-50 px-2.5 text-xs font-semibold text-sky-700 transition hover:bg-sky-100"
+                                                        >
+                                                            <svg class="h-3.5 w-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+                                                                <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                                                            </svg>
+                                                            <span>Reutilizar</span>
+                                                        </button>
+                                                    @endif
 
                                                     @if (! $periodoSoloLectura && ($guia->esBorrador() || $guia->estaPublicada()))
                                                         <button
@@ -1210,7 +1228,7 @@
                                                 <option value="">Selecciona un grupo</option>
                                                 @foreach ($grupos as $grupo)
                                                     <option value="{{ $grupo->id }}">
-                                                        {{ $grupo->materia?->nombre ?? 'Materia' }}, Semestre {{ $grupo->semestre }}, {{ $grupo->anio }}, {{ $grupo->dia_clase ?: 'Sin día' }}
+                                                        {{ $grupo->materia?->nombre ?? 'Materia' }}, {{ $grupo->etiquetaCiclo() }}, {{ $grupo->dia_clase ?: 'Sin día' }}
                                                     </option>
                                                 @endforeach
                                             </select>
@@ -1970,6 +1988,89 @@
                     >
                         <span wire:loading.remove wire:target="confirmarArchivar">Archivar guía</span>
                         <span wire:loading wire:target="confirmarArchivar">Archivando...</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    @endif
+
+    {{-- MODAL REUTILIZAR GUÍA DE ESTUDIO EN OTRO CICLO --}}
+    @if ($mostrarModalReutilizar && $reutilizarGuiaId)
+        @php
+            $periodoDestSelGuia = collect($destinosReutilizacion)->firstWhere('id', (int) $reutilizarPeriodoDestinoId);
+            $gruposDestGuia = is_array($periodoDestSelGuia['grupos'] ?? null) ? $periodoDestSelGuia['grupos'] : [];
+        @endphp
+        <div
+            class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-[1px]"
+            wire:click.self="cerrarModalReutilizar"
+            role="dialog"
+            aria-modal="true"
+        >
+            <div class="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl" wire:click.stop>
+                <h3 class="text-base font-bold text-slate-900">Reutilizar guía de estudio</h3>
+                <p class="mt-1 text-xs text-slate-500">
+                    Trae <strong>{{ $reutilizarGuiaTitulo }}</strong> al ciclo activo seleccionado sin duplicar el archivo ni las imágenes.
+                </p>
+
+                @error('reutilizar')
+                    <div class="mt-3 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+                        {{ $message }}
+                    </div>
+                @enderror
+
+                <div class="mt-4 space-y-3">
+                    <div>
+                        <label for="reut-guia-periodo" class="mb-1 block text-xs font-semibold text-slate-700">Ciclo destino</label>
+                        <select
+                            id="reut-guia-periodo"
+                            wire:model.live="reutilizarPeriodoDestinoId"
+                            class="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
+                        >
+                            @foreach ($destinosReutilizacion as $destOpt)
+                                <option value="{{ $destOpt['id'] }}">{{ $destOpt['etiqueta'] }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+
+                    <div>
+                        <label for="reut-guia-grupo" class="mb-1 block text-xs font-semibold text-slate-700">Asignatura destino</label>
+                        <select
+                            id="reut-guia-grupo"
+                            wire:model="reutilizarGrupoDestinoId"
+                            class="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
+                        >
+                            <option value="">Selecciona una asignatura...</option>
+                            @foreach ($gruposDestGuia as $gOpt)
+                                <option value="{{ $gOpt['id'] }}">{{ $gOpt['nombre'] }} · {{ $gOpt['ciclo'] }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+
+                    <label class="flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-700">
+                        <input
+                            type="checkbox"
+                            wire:model="reutilizarPublicarInmediatamente"
+                            class="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                        >
+                        <span>Publicar inmediatamente en el nuevo ciclo</span>
+                    </label>
+                </div>
+
+                <div class="mt-5 flex justify-end gap-2">
+                    <button
+                        type="button"
+                        wire:click="cerrarModalReutilizar"
+                        class="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                    >
+                        Cancelar
+                    </button>
+                    <button
+                        type="button"
+                        wire:click="confirmarReutilizar"
+                        @disabled($gruposDestGuia === [])
+                        class="rounded-xl bg-sky-600 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-sky-700 disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                        Reutilizar aquí
                     </button>
                 </div>
             </div>

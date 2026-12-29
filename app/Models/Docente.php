@@ -105,6 +105,11 @@ class Docente extends Model
         return $this->hasMany(Periodo::class);
     }
 
+    public function programas(): HasMany
+    {
+        return $this->hasMany(Programa::class);
+    }
+
     public function areaFormateada(): ?string
     {
         $area = trim((string) ($this->getAttribute('area') ?? ''));

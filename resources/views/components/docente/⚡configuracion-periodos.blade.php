@@ -82,30 +82,9 @@
         </div>
     @endif
 
-    {{-- MENSAJES FLASH --}}
-    @if (session('mensaje_periodos'))
-        <div
-            role="status"
-            class="flex items-center gap-2.5 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-800 shadow-sm"
-        >
-            <svg class="h-5 w-5 shrink-0 text-emerald-600" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" d="m4.5 12.75 6 6 9-13.5" />
-            </svg>
-            <span>{{ session('mensaje_periodos') }}</span>
-        </div>
-    @endif
-
-    @if (session('error_periodos'))
-        <div
-            role="alert"
-            class="flex items-center gap-2.5 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-800 shadow-sm"
-        >
-            <svg class="h-5 w-5 shrink-0 text-rose-600" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m9-.75a9 9 0 1 1-18 0 9 9 0 0 1 18 0Zm-9 3.75h.008v.008H12v-.008Z" />
-            </svg>
-            <span>{{ session('error_periodos') }}</span>
-        </div>
-    @endif
+    {{-- MENSAJES FLASH (Toast) --}}
+    <x-toast-flash :mensaje="session('mensaje_periodos')" />
+    <x-toast-flash :mensaje="session('error_periodos')" tipo="error" />
 
     {{-- GRID PRINCIPAL --}}
     <div class="grid grid-cols-1 gap-5 xl:grid-cols-12">

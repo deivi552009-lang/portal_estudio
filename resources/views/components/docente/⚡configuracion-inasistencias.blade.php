@@ -26,6 +26,12 @@
                 Establece cuántas inasistencias marcan a un estudiante en estado de alerta o riesgo académico para comparar con su asistencia real.
             </p>
         </div>
+
+        @if ($tienePeriodosConfigurados)
+            <div class="pt-1">
+                @include('components.docente.partials.filtro-periodo')
+            </div>
+        @endif
     </div>
 
     {{-- AVISO SI LA TABLA AÚN NO ESTÁ MIGRADA --}}
@@ -38,12 +44,8 @@
         </div>
     @endif
 
-    {{-- MENSAJE DE ÉXITO --}}
-    @if (session('mensaje'))
-        <div class="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-700">
-            {{ session('mensaje') }}
-        </div>
-    @endif
+    {{-- MENSAJE DE ÉXITO (Toast) --}}
+    <x-toast-flash :mensaje="session('mensaje')" />
 
     {{-- ERRORES DE VALIDACIÓN --}}
     @if ($errors->any())

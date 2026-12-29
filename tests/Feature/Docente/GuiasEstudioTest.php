@@ -148,8 +148,8 @@ class GuiasEstudioTest extends TestCase
 
         $response->assertSee('Guías de Estudio');
         $response->assertSee('Panel de control');
-        $response->assertSee('Programación Web, Semestre 1, 2026, Lunes');
-        $response->assertSee('Bases de Datos, Semestre 2, 2026, Sin día');
+        $response->assertSee('Programación Web, Semestre 1 · 2026, Lunes');
+        $response->assertSee('Bases de Datos, Semestre 2 · 2026, Sin día');
         $response->assertSee(route('docente.guias-estudio'), false);
     }
 

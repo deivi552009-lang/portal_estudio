@@ -12,8 +12,11 @@ use App\Models\Estudiante;
 use App\Models\Evaluacion;
 use App\Models\Grupo;
 use App\Models\IaBorradorTaller;
+use App\Models\RecursoReutilizacion;
 use App\Services\ActividadesService;
+use App\Services\PeriodoService;
 use App\Services\PonderacionService;
+use App\Services\RecursoReutilizacionService;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
@@ -174,6 +177,30 @@ class GrupoActividades extends Component
 
     public string $borradorTipoEventoCalendario = '';
 
+    // Modal Reutilizar en otro ciclo
+    #[Locked]
+    public bool $mostrarModalReutilizar = false;
+
+    #[Locked]
+    public ?int $reutilizarActividadId = null;
+
+    #[Locked]
+    public string $reutilizarActividadTitulo = '';
+
+    public string $reutilizarPeriodoDestinoId = '';
+
+    public string $reutilizarGrupoDestinoId = '';
+
+    public string $reutilizarFechaLimite = '';
+
+    public string $reutilizarHoraLimite = '23:59';
+
+    /**
+     * @var array<int, array{id: int, etiqueta: string, grupos: array<int, array{id: int, materia_id: int, nombre: string, ciclo: string}>}>
+     */
+    #[Locked]
+    public array $destinosReutilizacion = [];
+
     public function mount(?int $grupoId = null): void
     {
         $this->fechaLimite = today()->toDateString();
@@ -223,6 +250,7 @@ class GrupoActividades extends Component
         $this->cancelarMensajeIndividual();
         $this->cerrarRespuestas();
         $this->cerrarDetalleRespuesta();
+        $this->cerrarModalReutilizar();
         $this->resetValidation();
     }
 
@@ -644,11 +672,15 @@ class GrupoActividades extends Component
         $archivo = $actividad->archivo;
         $actividadId = $actividad->id;
 
-        DB::transaction(function () use ($actividad) {
+        DB::transaction(function () use ($actividad, $actividadId) {
             $actividad->delete();
+            app(RecursoReutilizacionService::class)->eliminarVinculosDeDestino(
+                RecursoReutilizacion::TIPO_ACTIVIDAD,
+                (int) $actividadId
+            );
         });
 
-        if ($archivo) {
+        if ($archivo && ! RecursoReutilizacionService::archivoActividadCompartido($archivo)) {
             Storage::disk('public')->delete($archivo);
         }
 
@@ -663,6 +695,125 @@ class GrupoActividades extends Component
             'mensaje',
             'La actividad fue eliminada correctamente.'
         );
+    }
+
+    public function abrirModalReutilizar(int $actividadId, RecursoReutilizacionService $reutilizacionService): void
+    {
+        $docente = Auth::user()?->docente;
+        if (! $docente) {
+            return;
+        }
+
+        $this->resetValidation('reutilizar');
+
+        $actividad = Actividad::query()
+            ->with('grupo')
+            ->whereKey($actividadId)
+            ->whereHas('grupo', static fn ($q) => $q->where('docente_id', $docente->id))
+            ->first();
+
+        if (! $actividad) {
+            return;
+        }
+
+        $destinos = $reutilizacionService->listarDestinosActivos(
+            $docente,
+            $actividad->grupo?->periodo_id !== null ? (int) $actividad->grupo->periodo_id : $this->periodoFiltroIdInt()
+        );
+
+        $this->destinosReutilizacion = $destinos;
+        $this->reutilizarActividadId = (int) $actividad->id;
+        $this->reutilizarActividadTitulo = (string) $actividad->titulo;
+        $this->reutilizarFechaLimite = today()->addDays(7)->toDateString();
+        $this->reutilizarHoraLimite = $actividad->hora_limite ? substr((string) $actividad->hora_limite, 0, 5) : '23:59';
+
+        $primerPeriodo = $destinos[0] ?? null;
+        $this->reutilizarPeriodoDestinoId = $primerPeriodo !== null ? (string) $primerPeriodo['id'] : '';
+        $this->reutilizarGrupoDestinoId = $this->sugerirGrupoDestino($primerPeriodo, $actividad->grupo?->materia_id);
+        $this->mostrarModalReutilizar = true;
+    }
+
+    public function updatedReutilizarPeriodoDestinoId(): void
+    {
+        $periodo = collect($this->destinosReutilizacion)->firstWhere('id', (int) $this->reutilizarPeriodoDestinoId);
+        $actividad = $this->reutilizarActividadId !== null
+            ? Actividad::query()->with('grupo')->find($this->reutilizarActividadId)
+            : null;
+        $this->reutilizarGrupoDestinoId = $this->sugerirGrupoDestino(
+            is_array($periodo) ? $periodo : null,
+            $actividad?->grupo?->materia_id
+        );
+    }
+
+    public function cerrarModalReutilizar(): void
+    {
+        $this->mostrarModalReutilizar = false;
+        $this->reutilizarActividadId = null;
+        $this->reutilizarActividadTitulo = '';
+        $this->reutilizarPeriodoDestinoId = '';
+        $this->reutilizarGrupoDestinoId = '';
+        $this->reutilizarFechaLimite = '';
+        $this->reutilizarHoraLimite = '23:59';
+        $this->destinosReutilizacion = [];
+        $this->resetValidation('reutilizar');
+    }
+
+    public function confirmarReutilizar(RecursoReutilizacionService $reutilizacionService): void
+    {
+        $docente = Auth::user()?->docente;
+        if (! $docente || $this->reutilizarActividadId === null) {
+            return;
+        }
+
+        $this->resetValidation('reutilizar');
+
+        if (! ctype_digit($this->reutilizarPeriodoDestinoId) || ! ctype_digit($this->reutilizarGrupoDestinoId)) {
+            $this->addError('reutilizar', 'Selecciona un ciclo y una asignatura destino válidos.');
+
+            return;
+        }
+
+        try {
+            $reutilizacionService->reutilizarActividad(
+                $docente,
+                $this->reutilizarActividadId,
+                (int) $this->reutilizarPeriodoDestinoId,
+                (int) $this->reutilizarGrupoDestinoId,
+                $this->reutilizarFechaLimite,
+                $this->reutilizarHoraLimite
+            );
+        } catch (ValidationException $e) {
+            $this->addError('reutilizar', collect($e->errors())->flatten()->first() ?? 'No se pudo reutilizar la actividad.');
+
+            return;
+        }
+
+        $periodoSel = collect($this->destinosReutilizacion)->firstWhere('id', (int) $this->reutilizarPeriodoDestinoId);
+        $etiquetaDestino = is_array($periodoSel) ? (string) ($periodoSel['etiqueta'] ?? 'el nuevo ciclo') : 'el nuevo ciclo';
+
+        $this->cerrarModalReutilizar();
+        session()->flash('mensaje', "Actividad reutilizada en {$etiquetaDestino} sin duplicar el archivo.");
+    }
+
+    /**
+     * @param  array<string, mixed>|null  $periodo
+     */
+    private function sugerirGrupoDestino(?array $periodo, ?int $materiaId): string
+    {
+        $grupos = is_array($periodo['grupos'] ?? null) ? $periodo['grupos'] : [];
+        if ($grupos === []) {
+            return '';
+        }
+
+        if ($materiaId !== null) {
+            foreach ($grupos as $g) {
+                if ((int) ($g['materia_id'] ?? 0) === (int) $materiaId) {
+                    return (string) $g['id'];
+                }
+            }
+        }
+
+        return (string) $grupos[0]['id'];
     }
 
     private function validarFormulario(): array
@@ -1761,7 +1912,7 @@ class GrupoActividades extends Component
                 },
             ])
             ->when(
-                $this->tienePeriodosConfigurados && Grupo::columnaPeriodoDisponible(),
+                Grupo::columnaPeriodoDisponible() && PeriodoService::tablaDisponible(),
                 fn ($query) => $query->with('periodo')
             )
             ->whereHas('docente', function ($query) {
@@ -1782,6 +1933,7 @@ class GrupoActividades extends Component
                     $actividad->materia_nombre = $grupo->materia->nombre;
                     $actividad->semestre_grupo = $grupo->semestre;
                     $actividad->anio_grupo = $grupo->anio;
+                    $actividad->etiqueta_ciclo_grupo = $grupo->etiquetaCiclo();
 
                     return $actividad;
                 });
@@ -1892,9 +2044,14 @@ class GrupoActividades extends Component
             if ($this->tienePeriodosConfigurados && $gruposIdsPeriodo === []) {
                 $borradoresIa = collect();
             } else {
+                $relacionesBorradores = ['grupo.materia', 'guiaEstudio:id,titulo'];
+                if (Grupo::columnaPeriodoDisponible() && PeriodoService::tablaDisponible()) {
+                    $relacionesBorradores[] = 'grupo.periodo';
+                }
+
                 $borradoresIa = IaBorradorTaller::delDocente($docenteActual)
                     ->borradores()
-                    ->with(['grupo.materia', 'guiaEstudio:id,titulo'])
+                    ->with($relacionesBorradores)
                     ->when(
                         $this->tienePeriodosConfigurados,
                         fn ($query) => $query->whereIn('grupo_id', $gruposIdsPeriodo)
@@ -1940,6 +2097,18 @@ class GrupoActividades extends Component
             }
         }
 
+        $reutilizacionService = app(RecursoReutilizacionService::class);
+        $reutilizacionesPorActividad = $docenteActual !== null
+            ? $reutilizacionService->mapaEtiquetasPorOrigen(
+                (int) $docenteActual->id,
+                RecursoReutilizacion::TIPO_ACTIVIDAD,
+                $actividadesPublicadas->pluck('id')->map(static fn ($id): int => (int) $id)->all()
+            )
+            : [];
+        $tieneDestinosReutilizacion = $docenteActual !== null
+            && $this->tienePeriodosConfigurados
+            && $reutilizacionService->listarDestinosActivos($docenteActual, $this->periodoFiltroIdInt()) !== [];
+
         return view(
             'components.docente.⚡grupo-actividades',
             [
@@ -1955,6 +2124,8 @@ class GrupoActividades extends Component
                 'disponibleBorrador' => $disponibleBorrador,
                 'estudiantesGrupoBorrador' => $estudiantesGrupoBorrador,
                 'estudiantesGrupoBorradorTotal' => $estudiantesGrupoBorradorTotal,
+                'reutilizacionesPorActividad' => $reutilizacionesPorActividad,
+                'tieneDestinosReutilizacion' => $tieneDestinosReutilizacion,
             ]
         )->layout('layouts.docente');
     }

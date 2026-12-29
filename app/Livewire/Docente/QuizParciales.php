@@ -10,9 +10,12 @@ use App\Models\Evaluacion;
 use App\Models\EvaluacionDigital;
 use App\Models\EvaluacionDigitalPregunta;
 use App\Models\Grupo;
+use App\Models\RecursoReutilizacion;
 use App\Services\EvaluacionesDigitalesService;
 use App\Services\Ia\VisualizacionPdfIaService;
+use App\Services\PeriodoService;
 use App\Services\PonderacionService;
+use App\Services\RecursoReutilizacionService;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Carbon;
@@ -164,6 +167,26 @@ class QuizParciales extends Component
 
     public string $firmaPreguntas = '';
 
+    // Modal Reutilizar en otro ciclo
+    #[Locked]
+    public bool $mostrarModalReutilizar = false;
+
+    #[Locked]
+    public ?int $reutilizarEvaluacionId = null;
+
+    #[Locked]
+    public string $reutilizarEvaluacionTitulo = '';
+
+    public string $reutilizarPeriodoDestinoId = '';
+
+    public string $reutilizarGrupoDestinoId = '';
+
+    /**
+     * @var array<int, array{id: int, etiqueta: string, grupos: array<int, array{id: int, materia_id: int, nombre: string, ciclo: string}>}>
+     */
+    #[Locked]
+    public array $destinosReutilizacion = [];
+
     public function mount(): void
     {
         $this->docente();
@@ -210,6 +233,7 @@ class QuizParciales extends Component
         $this->evaluacionPublicadaId = null;
         $this->publicando = false;
         $this->huellaBorradorGuardado = '';
+        $this->cerrarModalReutilizar();
 
         $this->grupoSeleccionadoId = $this->gruposPropios()->first()?->id;
         $this->firmaPreguntas = $this->hashPreguntasAgregadas($this->preguntas);
@@ -728,8 +752,16 @@ class QuizParciales extends Component
         $eraElBorradorActivo = $this->borradorId === $borrador->id;
 
         try {
+            $borradorIdEliminado = (int) $borrador->id;
+            $archivoBorrador = (string) ($borrador->archivo ?? '');
             $borrador->delete();
-            $this->servicio()->eliminarImagenesDeEvaluacion($borrador);
+            app(RecursoReutilizacionService::class)->eliminarVinculosDeDestino(
+                RecursoReutilizacion::TIPO_EVALUACION_DIGITAL,
+                $borradorIdEliminado
+            );
+            if ($archivoBorrador === '' || ! RecursoReutilizacionService::archivoEvaluacionCompartido($archivoBorrador)) {
+                $this->servicio()->eliminarImagenesDeEvaluacion($borrador);
+            }
         } catch (\Throwable $e) {
             $this->addError(
                 'borrador',
@@ -745,6 +777,114 @@ class QuizParciales extends Component
         }
 
         session()->flash('mensaje', 'El borrador se eliminó correctamente.');
+    }
+
+    public function abrirModalReutilizar(int $evaluacionId, RecursoReutilizacionService $reutilizacionService): void
+    {
+        $docente = $this->docente();
+        $this->resetValidation('reutilizar');
+
+        $evaluacion = EvaluacionDigital::query()
+            ->with('grupo')
+            ->whereKey($evaluacionId)
+            ->whereHas('grupo', static fn ($q) => $q->where('docente_id', $docente->id))
+            ->first();
+
+        if (! $evaluacion) {
+            return;
+        }
+
+        $destinos = $reutilizacionService->listarDestinosActivos(
+            $docente,
+            $evaluacion->grupo?->periodo_id !== null ? (int) $evaluacion->grupo->periodo_id : $this->periodoFiltroIdInt()
+        );
+
+        $this->destinosReutilizacion = $destinos;
+        $this->reutilizarEvaluacionId = (int) $evaluacion->id;
+        $this->reutilizarEvaluacionTitulo = (string) $evaluacion->titulo;
+
+        $primerPeriodo = $destinos[0] ?? null;
+        $this->reutilizarPeriodoDestinoId = $primerPeriodo !== null ? (string) $primerPeriodo['id'] : '';
+        $this->reutilizarGrupoDestinoId = $this->sugerirGrupoDestinoReutilizar($primerPeriodo, $evaluacion->grupo?->materia_id);
+        $this->mostrarModalReutilizar = true;
+    }
+
+    public function updatedReutilizarPeriodoDestinoId(): void
+    {
+        $periodo = collect($this->destinosReutilizacion)->firstWhere('id', (int) $this->reutilizarPeriodoDestinoId);
+        $evaluacion = $this->reutilizarEvaluacionId !== null
+            ? EvaluacionDigital::query()->with('grupo')->find($this->reutilizarEvaluacionId)
+            : null;
+        $this->reutilizarGrupoDestinoId = $this->sugerirGrupoDestinoReutilizar(
+            is_array($periodo) ? $periodo : null,
+            $evaluacion?->grupo?->materia_id
+        );
+    }
+
+    public function cerrarModalReutilizar(): void
+    {
+        $this->mostrarModalReutilizar = false;
+        $this->reutilizarEvaluacionId = null;
+        $this->reutilizarEvaluacionTitulo = '';
+        $this->reutilizarPeriodoDestinoId = '';
+        $this->reutilizarGrupoDestinoId = '';
+        $this->destinosReutilizacion = [];
+        $this->resetValidation('reutilizar');
+    }
+
+    public function confirmarReutilizar(RecursoReutilizacionService $reutilizacionService): void
+    {
+        if ($this->reutilizarEvaluacionId === null) {
+            return;
+        }
+
+        $this->resetValidation('reutilizar');
+
+        if (! ctype_digit($this->reutilizarPeriodoDestinoId) || ! ctype_digit($this->reutilizarGrupoDestinoId)) {
+            $this->addError('reutilizar', 'Selecciona un ciclo y una asignatura destino válidos.');
+
+            return;
+        }
+
+        try {
+            $reutilizacionService->reutilizarEvaluacionDigital(
+                $this->docente(),
+                $this->reutilizarEvaluacionId,
+                (int) $this->reutilizarPeriodoDestinoId,
+                (int) $this->reutilizarGrupoDestinoId
+            );
+        } catch (ValidationException $e) {
+            $this->addError('reutilizar', collect($e->errors())->flatten()->first() ?? 'No se pudo reutilizar la evaluación.');
+
+            return;
+        }
+
+        $periodoSel = collect($this->destinosReutilizacion)->firstWhere('id', (int) $this->reutilizarPeriodoDestinoId);
+        $etiquetaDestino = is_array($periodoSel) ? (string) ($periodoSel['etiqueta'] ?? 'el nuevo ciclo') : 'el nuevo ciclo';
+
+        $this->cerrarModalReutilizar();
+        session()->flash('mensaje', "Evaluación reutilizada como borrador en {$etiquetaDestino} sin duplicar archivos.");
+    }
+
+    /**
+     * @param  array<string, mixed>|null  $periodo
+     */
+    private function sugerirGrupoDestinoReutilizar(?array $periodo, ?int $materiaId): string
+    {
+        $grupos = is_array($periodo['grupos'] ?? null) ? $periodo['grupos'] : [];
+        if ($grupos === []) {
+            return '';
+        }
+
+        if ($materiaId !== null) {
+            foreach ($grupos as $g) {
+                if ((int) ($g['materia_id'] ?? 0) === (int) $materiaId) {
+                    return (string) $g['id'];
+                }
+            }
+        }
+
+        return (string) $grupos[0]['id'];
     }
 
     public function abrirPublicacion(int $publicacionId): void
@@ -3456,8 +3596,13 @@ class QuizParciales extends Component
         $publicacionSeleccionada = null;
 
         if ($this->publicacionId !== null) {
+            $relacionesPublicacion = ['grupo.materia', 'preguntas.opciones', 'evaluacion'];
+            if (Grupo::columnaPeriodoDisponible() && PeriodoService::tablaDisponible()) {
+                $relacionesPublicacion[] = 'grupo.periodo';
+            }
+
             $publicacionSeleccionada = EvaluacionDigital::query()
-                ->with(['grupo.materia', 'preguntas.opciones', 'evaluacion'])
+                ->with($relacionesPublicacion)
                 ->whereKey($this->publicacionId)
                 ->where('estado', EvaluacionDigital::ESTADO_PUBLICADA)
                 ->whereHas('grupo.docente', function ($query) {
@@ -3540,6 +3685,21 @@ class QuizParciales extends Component
             }
         }
 
+        $reutilizacionService = app(RecursoReutilizacionService::class);
+        $idsEvaluaciones = $borradores->pluck('id')
+            ->merge($publicaciones->pluck('id'))
+            ->map(static fn ($id): int => (int) $id)
+            ->unique()
+            ->values()
+            ->all();
+        $reutilizacionesPorEvaluacion = $reutilizacionService->mapaEtiquetasPorOrigen(
+            (int) $this->docente()->id,
+            RecursoReutilizacion::TIPO_EVALUACION_DIGITAL,
+            $idsEvaluaciones
+        );
+        $tieneDestinosReutilizacion = $this->tienePeriodosConfigurados
+            && $reutilizacionService->listarDestinosActivos($this->docente(), $this->periodoFiltroIdInt()) !== [];
+
         return view('components.docente.⚡quiz-parciales', [
             'grupos' => $grupos,
             'grupoSeleccionado' => $grupoSeleccionado,
@@ -3553,6 +3713,8 @@ class QuizParciales extends Component
             'segmentosPreguntas' => $segmentosPreguntas,
             'segmentosPublicacion' => $segmentosPublicacion,
             'cambiosSinGuardar' => $this->tieneCambiosSinGuardar(),
+            'reutilizacionesPorEvaluacion' => $reutilizacionesPorEvaluacion,
+            'tieneDestinosReutilizacion' => $tieneDestinosReutilizacion,
         ])->layout('layouts.docente');
     }
 
@@ -3722,9 +3884,14 @@ class QuizParciales extends Component
 
         $docente = $this->docente();
 
+        $relacionesGrupos = ['materia'];
+        if (Grupo::columnaPeriodoDisponible() && PeriodoService::tablaDisponible()) {
+            $relacionesGrupos[] = 'periodo';
+        }
+
         $query = Grupo::query()
             ->where('docente_id', $docente->id)
-            ->with('materia');
+            ->with($relacionesGrupos);
 
         $this->aplicarFiltroPeriodoAGruposQuery($query);
 

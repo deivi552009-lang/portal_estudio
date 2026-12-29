@@ -7,12 +7,16 @@ use App\Models\Docente;
 use App\Models\Estudiante;
 use App\Models\Grupo;
 use App\Models\GuiaEstudio;
+use App\Models\RecursoReutilizacion;
 use App\Services\GuiaEstudioService;
 use App\Services\Ia\TemarioGuiaEstudioService;
+use App\Services\PeriodoService;
+use App\Services\RecursoReutilizacionService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Locked;
@@ -133,6 +137,28 @@ class GuiasEstudio extends Component
      */
     public array $formTemarioUnidades = [];
 
+    // Modal Reutilizar en otro ciclo
+    #[Locked]
+    public bool $mostrarModalReutilizar = false;
+
+    #[Locked]
+    public ?int $reutilizarGuiaId = null;
+
+    #[Locked]
+    public string $reutilizarGuiaTitulo = '';
+
+    public string $reutilizarPeriodoDestinoId = '';
+
+    public string $reutilizarGrupoDestinoId = '';
+
+    public bool $reutilizarPublicarInmediatamente = false;
+
+    /**
+     * @var array<int, array{id: int, etiqueta: string, grupos: array<int, array{id: int, materia_id: int, nombre: string, ciclo: string}>}>
+     */
+    #[Locked]
+    public array $destinosReutilizacion = [];
+
     private ?Docente $docenteCache = null;
 
     /**
@@ -157,10 +183,15 @@ class GuiasEstudio extends Component
         $this->inicializarFiltroPeriodo();
 
         if ($this->tablaExiste()) {
-            $service->purgarArchivadasExpiradas($docente->id);
+            $debeMantener = app()->runningUnitTests()
+                || Cache::add("guias_mantenimiento_docente:{$docente->id}", true, now()->addMinutes(5));
 
-            if ($this->columnaProgramacionExiste()) {
-                $service->publicarProgramadasVencidas($docente->id);
+            if ($debeMantener) {
+                $service->purgarArchivadasExpiradas($docente->id);
+
+                if ($this->columnaProgramacionExiste()) {
+                    $service->publicarProgramadasVencidas($docente->id);
+                }
             }
         }
 
@@ -199,7 +230,118 @@ class GuiasEstudio extends Component
         $this->cerrarVistaGuiaTemario();
         $this->cancelarArchivar();
         $this->cancelarEliminar();
+        $this->cerrarModalReutilizar();
         $this->resetValidation();
+    }
+
+    public function abrirModalReutilizar(int $guiaId, RecursoReutilizacionService $reutilizacionService): void
+    {
+        $docente = $this->docente();
+        $this->resetValidation('reutilizar');
+
+        $guia = GuiaEstudio::query()
+            ->with('grupo')
+            ->where('docente_id', $docente->id)
+            ->find($guiaId);
+
+        if (! $guia) {
+            return;
+        }
+
+        $destinos = $reutilizacionService->listarDestinosActivos(
+            $docente,
+            $guia->grupo?->periodo_id !== null ? (int) $guia->grupo->periodo_id : $this->periodoFiltroIdInt()
+        );
+
+        $this->destinosReutilizacion = $destinos;
+        $this->reutilizarGuiaId = (int) $guia->id;
+        $this->reutilizarGuiaTitulo = (string) $guia->titulo;
+        $this->reutilizarPublicarInmediatamente = false;
+
+        $primerPeriodo = $destinos[0] ?? null;
+        $this->reutilizarPeriodoDestinoId = $primerPeriodo !== null ? (string) $primerPeriodo['id'] : '';
+        $this->reutilizarGrupoDestinoId = $this->sugerirGrupoDestinoReutilizar($primerPeriodo, $guia->grupo?->materia_id);
+        $this->mostrarModalReutilizar = true;
+    }
+
+    public function updatedReutilizarPeriodoDestinoId(): void
+    {
+        $periodo = collect($this->destinosReutilizacion)->firstWhere('id', (int) $this->reutilizarPeriodoDestinoId);
+        $guia = $this->reutilizarGuiaId !== null
+            ? GuiaEstudio::query()->with('grupo')->find($this->reutilizarGuiaId)
+            : null;
+        $this->reutilizarGrupoDestinoId = $this->sugerirGrupoDestinoReutilizar(
+            is_array($periodo) ? $periodo : null,
+            $guia?->grupo?->materia_id
+        );
+    }
+
+    public function cerrarModalReutilizar(): void
+    {
+        $this->mostrarModalReutilizar = false;
+        $this->reutilizarGuiaId = null;
+        $this->reutilizarGuiaTitulo = '';
+        $this->reutilizarPeriodoDestinoId = '';
+        $this->reutilizarGrupoDestinoId = '';
+        $this->reutilizarPublicarInmediatamente = false;
+        $this->destinosReutilizacion = [];
+        $this->resetValidation('reutilizar');
+    }
+
+    public function confirmarReutilizar(RecursoReutilizacionService $reutilizacionService): void
+    {
+        if ($this->reutilizarGuiaId === null) {
+            return;
+        }
+
+        $this->resetValidation('reutilizar');
+
+        if (! ctype_digit($this->reutilizarPeriodoDestinoId) || ! ctype_digit($this->reutilizarGrupoDestinoId)) {
+            $this->addError('reutilizar', 'Selecciona un ciclo y una asignatura destino válidos.');
+
+            return;
+        }
+
+        try {
+            $reutilizacionService->reutilizarGuiaEstudio(
+                $this->docente(),
+                $this->reutilizarGuiaId,
+                (int) $this->reutilizarPeriodoDestinoId,
+                (int) $this->reutilizarGrupoDestinoId,
+                $this->reutilizarPublicarInmediatamente
+            );
+        } catch (ValidationException $e) {
+            $this->addError('reutilizar', collect($e->errors())->flatten()->first() ?? 'No se pudo reutilizar la guía.');
+
+            return;
+        }
+
+        $periodoSel = collect($this->destinosReutilizacion)->firstWhere('id', (int) $this->reutilizarPeriodoDestinoId);
+        $etiquetaDestino = is_array($periodoSel) ? (string) ($periodoSel['etiqueta'] ?? 'el nuevo ciclo') : 'el nuevo ciclo';
+
+        $this->cerrarModalReutilizar();
+        session()->flash('mensaje', "Guía de estudio reutilizada en {$etiquetaDestino} sin duplicar el archivo.");
+    }
+
+    /**
+     * @param  array<string, mixed>|null  $periodo
+     */
+    private function sugerirGrupoDestinoReutilizar(?array $periodo, ?int $materiaId): string
+    {
+        $grupos = is_array($periodo['grupos'] ?? null) ? $periodo['grupos'] : [];
+        if ($grupos === []) {
+            return '';
+        }
+
+        if ($materiaId !== null) {
+            foreach ($grupos as $g) {
+                if ((int) ($g['materia_id'] ?? 0) === (int) $materiaId) {
+                    return (string) $g['id'];
+                }
+            }
+        }
+
+        return (string) $grupos[0]['id'];
     }
 
     public function updatedGrupoFiltroId(mixed $valor): void
@@ -1172,6 +1314,9 @@ class GuiasEstudio extends Component
 
             if ($this->guiaTemarioId !== null) {
                 $relaciones = ['grupo.materia'];
+                if (Grupo::columnaPeriodoDisponible() && PeriodoService::tablaDisponible()) {
+                    $relaciones[] = 'grupo.periodo';
+                }
 
                 if ($tablaTemariosDisponible) {
                     $relaciones[] = 'temario';
@@ -1204,8 +1349,13 @@ class GuiasEstudio extends Component
                 if ($sinGruposEnPeriodo) {
                     $guias = collect();
                 } else {
+                    $relacionesGuias = ['grupo.materia'];
+                    if (Grupo::columnaPeriodoDisponible() && PeriodoService::tablaDisponible()) {
+                        $relacionesGuias[] = 'grupo.periodo';
+                    }
+
                     $query = GuiaEstudio::query()
-                        ->with(['grupo.materia'])
+                        ->with($relacionesGuias)
                         ->withCount('estudiantes')
                         ->where('docente_id', $docente->id)
                         ->when(
@@ -1269,6 +1419,15 @@ class GuiasEstudio extends Component
             }
         }
 
+        $reutilizacionService = app(RecursoReutilizacionService::class);
+        $reutilizacionesPorGuia = $reutilizacionService->mapaEtiquetasPorOrigen(
+            (int) $this->docente()->id,
+            RecursoReutilizacion::TIPO_GUIA_ESTUDIO,
+            $guias->pluck('id')->map(static fn ($id): int => (int) $id)->all()
+        );
+        $tieneDestinosReutilizacion = $this->tienePeriodosConfigurados
+            && $reutilizacionService->listarDestinosActivos($this->docente(), $this->periodoFiltroIdInt()) !== [];
+
         return view('components.docente.⚡guias-estudio', [
             'tablaDisponible' => $tablaDisponible,
             'tablaTemariosDisponible' => $tablaTemariosDisponible,
@@ -1282,6 +1441,8 @@ class GuiasEstudio extends Component
             'elegibilidadTemarioIa' => $elegibilidadTemarioIa,
             'estudiantesGrupoTotal' => $estudiantesGrupoTotal,
             'estudiantesGrupoModal' => $estudiantesGrupoModal,
+            'reutilizacionesPorGuia' => $reutilizacionesPorGuia,
+            'tieneDestinosReutilizacion' => $tieneDestinosReutilizacion,
         ])->layout('layouts.docente');
     }
 
@@ -1743,7 +1904,23 @@ class GuiasEstudio extends Component
             return $this->tablaExisteCache;
         }
 
-        return $this->tablaExisteCache = Schema::hasTable('guias_estudio');
+        if (app()->runningUnitTests()) {
+            return $this->tablaExisteCache = Schema::hasTable('guias_estudio');
+        }
+
+        $connection = (string) config('database.default', 'pgsql');
+        $schema = (string) config("database.connections.{$connection}.search_path", 'public');
+        $clave = "schema_has_table:{$connection}:{$schema}:guias_estudio";
+        $enCache = Cache::get($clave);
+
+        if (is_bool($enCache)) {
+            return $this->tablaExisteCache = $enCache;
+        }
+
+        $existe = Schema::hasTable('guias_estudio');
+        Cache::put($clave, $existe, $existe ? now()->addHours(12) : now()->addSeconds(30));
+
+        return $this->tablaExisteCache = $existe;
     }
 
     private function columnaProgramacionExiste(): bool
@@ -1752,8 +1929,25 @@ class GuiasEstudio extends Component
             return $this->columnaProgramacionExisteCache;
         }
 
-        return $this->columnaProgramacionExisteCache = Schema::hasColumn('guias_estudio', 'publicacion_programada')
+        if (app()->runningUnitTests()) {
+            return $this->columnaProgramacionExisteCache = Schema::hasColumn('guias_estudio', 'publicacion_programada')
+                && Schema::hasColumn('guias_estudio', 'programada_at');
+        }
+
+        $connection = (string) config('database.default', 'pgsql');
+        $schema = (string) config("database.connections.{$connection}.search_path", 'public');
+        $clave = "schema_has_cols:{$connection}:{$schema}:guias_estudio:programacion";
+        $enCache = Cache::get($clave);
+
+        if (is_bool($enCache)) {
+            return $this->columnaProgramacionExisteCache = $enCache;
+        }
+
+        $existe = Schema::hasColumn('guias_estudio', 'publicacion_programada')
             && Schema::hasColumn('guias_estudio', 'programada_at');
+        Cache::put($clave, $existe, $existe ? now()->addHours(12) : now()->addSeconds(30));
+
+        return $this->columnaProgramacionExisteCache = $existe;
     }
 
     private function tablaTemariosExiste(): bool
@@ -1762,7 +1956,23 @@ class GuiasEstudio extends Component
             return $this->tablaTemariosExisteCache;
         }
 
-        return $this->tablaTemariosExisteCache = Schema::hasTable('guia_estudio_temarios');
+        if (app()->runningUnitTests()) {
+            return $this->tablaTemariosExisteCache = Schema::hasTable('guia_estudio_temarios');
+        }
+
+        $connection = (string) config('database.default', 'pgsql');
+        $schema = (string) config("database.connections.{$connection}.search_path", 'public');
+        $clave = "schema_has_table:{$connection}:{$schema}:guia_estudio_temarios";
+        $enCache = Cache::get($clave);
+
+        if (is_bool($enCache)) {
+            return $this->tablaTemariosExisteCache = $enCache;
+        }
+
+        $existe = Schema::hasTable('guia_estudio_temarios');
+        Cache::put($clave, $existe, $existe ? now()->addHours(12) : now()->addSeconds(30));
+
+        return $this->tablaTemariosExisteCache = $existe;
     }
 
     private function docente(): Docente
@@ -1797,7 +2007,7 @@ class GuiasEstudio extends Component
             ->where('docente_id', $docente->id)
             ->with('materia')
             ->when(
-                $this->tienePeriodosConfigurados && Grupo::columnaPeriodoDisponible(),
+                Grupo::columnaPeriodoDisponible() && PeriodoService::tablaDisponible(),
                 fn (Builder $q) => $q->with('periodo')
             );
 

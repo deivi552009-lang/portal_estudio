@@ -453,7 +453,7 @@
                                     </div>
 
                                     <div class="mt-1 flex flex-wrap items-center gap-1.5 text-xs {{ $esGrupoActual ? 'text-blue-600/80' : 'text-slate-500' }}">
-                                        <span>Semestre {{ $grupoOpcion->semestre }} · {{ $grupoOpcion->anio }}</span>
+                                        <span>{{ $grupoOpcion->etiquetaCiclo() }}</span>
 
                                         <span class="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium
                                             {{ $diaOpcion !== ''
@@ -481,7 +481,7 @@
 
                 <div class="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
                     <span class="inline-block h-1.5 w-1.5 rounded-full bg-slate-400"></span>
-                    <span>Semestre {{ $grupo->semestre }} · {{ $grupo->anio }}</span>
+                    <span>{{ $grupo->etiquetaCiclo() }}</span>
                     <span class="text-slate-300">·</span>
                     <span class="inline-flex items-center gap-1 rounded-md bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium {{ $diaActual !== '' ? 'text-slate-600' : 'text-slate-400' }}">
                         {{ $diaActual !== '' ? $diaActual : 'Sin día' }}

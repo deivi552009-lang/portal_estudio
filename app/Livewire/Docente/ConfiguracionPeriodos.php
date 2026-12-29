@@ -4,6 +4,7 @@ namespace App\Livewire\Docente;
 
 use App\Models\Docente;
 use App\Models\Periodo;
+use App\Services\ContextoPeriodoDocenteService;
 use App\Services\PeriodoService;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
@@ -427,6 +428,21 @@ class ConfiguracionPeriodos extends Component
         $this->resetearFormulario($service);
         $this->cargarListado($service);
 
+        if (! $fueEdicion && $periodo->activo) {
+            session([
+                ContextoPeriodoDocenteService::SESSION_ANIO => (int) $periodo->anio,
+                ContextoPeriodoDocenteService::SESSION_PERIODO_ID => (int) $periodo->id,
+            ]);
+            session()->forget([
+                'docente_ultimo_grupo',
+                'docente_monitoreo_ultimo_grupo',
+                'docente_revision_ultimo_grupo',
+            ]);
+            ContextoPeriodoDocenteService::limpiarCacheMemoria((int) $docente->id);
+            ContextoPeriodoDocenteService::invalidarCacheNavegacionDocente((int) $docente->id);
+            $service->prepararMateriasLimpiasParaPeriodo($docente, $periodo);
+        }
+
         $accion = $fueEdicion ? 'actualizado' : 'creado';
 
         if (! $periodo->activo) {
@@ -549,8 +565,43 @@ class ConfiguracionPeriodos extends Component
             return;
         }
 
-        $periodo = $service->alternarEstado($this->docente(), $periodoId);
+        $docente = $this->docente();
+        $periodo = $service->alternarEstado($docente, $periodoId);
         $this->cargarListado($service);
+
+        session()->forget([
+            'docente_ultimo_grupo',
+            'docente_monitoreo_ultimo_grupo',
+            'docente_revision_ultimo_grupo',
+        ]);
+        ContextoPeriodoDocenteService::limpiarCacheMemoria((int) $docente->id);
+        ContextoPeriodoDocenteService::invalidarCacheNavegacionDocente((int) $docente->id);
+
+        if ($periodo->activo) {
+            session([
+                ContextoPeriodoDocenteService::SESSION_ANIO => (int) $periodo->anio,
+                ContextoPeriodoDocenteService::SESSION_PERIODO_ID => (int) $periodo->id,
+            ]);
+            $service->prepararMateriasLimpiasParaPeriodo($docente, $periodo);
+        } elseif ((int) session(ContextoPeriodoDocenteService::SESSION_PERIODO_ID, 0) === (int) $periodo->id) {
+            $otroActivo = Periodo::query()
+                ->delDocente((int) $docente->id)
+                ->activos()
+                ->orderByDesc('anio')
+                ->orderByDesc('clases_inicio')
+                ->orderByDesc('id')
+                ->first();
+
+            if ($otroActivo !== null) {
+                session([
+                    ContextoPeriodoDocenteService::SESSION_ANIO => (int) $otroActivo->anio,
+                    ContextoPeriodoDocenteService::SESSION_PERIODO_ID => (int) $otroActivo->id,
+                ]);
+                $service->prepararMateriasLimpiasParaPeriodo($docente, $otroActivo, (int) $periodo->id);
+            } else {
+                session()->forget(ContextoPeriodoDocenteService::SESSION_PERIODO_ID);
+            }
+        }
 
         if ($periodo->activo) {
             $mensaje = $periodo->esVigenteEn()

@@ -42,11 +42,7 @@
             </div>
         </div>
 
-        @if (session()->has('mensaje'))
-            <div class="mb-5 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-700">
-                {{ session('mensaje') }}
-            </div>
-        @endif
+        <x-toast-flash :mensaje="session('mensaje')" />
 
         <div class="mb-5 space-y-3">
             @include('components.docente.partials.filtro-periodo')
@@ -102,7 +98,7 @@
                             >
                                 @foreach ($grupos as $grupo)
                                     <option value="{{ $grupo->id }}">
-                                        {{ $grupo->materia->nombre }} · Semestre {{ $grupo->semestre }} · {{ $grupo->anio }}
+                                        {{ $grupo->materia->nombre }} · {{ $grupo->etiquetaCiclo() }}
                                     </option>
                                 @endforeach
                             </select>

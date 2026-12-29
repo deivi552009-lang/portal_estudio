@@ -141,27 +141,11 @@
         </div>
     @endif
 
-    {{-- BANNERS FLASH --}}
-    @if (session('mensaje_cobros'))
-        <div class="flex items-start gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
-            <svg class="mt-0.5 h-5 w-5 shrink-0 text-emerald-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <circle cx="12" cy="12" r="10"/>
-                <path d="m9 12 2 2 4-4"/>
-            </svg>
-            <p class="font-medium">{{ session('mensaje_cobros') }}</p>
-        </div>
-    @endif
-
-    @if (session('error_cobros'))
-        <div class="flex items-start gap-3 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
-            <svg class="mt-0.5 h-5 w-5 shrink-0 text-rose-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <circle cx="12" cy="12" r="10"/>
-                <line x1="12" y1="8" x2="12" y2="12"/>
-                <line x1="12" y1="16" x2="12.01" y2="16"/>
-            </svg>
-            <p class="font-medium">{{ session('error_cobros') }}</p>
-        </div>
-    @endif
+    {{-- FLASH MESSAGES (Toast) --}}
+    <x-toast-flash :mensaje="session('mensaje_cobros')" />
+    <x-toast-flash :mensaje="session('error_cobros')" tipo="error" />
+    <x-toast-flash :mensaje="session('mensaje_descuentos')" />
+    <x-toast-flash :mensaje="session('error_descuentos')" tipo="error" />
 
     {{-- BANNER CUANDO EL MÓDULO ESTÁ DESACTIVADO --}}
     @if ($tablasDisponibles && ! $moduloActivo)
@@ -361,6 +345,11 @@
                                         @if (! empty($tarifa['periodo_etiqueta']))
                                             <span class="inline-flex items-center rounded-full bg-blue-50 px-2 py-0.5 text-[10px] font-medium text-blue-700 ring-1 ring-inset ring-blue-100">
                                                 {{ $tarifa['periodo_etiqueta'] }}
+                                            </span>
+                                        @endif
+                                        @if (! empty($tarifa['programa_nombre']))
+                                            <span class="inline-flex items-center rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-medium text-indigo-700 ring-1 ring-inset ring-indigo-100">
+                                                {{ $tarifa['programa_nombre'] }}
                                             </span>
                                         @endif
                                     </div>
@@ -815,6 +804,26 @@
                         @error('tarifaTipo') <p class="text-xs text-rose-600">{{ $message }}</p> @enderror
                     </div>
 
+                    @if (count($programasActivos) > 0 && ! $esTarifaMensualidad)
+                        <div class="space-y-1">
+                            <label for="tarifa-programa" class="block text-xs font-semibold text-slate-700">Programa / Curso asociado <span class="font-normal text-slate-400">(opcional)</span></label>
+                            <select
+                                id="tarifa-programa"
+                                wire:model.live="tarifaProgramaId"
+                                class="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm text-slate-800 focus:border-[#2563EB] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20"
+                            >
+                                <option value="">Sin programa asociado</option>
+                                @foreach ($programasActivos as $progAct)
+                                    <option value="{{ $progAct['id'] }}">
+                                        {{ $progAct['nombre'] }}@if ((int) ($progAct['valor_cop'] ?? 0) > 0) — {{ CobrosPresentacion::formatearCop((int) $progAct['valor_cop']) }}@endif
+                                    </option>
+                                @endforeach
+                            </select>
+                            <p class="text-[11px] text-slate-500">Al seleccionar un programa se precargan su ciclo, valor y alcance.</p>
+                            @error('tarifaProgramaId') <p class="text-xs text-rose-600">{{ $message }}</p> @enderror
+                        </div>
+                    @endif
+
                     @if ($usaPeriodoTarifa)
                         <div class="space-y-1">
                             <label for="tarifa-periodo" class="block text-xs font-semibold text-slate-700">Ciclo / Período activo</label>
@@ -932,6 +941,9 @@
                             >
                                 <option value="{{ TarifaCobro::ALCANCE_TODOS_GRUPOS }}">Todos los grupos</option>
                                 <option value="{{ TarifaCobro::ALCANCE_GRUPO_ESPECIFICO }}">Grupo específico</option>
+                                @if (count($programasActivos) > 0)
+                                    <option value="{{ TarifaCobro::ALCANCE_PROGRAMA }}">Programa / Curso específico</option>
+                                @endif
                                 <option value="{{ TarifaCobro::ALCANCE_OPCIONAL_INSCRIPCION }}">Opcional / Inscripción</option>
                                 <option value="{{ TarifaCobro::ALCANCE_SOLICITUD_INDIVIDUAL }}">Por solicitud individual</option>
                             </select>
@@ -952,6 +964,21 @@
                                     @endforeach
                                 </select>
                                 @error('tarifaGrupoId') <p class="text-xs text-rose-600">{{ $message }}</p> @enderror
+                            </div>
+                        @elseif ($tarifaAlcance === TarifaCobro::ALCANCE_PROGRAMA && $esTarifaMensualidad && count($programasActivos) > 0)
+                            <div class="space-y-1">
+                                <label for="tarifa-programa-alcance" class="block text-xs font-semibold text-slate-700">Seleccionar programa</label>
+                                <select
+                                    id="tarifa-programa-alcance"
+                                    wire:model.live="tarifaProgramaId"
+                                    class="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm text-slate-800 focus:border-[#2563EB] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20"
+                                >
+                                    <option value="">Selecciona un programa...</option>
+                                    @foreach ($programasActivos as $progAct)
+                                        <option value="{{ $progAct['id'] }}">{{ $progAct['nombre'] }}</option>
+                                    @endforeach
+                                </select>
+                                @error('tarifaProgramaId') <p class="text-xs text-rose-600">{{ $message }}</p> @enderror
                             </div>
                         @elseif ($esTarifaMensualidad)
                             <div class="space-y-1">
@@ -1392,17 +1419,6 @@
                 </div>
 
                 <div class="flex-1 overflow-y-auto px-6 py-5">
-                    @if (session('mensaje_descuentos'))
-                        <div class="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-medium text-emerald-700">
-                            {{ session('mensaje_descuentos') }}
-                        </div>
-                    @endif
-                    @if (session('error_descuentos'))
-                        <div class="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs font-medium text-rose-700">
-                            {{ session('error_descuentos') }}
-                        </div>
-                    @endif
-
                     <div class="grid grid-cols-1 gap-6 lg:grid-cols-12">
                         {{-- Formulario --}}
                         <form wire:submit="guardarDescuento" class="space-y-4 lg:col-span-6">
@@ -1998,6 +2014,90 @@
                                 @error('pagoConceptoKey') <p class="text-xs text-rose-600">{{ $message }}</p> @enderror
                             </div>
 
+                            @php
+                                $esConceptoMatriculaPago = $estSel !== null
+                                    && $conceptoSeleccionado !== null
+                                    && CobrosService::esConceptoQueIncluyeMatricula(
+                                        (string) ($conceptoSeleccionado['tarifa_tipo'] ?? ''),
+                                        (string) ($conceptoSeleccionado['tarifa_nombre'] ?? $conceptoSeleccionado['etiqueta'] ?? '')
+                                    );
+                            @endphp
+
+                            @if ($esConceptoMatriculaPago && $programasActivos !== [])
+                                <div wire:key="bloque-programa-matricula-pago" class="space-y-3 rounded-2xl border border-indigo-200 bg-indigo-50/40 p-3.5">
+                                    <div class="space-y-1.5">
+                                        <label for="pago-programa" class="block text-xs font-semibold uppercase tracking-wide text-indigo-900">
+                                            Programa o curso a matricular
+                                        </label>
+                                        <select
+                                            id="pago-programa"
+                                            wire:model.live="pagoProgramaId"
+                                            class="w-full rounded-xl border border-indigo-200 bg-white px-3.5 py-2.5 text-sm text-slate-800 focus:border-[#2563EB] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20"
+                                        >
+                                            <option value="">Selecciona un programa o curso...</option>
+                                            @foreach ($programasActivos as $progOpt)
+                                                <option value="{{ $progOpt['id'] }}">
+                                                    {{ $progOpt['nombre'] }}@if (! empty($progOpt['periodo_etiqueta'])) · {{ $progOpt['periodo_etiqueta'] }}@endif
+                                                </option>
+                                            @endforeach
+                                        </select>
+                                        @error('pagoProgramaId') <p class="text-xs text-rose-600">{{ $message }}</p> @enderror
+                                    </div>
+
+                                    @if (is_array($programaSeleccionadoPago))
+                                        <div class="rounded-xl border border-indigo-100 bg-white p-3 text-xs">
+                                            <div class="flex flex-wrap items-start justify-between gap-2">
+                                                <div class="min-w-0 space-y-0.5">
+                                                    <p class="font-bold text-slate-900">{{ $programaSeleccionadoPago['nombre'] }}</p>
+                                                    <p class="text-[11px] text-slate-500">
+                                                        {{ $programaSeleccionadoPago['modalidad_etiqueta'] ?? $programaSeleccionadoPago['modalidad_badge'] ?? '' }}
+                                                        @if (! empty($programaSeleccionadoPago['periodo_etiqueta']))
+                                                            · {{ $programaSeleccionadoPago['periodo_etiqueta'] }}
+                                                        @endif
+                                                    </p>
+                                                </div>
+                                                @if ((int) ($programaSeleccionadoPago['valor_cop'] ?? 0) > 0)
+                                                    <span class="inline-flex shrink-0 items-center rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-bold text-emerald-700">
+                                                        Tarifa: {{ CobrosPresentacion::formatearCop((int) $programaSeleccionadoPago['valor_cop'], true) }}
+                                                    </span>
+                                                @endif
+                                            </div>
+
+                                            @if (! empty($programaSeleccionadoPago['duracion_etiqueta']))
+                                                <p class="mt-1.5 text-[11px] font-medium text-indigo-800">
+                                                    Duración: <strong>{{ $programaSeleccionadoPago['duracion_etiqueta'] }}</strong>
+                                                </p>
+                                            @endif
+                                        </div>
+
+                                        @if ((bool) ($programaSeleccionadoPago['usa_duracion_programa'] ?? false) && (int) ($programaSeleccionadoPago['duracion_ciclos'] ?? 0) > 0)
+                                            @php
+                                                $unidadCicloMatricula = (string) ($programaSeleccionadoPago['unidad_duracion_singular'] ?? 'Semestre');
+                                                $maxCiclosMatricula = (int) $programaSeleccionadoPago['duracion_ciclos'];
+                                            @endphp
+                                            <div wire:key="selector-ciclo-cursando-matricula" class="space-y-1.5">
+                                                <label for="pago-ciclo-cursando" class="block text-xs font-semibold text-indigo-900">
+                                                    {{ $unidadCicloMatricula }}
+                                                </label>
+                                                <select
+                                                    id="pago-ciclo-cursando"
+                                                    wire:model.live="pagoCicloCursando"
+                                                    class="w-full rounded-xl border border-indigo-200 bg-white px-3.5 py-2 text-sm text-slate-800 focus:border-[#2563EB] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20"
+                                                >
+                                                    @for ($n = 1; $n <= $maxCiclosMatricula; $n++)
+                                                        <option value="{{ $n }}">{{ $n }}</option>
+                                                    @endfor
+                                                </select>
+                                                <p class="text-[11px] text-indigo-700">
+                                                    Selecciona a qué {{ mb_strtolower($unidadCicloMatricula, 'UTF-8') }} (de {{ $maxCiclosMatricula }}) se matricula el estudiante.
+                                                </p>
+                                                @error('pagoCicloCursando') <p class="text-xs text-rose-600">{{ $message }}</p> @enderror
+                                            </div>
+                                        @endif
+                                    @endif
+                                </div>
+                            @endif
+
                             @if ($bloqueadoPorMatricula)
                                 <div role="alert" wire:key="alerta-matricula-requerida" class="flex items-start gap-2.5 rounded-2xl border border-rose-300 bg-rose-50 p-3.5 text-xs text-rose-900">
                                     <svg class="mt-0.5 h-4 w-4 shrink-0 text-rose-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -2422,6 +2522,23 @@
                                             @endif
                                         </div>
 
+                                        @if (! empty($resumenEstudiantePago['inscripcion_programa']))
+                                            @php
+                                                $insProgRes = $resumenEstudiantePago['inscripcion_programa'];
+                                            @endphp
+                                            <div class="flex items-center justify-between gap-2 border-t border-slate-100 pt-2">
+                                                <span class="text-slate-600">Programa inscrito</span>
+                                                <div class="flex flex-wrap items-center justify-end gap-1.5 text-right">
+                                                    <span class="font-semibold text-slate-800">{{ $insProgRes['programa_nombre'] ?? '' }}</span>
+                                                    @if (! empty($insProgRes['nivel_etiqueta']))
+                                                        <span class="rounded-full bg-indigo-100 px-2 py-0.5 text-[10px] font-bold text-indigo-700">
+                                                            {{ $insProgRes['nivel_etiqueta'] }}
+                                                        </span>
+                                                    @endif
+                                                </div>
+                                            </div>
+                                        @endif
+
                                         @if (! $periodoSoloLectura && ! empty($resumenEstudiantePago['cobro_matricula_pendiente_id']) && (int) ($resumenEstudiantePago['saldo_matricula'] ?? 0) > 0)
                                             <button
                                                 type="button"
@@ -2652,16 +2769,30 @@
                     </div>
 
                     <div class="space-y-2 rounded-xl border border-slate-200 bg-slate-50/60 p-4 text-xs">
-                        <div class="flex justify-between">
+                        <div class="flex justify-between gap-2">
                             <span class="text-slate-500">Concepto</span>
-                            <span class="font-semibold text-slate-900">{{ $reciboPreview['concepto'] ?? '' }}</span>
+                            <span class="text-right font-semibold text-slate-900">{{ $reciboPreview['concepto'] ?? '' }}</span>
                         </div>
-                        <div class="flex justify-between">
+                        @if (! empty($reciboPreview['programa_nombre']))
+                            <div class="flex justify-between gap-2">
+                                <span class="text-slate-500">Programa / Curso</span>
+                                <span class="text-right font-semibold text-slate-900">
+                                    {{ $reciboPreview['programa_nombre'] }}@if (! empty($reciboPreview['programa_nivel'])) — {{ $reciboPreview['programa_nivel'] }}@elseif (! empty($reciboPreview['programa_duracion'])) ({{ $reciboPreview['programa_duracion'] }})@endif
+                                </span>
+                            </div>
+                        @endif
+                        @if (! ($reciboPreview['es_pago_matricula'] ?? false) && ! empty($reciboPreview['asignaturas_label']))
+                            <div class="flex justify-between gap-2">
+                                <span class="text-slate-500">Asignatura(s)</span>
+                                <span class="text-right font-medium text-slate-800">{{ $reciboPreview['asignaturas_label'] }}</span>
+                            </div>
+                        @endif
+                        <div class="flex justify-between gap-2">
                             <span class="text-slate-500">Tipo de pago</span>
                             <span class="font-semibold text-slate-800">{{ $reciboPreview['tipo_pago_etiqueta'] ?? '' }}</span>
                         </div>
                         @if (! empty($reciboPreview['referencia']))
-                            <div class="flex justify-between">
+                            <div class="flex justify-between gap-2">
                                 <span class="text-slate-500">Referencia</span>
                                 <span class="font-semibold text-slate-800">{{ $reciboPreview['referencia'] }}</span>
                             </div>
@@ -2671,20 +2802,35 @@
                             <span class="font-medium text-slate-800">{{ CobrosPresentacion::formatearCop((int) ($reciboPreview['valor_base'] ?? 0), true) }}</span>
                         </div>
                         @if ((int) ($reciboPreview['beca_monto'] ?? 0) > 0)
-                            <div class="flex justify-between text-violet-700">
+                            <div class="flex justify-between gap-2 text-violet-700">
                                 <span>Beca{{ ! empty($reciboPreview['beca_nombre']) ? ' ('.$reciboPreview['beca_nombre'].')' : '' }}</span>
-                                <span class="font-semibold">-{{ CobrosPresentacion::formatearCop((int) $reciboPreview['beca_monto'], true) }}</span>
+                                <span class="shrink-0 font-semibold">-{{ CobrosPresentacion::formatearCop((int) $reciboPreview['beca_monto'], true) }}</span>
+                            </div>
+                        @else
+                            <div class="flex justify-between gap-2 text-slate-500">
+                                <span>Beca</span>
+                                <span>No aplica</span>
                             </div>
                         @endif
                         @if ((int) ($reciboPreview['descuento_monto'] ?? 0) > 0)
-                            <div class="flex justify-between text-emerald-700">
+                            <div class="flex justify-between gap-2 text-emerald-700">
                                 <span>Descuento{{ ! empty($reciboPreview['descuento_nombre']) ? ' ('.$reciboPreview['descuento_nombre'].')' : '' }}</span>
-                                <span class="font-semibold">-{{ CobrosPresentacion::formatearCop((int) $reciboPreview['descuento_monto'], true) }}</span>
+                                <span class="shrink-0 font-semibold">-{{ CobrosPresentacion::formatearCop((int) $reciboPreview['descuento_monto'], true) }}</span>
+                            </div>
+                        @else
+                            <div class="flex justify-between gap-2 text-slate-500">
+                                <span>Descuento</span>
+                                <span>No aplica</span>
                             </div>
                         @endif
-                        <div class="flex justify-between border-t border-slate-200 pt-2 text-sm font-bold text-slate-900">
-                            <span>Monto pagado</span>
-                            <span class="text-emerald-600">{{ CobrosPresentacion::formatearCop((int) ($reciboPreview['monto_pagado'] ?? 0), true) }}</span>
+                        <div class="flex items-start justify-between gap-2 border-t border-slate-200 pt-2 text-sm font-bold text-slate-900">
+                            <div>
+                                <span>Monto pagado</span>
+                                @if (! empty($reciboPreview['monto_pagado_letras']))
+                                    <p class="text-[11px] font-normal text-slate-500">{{ $reciboPreview['monto_pagado_letras'] }}</p>
+                                @endif
+                            </div>
+                            <span class="shrink-0 text-emerald-600">{{ CobrosPresentacion::formatearCop((int) ($reciboPreview['monto_pagado'] ?? 0), true) }}</span>
                         </div>
                         <div class="flex justify-between text-slate-500">
                             <span>Saldo restante</span>

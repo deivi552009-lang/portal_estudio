@@ -2,7 +2,6 @@
 
 namespace App\Services;
 
-use App\Models\ConfiguracionCobro;
 use App\Models\Estudiante;
 use App\Models\Grupo;
 use Illuminate\Support\Facades\DB;
@@ -12,13 +11,7 @@ class GrupoEstudiantesService
 {
     public function cobrosActivoParaDocente(int $docenteId): bool
     {
-        if ($docenteId <= 0 || ! CobrosService::tablasDisponibles()) {
-            return false;
-        }
-
-        return (bool) (ConfiguracionCobro::query()
-            ->where('docente_id', $docenteId)
-            ->value('modulo_activo') ?? false);
+        return CobrosService::moduloActivoParaDocente($docenteId);
     }
 
     /**

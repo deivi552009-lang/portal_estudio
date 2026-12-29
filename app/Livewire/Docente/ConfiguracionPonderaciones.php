@@ -8,6 +8,8 @@ use App\Models\Docente;
 use App\Models\Evaluacion;
 use App\Models\EvaluacionDigital;
 use App\Models\Grupo;
+use App\Models\Periodo;
+use App\Services\PeriodoService;
 use App\Services\PonderacionService;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
@@ -48,6 +50,7 @@ class ConfiguracionPonderaciones extends Component
             : null;
 
         $this->inicializarFiltroPeriodo($grupoContexto);
+        $this->sincronizarMateriasLimpiasDelPeriodoActual();
 
         $grupos = $this->gruposPropios();
 
@@ -67,6 +70,7 @@ class ConfiguracionPonderaciones extends Component
         $this->gruposPropiosCache = null;
         $this->evaluacionEliminarModal = null;
         $this->resetValidation();
+        $this->sincronizarMateriasLimpiasDelPeriodoActual();
 
         $grupos = $this->gruposPropios();
         $this->alcance = $grupos->isNotEmpty()
@@ -74,6 +78,37 @@ class ConfiguracionPonderaciones extends Component
             : 'todos';
 
         $this->reiniciarFilas();
+    }
+
+    private function sincronizarMateriasLimpiasDelPeriodoActual(): void
+    {
+        if (
+            ! $this->tienePeriodosConfigurados
+            || $this->periodoSoloLectura
+            || ! Grupo::columnaPeriodoDisponible()
+            || ! PeriodoService::tablaDisponible()
+        ) {
+            return;
+        }
+
+        $periodoId = $this->periodoFiltroIdInt();
+        $docente = $this->docente();
+
+        if ($periodoId === null) {
+            return;
+        }
+
+        $periodo = Periodo::query()
+            ->delDocente((int) $docente->id)
+            ->whereKey($periodoId)
+            ->first();
+
+        if (! $periodo || ! $periodo->estaActivo() || $periodo->materiasInicializadas()) {
+            return;
+        }
+
+        app(PeriodoService::class)->prepararMateriasLimpiasParaPeriodo($docente, $periodo);
+        $this->gruposPropiosCache = null;
     }
 
     public function updatedAlcance(string $valor): void

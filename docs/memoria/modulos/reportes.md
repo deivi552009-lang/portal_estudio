@@ -1,5 +1,5 @@
 # Reportes y Configuración de Inasistencias
-Última actualización: 2026-12-27
+Última actualización: 2026-12-29
 
 ## Qué hace
 Conecta la comunicación académica bidireccional entre estudiantes, docentes y administración junto con las reglas de riesgo por inasistencias:
@@ -50,6 +50,11 @@ Conecta la comunicación académica bidireccional entre estudiantes, docentes y 
 ## Actualización 2026-12-27 (`DESTINATARIO_TODOS_GRUPOS`, filtro por período y solo lectura)
 - `ReporteDocente` incorpora `DESTINATARIO_TODOS_GRUPOS = 'todos_grupos'` (incluido en `DESTINATARIOS`); soportado en `ReporteDocenteService` (`crearDesdeDocente()`, invalidación de caché a todos los estudiantes del docente, toasts y `aplicarFiltroVisiblesParaEstudiante()`), `ReportePresentacion` (etiqueta `Todos los grupos` y badge), `ReporteDocenteSoporteController` (autorización a estudiantes inscritos en cualquier grupo del docente emisor) y `Estudiante\Reportes` (`Todos los grupos`). Pruebas ampliadas en `tests/Feature/Docente/CentroReportesDocenteTest.php`.
 - `Docente\Reportes` integra `ConFiltroPeriodoDocente`, `filtro-periodo.blade.php` y `banner-solo-lectura.blade.php` para filtrar por período y operar en modo solo lectura cuando el ciclo está cerrado.
+
+## Actualización 2026-12-29 (aislamiento estricto por ciclo, etiquetas y toasts)
+- **Configuración de Inasistencias aislada por ciclo:** `ConfiguracionInasistencias` incorpora `ConFiltroPeriodoDocente` (`inicializarFiltroPeriodo()` / `alCambiarPeriodoFiltro()`), y `ConfiguracionInasistenciasService::cargarResumenAsistenciasDocente()` acepta `?int $periodoId` para simular únicamente sobre el ciclo seleccionado.
+- **Reportes generales (`grupo_id = null`) aislados por ciclo:** `Docente\Reportes` resuelve la ventana de fechas del período seleccionado (`resolverVentanaFechasPeriodo()`), evitando mezclar reportes generales de otros ciclos, y unifica `$grupo->etiquetaCiclo()` con eager-loading de `periodo`.
+- **Toasts globales:** `<x-toast-flash />` integrado en `⚡configuracion-inasistencias.blade.php`, `⚡reportes.blade.php` (docente) y `estudiante/⚡reportes.blade.php`.
 
 ## Estado
 **Cerrado e integrado en `main` (2026-12-16).** Migraciones `2026_12_16_000004..000007` reportadas como aplicadas en Supabase (`[Reportado por el usuario]`). Queda pendiente diseñar la interfaz de perfil docente para editar `docentes.area` (`[Diseño pendiente]`) y definir una futura vista administrativa institucional para los reportes dirigidos o copiados a Administración.

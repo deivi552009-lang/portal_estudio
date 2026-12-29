@@ -68,6 +68,11 @@ trait ConFiltroPeriodoDocente
         }
 
         $anio = is_numeric($valor) ? (int) $valor : null;
+        session()->forget([
+            'docente_ultimo_grupo',
+            'docente_monitoreo_ultimo_grupo',
+            'docente_revision_ultimo_grupo',
+        ]);
         $contexto = app(ContextoPeriodoDocenteService::class)->resolverContexto($docente, $anio, null, true);
         $this->aplicarContextoPeriodo($contexto);
         $this->alCambiarPeriodoFiltro();
@@ -82,6 +87,11 @@ trait ConFiltroPeriodoDocente
         }
 
         $periodoId = is_numeric($valor) ? (int) $valor : null;
+        session()->forget([
+            'docente_ultimo_grupo',
+            'docente_monitoreo_ultimo_grupo',
+            'docente_revision_ultimo_grupo',
+        ]);
         $contexto = app(ContextoPeriodoDocenteService::class)->resolverContexto($docente, null, $periodoId, true);
         $this->aplicarContextoPeriodo($contexto);
         $this->alCambiarPeriodoFiltro();

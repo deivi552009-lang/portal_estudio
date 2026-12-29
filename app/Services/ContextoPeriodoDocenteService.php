@@ -6,12 +6,133 @@ use App\Models\Docente;
 use App\Models\Grupo;
 use App\Models\Periodo;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
 
 class ContextoPeriodoDocenteService
 {
     public const SESSION_ANIO = 'docente_filtro_anio';
 
     public const SESSION_PERIODO_ID = 'docente_filtro_periodo_id';
+
+    /**
+     * @var array<int, Collection<int, Periodo>>
+     */
+    private static array $periodosPorDocenteCache = [];
+
+    public static function limpiarCacheMemoria(?int $docenteId = null): void
+    {
+        if ($docenteId === null) {
+            self::$periodosPorDocenteCache = [];
+
+            return;
+        }
+
+        unset(self::$periodosPorDocenteCache[$docenteId]);
+    }
+
+    public static function invalidarCacheNavegacionDocente(int $docenteId): void
+    {
+        if ($docenteId <= 0) {
+            return;
+        }
+
+        Cache::put(
+            self::claveVersionNavDocente($docenteId),
+            uniqid('nav_', true),
+            now()->addDays(7)
+        );
+    }
+
+    private static function claveVersionNavDocente(int $docenteId): string
+    {
+        return "docente_nav_version:{$docenteId}";
+    }
+
+    /**
+     * Retorna los períodos del docente memoizados durante la petición actual.
+     *
+     * @return Collection<int, Periodo>
+     */
+    public function periodosDeDocente(Docente $docente): Collection
+    {
+        if (! PeriodoService::tablaDisponible()) {
+            return collect();
+        }
+
+        $docenteId = (int) $docente->id;
+
+        if (! app()->runningUnitTests() && isset(self::$periodosPorDocenteCache[$docenteId])) {
+            return self::$periodosPorDocenteCache[$docenteId];
+        }
+
+        $periodos = Periodo::query()
+            ->delDocente($docenteId)
+            ->orderByDesc('anio')
+            ->orderByDesc('activo')
+            ->orderByDesc('clases_inicio')
+            ->orderByDesc('id')
+            ->get();
+
+        if (! app()->runningUnitTests()) {
+            self::$periodosPorDocenteCache[$docenteId] = $periodos;
+        }
+
+        return $periodos;
+    }
+
+    /**
+     * Resuelve y cachea en archivo el ID del grupo por defecto para el sidebar docente.
+     */
+    public static function resolverGrupoNavIdDocente(
+        Docente $docente,
+        mixed $candidatoGrupoId,
+        ?int $periodoFiltroId,
+        bool $filtrarPorPeriodo
+    ): ?int {
+        $docenteId = (int) $docente->id;
+        $candidatoId = is_numeric($candidatoGrupoId) ? (int) $candidatoGrupoId : null;
+
+        $resolver = static function () use ($docente, $candidatoId, $periodoFiltroId, $filtrarPorPeriodo): ?int {
+            $grupoNavId = null;
+
+            if ($candidatoId !== null && $candidatoId > 0) {
+                $queryCandidato = $docente->grupos()->whereKey($candidatoId);
+                if ($filtrarPorPeriodo && $periodoFiltroId !== null) {
+                    $queryCandidato->where('periodo_id', $periodoFiltroId);
+                }
+                $grupoNavId = $queryCandidato->value('id');
+            }
+
+            if (! $grupoNavId) {
+                $queryFallback = $docente->grupos();
+                if ($filtrarPorPeriodo && $periodoFiltroId !== null) {
+                    $queryFallback->where('periodo_id', $periodoFiltroId);
+                }
+                $grupoNavId = $queryFallback
+                    ->orderByDesc('anio')
+                    ->orderBy('semestre')
+                    ->orderBy('id')
+                    ->value('id');
+            }
+
+            return $grupoNavId !== null ? (int) $grupoNavId : null;
+        };
+
+        if (app()->runningUnitTests()) {
+            return $resolver();
+        }
+
+        $version = (string) Cache::get(self::claveVersionNavDocente($docenteId), 'n0');
+        $periodoKey = ($filtrarPorPeriodo && $periodoFiltroId !== null) ? (string) $periodoFiltroId : 'all';
+        $candKey = $candidatoId !== null ? (string) $candidatoId : 'none';
+        $clave = "docente_grupo_nav:{$version}:{$docenteId}:{$periodoKey}:{$candKey}";
+
+        $resultado = Cache::remember($clave, now()->addMinutes(5), static function () use ($resolver): int {
+            return $resolver() ?? 0;
+        });
+
+        return $resultado > 0 ? (int) $resultado : null;
+    }
 
     /**
      * Resuelve el año y período/ciclo seleccionados para el docente,
@@ -41,13 +162,7 @@ class ContextoPeriodoDocenteService
             return $this->contextoVacio();
         }
 
-        $periodos = Periodo::query()
-            ->delDocente((int) $docente->id)
-            ->orderByDesc('anio')
-            ->orderByDesc('activo')
-            ->orderByDesc('clases_inicio')
-            ->orderByDesc('id')
-            ->get();
+        $periodos = $this->periodosDeDocente($docente);
 
         if ($periodos->isEmpty()) {
             return $this->contextoVacio();

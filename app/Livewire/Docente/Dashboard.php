@@ -2,13 +2,18 @@
 
 namespace App\Livewire\Docente;
 
+use App\Livewire\Docente\Concerns\ConFiltroPeriodoDocente;
 use App\Models\Actividad;
+use App\Models\Grupo;
+use App\Services\PeriodoService;
 use Illuminate\Support\Facades\Auth;
 use Livewire\Attributes\On;
 use Livewire\Component;
 
 class Dashboard extends Component
 {
+    use ConFiltroPeriodoDocente;
+
     public $grupos;
 
     public int $totalEstudiantes = 0;
@@ -16,6 +21,12 @@ class Dashboard extends Component
     public int $totalTalleres = 0;
 
     public function mount(): void
+    {
+        $this->inicializarFiltroPeriodo();
+        $this->cargarResumen();
+    }
+
+    protected function alCambiarPeriodoFiltro(): void
     {
         $this->cargarResumen();
     }
@@ -33,13 +44,19 @@ class Dashboard extends Component
     {
         $docente = Auth::user()?->docente;
 
+        $relaciones = [
+            'materia',
+            'estudiantes',
+        ];
+
+        if (Grupo::columnaPeriodoDisponible() && PeriodoService::tablaDisponible()) {
+            $relaciones[] = 'periodo';
+        }
+
         $this->grupos = $docente
-            ? $docente->grupos()
-                ->with([
-                    'materia',
-                    'estudiantes',
-                ])
-                ->get()
+            ? $this->aplicarFiltroPeriodoAGruposQuery(
+                $docente->grupos()->with($relaciones)
+            )->get()
             : collect();
 
         if ($docente) {
@@ -51,20 +68,17 @@ class Dashboard extends Component
             ->unique('id')
             ->count();
 
-        $this->totalTalleres = Actividad::query()
-            ->whereHas('grupo', function ($query) {
-                $query->whereHas('docente', function ($query) {
-                    $query->where('user_id', Auth::id());
-                });
-            })
-            ->get()
-            ->filter(function (Actividad $actividad) {
-                // La comparación es insensible a mayúsculas
-                // (PostgreSQL distingue 'Taller' de 'taller').
-                // Usa la misma convención que el dashboard del estudiante.
-                return mb_strtolower($actividad->tipo, 'UTF-8') === 'taller';
-            })
-            ->count();
+        $grupoIds = $this->grupos->pluck('id')->all();
+
+        $this->totalTalleres = ($docente && $grupoIds !== [])
+            ? Actividad::query()
+                ->whereIn('grupo_id', $grupoIds)
+                ->get()
+                ->filter(function (Actividad $actividad) {
+                    return mb_strtolower($actividad->tipo, 'UTF-8') === 'taller';
+                })
+                ->count()
+            : 0;
     }
 
     public function render()

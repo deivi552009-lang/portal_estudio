@@ -31,6 +31,12 @@ class Periodo extends Model
         self::TIPO_CURSOS_CORTOS,
     ];
 
+    public const TIPOS_CON_DURACION_PROGRAMA = [
+        self::TIPO_SEMESTRAL,
+        self::TIPO_TRIMESTRAL,
+        self::TIPO_CUATRIMESTRAL,
+    ];
+
     public const MATRICULA_FECHAS_FIJAS = 'fechas_fijas';
 
     public const MATRICULA_INSCRIPCION_CONTINUA = 'inscripcion_continua';
@@ -105,6 +111,11 @@ class Periodo extends Model
     public function grupos(): HasMany
     {
         return $this->hasMany(Grupo::class, 'periodo_id');
+    }
+
+    public function programas(): HasMany
+    {
+        return $this->hasMany(Programa::class, 'periodo_id');
     }
 
     public function actasCierre(): HasMany
@@ -188,6 +199,31 @@ class Periodo extends Model
     {
         return $this->tipo_ciclo === self::TIPO_ANUAL_MODULAR
             && $this->tipo_matricula === self::MATRICULA_INSCRIPCION_CONTINUA;
+    }
+
+    public function usaDuracionPrograma(): bool
+    {
+        return in_array((string) $this->tipo_ciclo, self::TIPOS_CON_DURACION_PROGRAMA, true);
+    }
+
+    public function unidadDuracionSingular(): ?string
+    {
+        return match ((string) $this->tipo_ciclo) {
+            self::TIPO_SEMESTRAL => 'Semestre',
+            self::TIPO_TRIMESTRAL => 'Trimestre',
+            self::TIPO_CUATRIMESTRAL => 'Cuatrimestre',
+            default => null,
+        };
+    }
+
+    public function unidadDuracionPlural(): ?string
+    {
+        return match ((string) $this->tipo_ciclo) {
+            self::TIPO_SEMESTRAL => 'semestres',
+            self::TIPO_TRIMESTRAL => 'trimestres',
+            self::TIPO_CUATRIMESTRAL => 'cuatrimestres',
+            default => null,
+        };
     }
 
     public function tieneMatriculaExtraordinariaConfigurada(): bool

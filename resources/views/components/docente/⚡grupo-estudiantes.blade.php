@@ -15,11 +15,11 @@
 
             <div>
                 <h1 class="text-2xl font-bold text-gray-800">
-                    Gestión de grupos
+                    Gestión de asignaturas
                 </h1>
 
                 <p class="mt-1 text-sm text-gray-500">
-                    Crea, edita y administra tus grupos y estudiantes.
+                    Crea, edita y administra tus asignaturas y estudiantes.
                 </p>
             </div>
 
@@ -44,7 +44,7 @@
                     class="inline-flex items-center justify-center gap-2 rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-500 disabled:shadow-none"
                 >
                     <span class="text-lg leading-none">+</span>
-                    Nuevo grupo
+                    Nueva asignatura
                 </button>
             </div>
 
@@ -68,18 +68,10 @@
 
 
         {{-- ====================================================== --}}
-        {{-- MENSAJE                                                --}}
+        {{-- MENSAJE (Toast)                                        --}}
         {{-- ====================================================== --}}
 
-        @if (session()->has('mensaje'))
-
-            <div
-                class="mb-6 rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-700"
-            >
-                {{ session('mensaje') }}
-            </div>
-
-        @endif
+        <x-toast-flash :mensaje="session('mensaje')" />
 
 
         {{-- ====================================================== --}}
@@ -112,9 +104,9 @@
                             <h2 class="text-lg font-bold text-gray-800">
 
                                 @if ($grupoEditandoId)
-                                    EDITAR GRUPO
+                                    EDITAR ASIGNATURA
                                 @else
-                                    CREAR NUEVO GRUPO
+                                    CREAR NUEVA ASIGNATURA
                                 @endif
 
                             </h2>
@@ -122,9 +114,9 @@
                             <p class="mt-1 text-sm text-gray-500">
 
                                 @if ($grupoEditandoId)
-                                    Modifica los datos del grupo seleccionado.
+                                    Modifica los datos de la asignatura seleccionada.
                                 @else
-                                    Registra la asignatura y el horario del grupo.
+                                    Registra la asignatura y su horario de clase.
                                 @endif
 
                             </p>
@@ -156,6 +148,22 @@
                         @if ($periodoSoloLectura)
                             <div class="rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs font-medium text-amber-800">
                                 El período seleccionado está cerrado. La creación y edición de grupos están deshabilitadas en modo solo lectura.
+                            </div>
+                        @endif
+
+                        @if ($cobrosActivo && empty($programasDisponibles) && ! $grupoEditandoId)
+                            <div class="flex flex-col gap-2.5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900 sm:flex-row sm:items-center sm:justify-between">
+                                <p class="leading-relaxed">
+                                    <strong>Cobros y Pagos está activo:</strong> primero crea un programa o curso antes de registrar una nueva asignatura.
+                                </p>
+                                @if (Route::has('docente.programas'))
+                                    <a
+                                        href="{{ route('docente.programas') }}"
+                                        class="inline-flex shrink-0 items-center justify-center rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-amber-700"
+                                    >
+                                        Ir a Programas y Cursos
+                                    </a>
+                                @endif
                             </div>
                         @endif
 
@@ -192,79 +200,152 @@
                         </div>
 
 
-                        {{-- Ciclo académico --}}
-                        <div>
-
-                            <label
-                                for="periodoId"
-                                class="mb-1.5 block text-sm font-medium text-gray-700"
-                            >
-                                Ciclo académico
-                            </label>
-
-                            @if ($ciclosDisponibles->isNotEmpty())
-
+                        @if ($cobrosActivo)
+                            {{-- Programa / Curso obligatorio cuando Cobros y Pagos está activo --}}
+                            <div>
+                                <label
+                                    for="programaId"
+                                    class="mb-1.5 block text-sm font-medium text-gray-700"
+                                >
+                                    Programa / Curso
+                                </label>
                                 <select
-                                    id="periodoId"
-                                    wire:model="periodoId"
-                                    @disabled($periodoSoloLectura)
+                                    id="programaId"
+                                    wire:model.live="programaId"
+                                    @disabled($periodoSoloLectura || empty($programasDisponibles))
                                     class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-800 outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 disabled:cursor-not-allowed disabled:bg-gray-100 disabled:text-gray-500"
                                 >
-                                    <option value="">Selecciona un ciclo académico</option>
-
-                                    @foreach ($ciclosDisponibles as $ciclo)
-                                        <option value="{{ $ciclo->id }}">
-                                            {{ $ciclo->etiquetaCicloAcademico() }}
+                                    <option value="">Selecciona un programa o curso</option>
+                                    @foreach ($programasDisponibles as $progOpt)
+                                        <option value="{{ $progOpt['id'] }}">
+                                            {{ $progOpt['nombre'] }}@if (! empty($progOpt['periodo_etiqueta'])) · {{ $progOpt['periodo_etiqueta'] }}@endif
                                         </option>
                                     @endforeach
                                 </select>
+                                @error('programaId')
+                                    <p class="mt-1 text-xs text-red-600">
+                                        {{ $message }}
+                                    </p>
+                                @enderror
+                            </div>
 
-                            @else
+                            {{-- Ciclo académico heredado del programa --}}
+                            <div>
+                                <label
+                                    for="periodoId"
+                                    class="mb-1.5 block text-sm font-medium text-gray-700"
+                                >
+                                    Ciclo académico
+                                </label>
 
-                                <div class="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2.5 text-sm">
+                                @if (! empty($programaSeleccionadoInfo['periodo_etiqueta']))
+                                    <div class="rounded-lg border border-indigo-200 bg-indigo-50/60 px-3 py-2.5 text-sm text-indigo-900">
+                                        <span class="font-semibold">{{ $programaSeleccionadoInfo['periodo_etiqueta'] }}</span>
+                                        <p class="mt-0.5 text-[11px] text-indigo-700">
+                                            Definido automáticamente por el programa seleccionado.
+                                        </p>
+                                    </div>
+                                @elseif ($ciclosDisponibles->isNotEmpty())
+                                    <select
+                                        id="periodoId"
+                                        wire:model="periodoId"
+                                        @disabled($periodoSoloLectura)
+                                        class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-800 outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 disabled:cursor-not-allowed disabled:bg-gray-100 disabled:text-gray-500"
+                                    >
+                                        <option value="">Selecciona primero un programa o un ciclo</option>
+                                        @foreach ($ciclosDisponibles as $ciclo)
+                                            <option value="{{ $ciclo->id }}">
+                                                {{ $ciclo->etiquetaCicloAcademico() }}
+                                            </option>
+                                        @endforeach
+                                    </select>
+                                @else
+                                    <div class="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2.5 text-sm text-gray-500">
+                                        Selecciona primero un programa o curso.
+                                    </div>
+                                @endif
 
-                                    @if ($periodoActivo)
+                                @error('periodoId')
+                                    <p class="mt-1 text-xs text-red-600">
+                                        {{ $message }}
+                                    </p>
+                                @enderror
+                            </div>
+                        @else
+                            {{-- Ciclo académico (Cobros y Pagos desactivado: flujo original sin exigir programa) --}}
+                            <div>
 
-                                        <span class="font-semibold text-gray-700">
-                                            Semestre {{ $periodoActivo->semestre }}
-                                        </span>
+                                <label
+                                    for="periodoId"
+                                    class="mb-1.5 block text-sm font-medium text-gray-700"
+                                >
+                                    Ciclo académico
+                                </label>
 
-                                        <span class="mx-1 text-gray-400">
-                                            ·
-                                        </span>
+                                @if ($ciclosDisponibles->isNotEmpty())
 
-                                        <span class="text-gray-600">
-                                            {{ $periodoActivo->anio }}
-                                        </span>
+                                    <select
+                                        id="periodoId"
+                                        wire:model="periodoId"
+                                        @disabled($periodoSoloLectura)
+                                        class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-800 outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 disabled:cursor-not-allowed disabled:bg-gray-100 disabled:text-gray-500"
+                                    >
+                                        <option value="">Selecciona un ciclo académico</option>
 
-                                    @else
+                                        @foreach ($ciclosDisponibles as $ciclo)
+                                            <option value="{{ $ciclo->id }}">
+                                                {{ $ciclo->etiquetaCicloAcademico() }}
+                                            </option>
+                                        @endforeach
+                                    </select>
 
-                                        <span class="text-amber-600">
-                                            No existen ciclos académicos disponibles.
-                                        </span>
+                                @else
 
-                                    @endif
+                                    <div class="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2.5 text-sm">
 
-                                    @if (Route::has('docente.configuracion.periodos'))
-                                        <a
-                                            href="{{ route('docente.configuracion.periodos') }}"
-                                            class="ml-2 text-xs font-semibold text-indigo-600 hover:underline"
-                                        >
-                                            Configurar ciclos
-                                        </a>
-                                    @endif
+                                        @if ($periodoActivo)
 
-                                </div>
+                                            <span class="font-semibold text-gray-700">
+                                                Semestre {{ $periodoActivo->semestre }}
+                                            </span>
 
-                            @endif
+                                            <span class="mx-1 text-gray-400">
+                                                ·
+                                            </span>
 
-                            @error('periodoId')
-                                <p class="mt-1 text-xs text-red-600">
-                                    {{ $message }}
-                                </p>
-                            @enderror
+                                            <span class="text-gray-600">
+                                                {{ $periodoActivo->anio }}
+                                            </span>
 
-                        </div>
+                                        @else
+
+                                            <span class="text-amber-600">
+                                                No existen ciclos académicos disponibles.
+                                            </span>
+
+                                        @endif
+
+                                        @if (Route::has('docente.configuracion.periodos'))
+                                            <a
+                                                href="{{ route('docente.configuracion.periodos') }}"
+                                                class="ml-2 text-xs font-semibold text-indigo-600 hover:underline"
+                                            >
+                                                Configurar ciclos
+                                            </a>
+                                        @endif
+
+                                    </div>
+
+                                @endif
+
+                                @error('periodoId')
+                                    <p class="mt-1 text-xs text-red-600">
+                                        {{ $message }}
+                                    </p>
+                                @enderror
+
+                            </div>
+                        @endif
 
 
                         {{-- Nombre del aula para la clase --}}
@@ -475,7 +556,7 @@
                             <button
                                 type="submit"
                                 wire:loading.attr="disabled"
-                                @disabled($periodoSoloLectura)
+                                @disabled($periodoSoloLectura || ($cobrosActivo && empty($programasDisponibles) && ! $grupoEditandoId))
                                 class="inline-flex items-center justify-center gap-2 rounded-lg bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-60"
                             >
 
@@ -526,6 +607,12 @@
                                         @if (! empty($grupo->aula))
                                             <span>
                                                 Aula: {{ $grupo->aula }}
+                                            </span>
+                                        @endif
+
+                                        @if ($grupo->relationLoaded('programa') && $grupo->programa)
+                                            <span class="inline-flex items-center rounded-full bg-indigo-50 px-2 py-0.5 text-xs font-medium text-indigo-700">
+                                                {{ $grupo->programa->nombre }}
                                             </span>
                                         @endif
 
@@ -932,6 +1019,14 @@
                             @if (! empty($grupoItem->aula))
                                 <div class="mt-0.5 truncate text-xs text-slate-500">
                                     Aula: {{ $grupoItem->aula }}
+                                </div>
+                            @endif
+
+                            @if ($grupoItem->relationLoaded('programa') && $grupoItem->programa)
+                                <div class="mt-1">
+                                    <span class="inline-flex max-w-full items-center truncate rounded-full bg-indigo-50 px-2 py-0.5 text-[11px] font-medium text-indigo-700">
+                                        {{ $grupoItem->programa->nombre }}
+                                    </span>
                                 </div>
                             @endif
 

@@ -5,6 +5,7 @@ namespace App\Livewire\Docente;
 use App\Livewire\Docente\Concerns\ConFiltroPeriodoDocente;
 use App\Models\Grupo;
 use App\Services\AsistenciasService;
+use App\Services\PeriodoService;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Validator;
@@ -210,9 +211,15 @@ class GrupoAsistencia extends Component
     {
         $docente = Auth::user()?->docente;
 
+        $relacionesGrupos = ['materia'];
+        $conPeriodo = Grupo::columnaPeriodoDisponible() && PeriodoService::tablaDisponible();
+        if ($conPeriodo) {
+            $relacionesGrupos[] = 'periodo';
+        }
+
         $grupos = $docente
             ? $this->aplicarFiltroPeriodoAGruposQuery(
-                $docente->grupos()->with('materia')
+                $docente->grupos()->with($relacionesGrupos)
             )
                 ->orderBy('anio')
                 ->orderBy('semestre')
@@ -232,11 +239,16 @@ class GrupoAsistencia extends Component
         $ultimasAsistencias = [];
 
         if ($this->grupo !== null) {
-            $this->grupo->loadMissing([
+            $relacionesGrupo = [
                 'materia',
                 'docente.user',
                 'estudiantes.user',
-            ]);
+            ];
+            if ($conPeriodo) {
+                $relacionesGrupo[] = 'periodo';
+            }
+
+            $this->grupo->loadMissing($relacionesGrupo);
 
             $ultimasAsistencias = $this->asistenciasService()
                 ->ultimasSesionesPorEstudiante($this->grupo);
@@ -256,12 +268,17 @@ class GrupoAsistencia extends Component
             return null;
         }
 
+        $relaciones = [
+            'materia',
+            'docente.user',
+            'estudiantes.user',
+        ];
+        if (Grupo::columnaPeriodoDisponible() && PeriodoService::tablaDisponible()) {
+            $relaciones[] = 'periodo';
+        }
+
         return $this->aplicarFiltroPeriodoAGruposQuery(
-            $docente->grupos()->with([
-                'materia',
-                'docente.user',
-                'estudiantes.user',
-            ])
+            $docente->grupos()->with($relaciones)
         )
             ->orderBy('anio')
             ->orderBy('semestre')
@@ -276,12 +293,17 @@ class GrupoAsistencia extends Component
 
     private function cargarGrupo(int $grupoId): Grupo
     {
+        $relaciones = [
+            'materia',
+            'docente.user',
+            'estudiantes.user',
+        ];
+        if (Grupo::columnaPeriodoDisponible() && PeriodoService::tablaDisponible()) {
+            $relaciones[] = 'periodo';
+        }
+
         return Grupo::query()
-            ->with([
-                'materia',
-                'docente.user',
-                'estudiantes.user',
-            ])
+            ->with($relaciones)
             ->whereHas('docente', function ($query) {
                 $query->where('user_id', Auth::id());
             })

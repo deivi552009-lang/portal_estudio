@@ -492,9 +492,14 @@ class GrupoNotas extends Component
         $grupos = collect();
 
         if ($docente) {
+            $relacionesGrupos = ['materia'];
+            if (Grupo::columnaPeriodoDisponible() && PeriodoService::tablaDisponible()) {
+                $relacionesGrupos[] = 'periodo';
+            }
+
             $gruposQuery = Grupo::query()
                 ->where('docente_id', (int) $docente->id)
-                ->with('materia')
+                ->with($relacionesGrupos)
                 ->orderBy('anio')
                 ->orderBy('semestre')
                 ->orderBy('id');
@@ -638,9 +643,14 @@ class GrupoNotas extends Component
             return null;
         }
 
+        $relacionesGrupos = ['materia'];
+        if (Grupo::columnaPeriodoDisponible() && PeriodoService::tablaDisponible()) {
+            $relacionesGrupos[] = 'periodo';
+        }
+
         $query = Grupo::query()
             ->where('docente_id', (int) $docente->id)
-            ->with('materia');
+            ->with($relacionesGrupos);
 
         if ($this->tienePeriodosConfigurados) {
             $this->aplicarFiltroPeriodoAGruposQuery($query);

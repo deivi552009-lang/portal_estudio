@@ -10,6 +10,7 @@ use App\Models\Evaluacion;
 use App\Models\Grupo;
 use App\Models\Periodo;
 use App\Models\PeriodoCierreActa;
+use App\Models\Programa;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
@@ -520,6 +521,21 @@ class PeriodoService
 
         $periodo = DB::transaction(function () use ($periodo, $atributos): Periodo {
             $periodo->update($atributos);
+
+            if (Grupo::columnaPeriodoDisponible()) {
+                $semestreSync = (int) ($periodo->numero_ciclo ?? 1);
+                if ($semestreSync < 1 || $semestreSync > 4) {
+                    $semestreSync = 1;
+                }
+
+                Grupo::query()
+                    ->where('periodo_id', (int) $periodo->id)
+                    ->update([
+                        'anio' => (int) $periodo->anio,
+                        'semestre' => $semestreSync,
+                    ]);
+            }
+
             $this->sincronizarEventosCalendario($periodo);
 
             return $periodo;
@@ -571,6 +587,8 @@ class PeriodoService
         });
 
         $this->invalidarCachesCalendario((int) $docente->id);
+        ContextoPeriodoDocenteService::limpiarCacheMemoria((int) $docente->id);
+        ContextoPeriodoDocenteService::invalidarCacheNavegacionDocente((int) $docente->id);
 
         return $periodo->fresh();
     }
@@ -598,6 +616,8 @@ class PeriodoService
         });
 
         $this->invalidarCachesCalendario((int) $docente->id);
+        ContextoPeriodoDocenteService::limpiarCacheMemoria((int) $docente->id);
+        ContextoPeriodoDocenteService::invalidarCacheNavegacionDocente((int) $docente->id);
 
         return $periodo->fresh();
     }
@@ -884,6 +904,16 @@ class PeriodoService
 
         $tieneEstado = Grupo::columnaEstadoDisponible();
         $tieneAula = Grupo::columnaAulaDisponible();
+        $tienePrograma = Grupo::columnaProgramaDisponible() && ProgramaService::tablaDisponible();
+        $programasEnDestinoIds = $tienePrograma
+            ? Programa::query()
+                ->delDocente((int) $docente->id)
+                ->where('periodo_id', (int) $destino->id)
+                ->pluck('id')
+                ->map(static fn ($id): int => (int) $id)
+                ->flip()
+                ->all()
+            : [];
 
         DB::transaction(function () use (
             $docente,
@@ -895,6 +925,8 @@ class PeriodoService
             $copiarEvaluaciones,
             $tieneEstado,
             $tieneAula,
+            $tienePrograma,
+            $programasEnDestinoIds,
             &$resultado
         ): void {
             foreach ($gruposOrigen as $grupoOrigen) {
@@ -918,6 +950,14 @@ class PeriodoService
                     'jornada' => null,
                     'dia_clase' => null,
                 ];
+
+                if (
+                    $tienePrograma
+                    && $grupoOrigen->programa_id !== null
+                    && isset($programasEnDestinoIds[(int) $grupoOrigen->programa_id])
+                ) {
+                    $atributos['programa_id'] = (int) $grupoOrigen->programa_id;
+                }
 
                 if ($tieneAula) {
                     $atributos['aula'] = null;
@@ -950,6 +990,10 @@ class PeriodoService
                 }
             }
         });
+
+        $this->invalidarCachesCalendario((int) $docente->id);
+        ContextoPeriodoDocenteService::limpiarCacheMemoria((int) $docente->id);
+        ContextoPeriodoDocenteService::invalidarCacheNavegacionDocente((int) $docente->id);
 
         return $resultado;
     }
@@ -1000,10 +1044,22 @@ class PeriodoService
                 ->where('docente_id', (int) $docente->id)
                 ->whereNotNull('periodo_id')
                 ->where('periodo_id', '!=', (int) $periodoDestino->id)
+                ->whereHas('periodo', fn ($q) => $q->where('tipo_ciclo', (string) $periodoDestino->tipo_ciclo))
                 ->orderByDesc('anio')
                 ->orderByDesc('periodo_id')
                 ->orderByDesc('id')
                 ->value('periodo_id');
+
+            if ($origenPeriodoId === null) {
+                $origenPeriodoId = Grupo::query()
+                    ->where('docente_id', (int) $docente->id)
+                    ->whereNotNull('periodo_id')
+                    ->where('periodo_id', '!=', (int) $periodoDestino->id)
+                    ->orderByDesc('anio')
+                    ->orderByDesc('periodo_id')
+                    ->orderByDesc('id')
+                    ->value('periodo_id');
+            }
         }
 
         if ($origenPeriodoId === null) {
@@ -1013,16 +1069,88 @@ class PeriodoService
             ];
         }
 
-        $materiaIds = Grupo::query()
+        $tienePrograma = Grupo::columnaProgramaDisponible() && ProgramaService::tablaDisponible();
+        $columnasOrigen = $tienePrograma ? ['materia_id', 'programa_id'] : ['materia_id'];
+
+        $gruposOrigen = Grupo::query()
             ->where('docente_id', (int) $docente->id)
             ->where('periodo_id', (int) $origenPeriodoId)
             ->orderBy('id')
-            ->pluck('materia_id')
-            ->map(static fn ($id): int => (int) $id)
-            ->unique()
-            ->values();
+            ->get($columnasOrigen);
 
-        if ($materiaIds->isEmpty()) {
+        $materiasUnicas = [];
+        foreach ($gruposOrigen as $gOrig) {
+            $mId = (int) $gOrig->materia_id;
+            if (! isset($materiasUnicas[$mId])) {
+                $materiasUnicas[$mId] = $tienePrograma && $gOrig->programa_id !== null
+                    ? (int) $gOrig->programa_id
+                    : null;
+            } elseif ($tienePrograma && $materiasUnicas[$mId] === null && $gOrig->programa_id !== null) {
+                $materiasUnicas[$mId] = (int) $gOrig->programa_id;
+            }
+        }
+
+        $programasMigrados = [];
+        $programasEnDestinoIds = [];
+        if ($tienePrograma) {
+            $programasEnDestinoIds = Programa::query()
+                ->delDocente((int) $docente->id)
+                ->where('periodo_id', (int) $periodoDestino->id)
+                ->pluck('id')
+                ->map(static fn ($id): int => (int) $id)
+                ->flip()
+                ->all();
+
+            $periodoOrigenModel = Periodo::query()
+                ->delDocente((int) $docente->id)
+                ->whereKey((int) $origenPeriodoId)
+                ->first();
+
+            $programasElegibles = Programa::query()
+                ->delDocente((int) $docente->id)
+                ->independientes()
+                ->with('periodo')
+                ->get()
+                ->filter(static function (Programa $prog) use ($periodoDestino, $periodoOrigenModel, $origenPeriodoId): bool {
+                    if ($prog->periodo_id === null) {
+                        return true;
+                    }
+
+                    if ((int) $prog->periodo_id === (int) $periodoDestino->id) {
+                        return false;
+                    }
+
+                    $pProg = $prog->periodo;
+                    if (! $pProg) {
+                        return true;
+                    }
+
+                    // Migrar programas de períodos cerrados del mismo tipo de ciclo, o del origen explícito si no está activo como otro tipo
+                    if ($pProg->estaCerrado() && (string) $pProg->tipo_ciclo === (string) $periodoDestino->tipo_ciclo) {
+                        return true;
+                    }
+
+                    if (
+                        $periodoOrigenModel !== null
+                        && (int) $pProg->id === (int) $origenPeriodoId
+                        && $periodoOrigenModel->estaCerrado()
+                        && (string) $pProg->tipo_ciclo === (string) $periodoDestino->tipo_ciclo
+                    ) {
+                        return true;
+                    }
+
+                    return false;
+                })
+                ->values();
+
+            foreach ($programasElegibles as $progMigrar) {
+                $progMigrar->update(['periodo_id' => (int) $periodoDestino->id]);
+                $programasMigrados[(int) $progMigrar->id] = $progMigrar->fresh(['periodo']);
+                $programasEnDestinoIds[(int) $progMigrar->id] = true;
+            }
+        }
+
+        if ($materiasUnicas === [] && $programasMigrados === []) {
             return [
                 'grupos_creados' => 0,
                 'ya_inicializado' => false,
@@ -1042,14 +1170,16 @@ class PeriodoService
         DB::transaction(function () use (
             $docente,
             $periodoDestino,
-            $materiaIds,
+            $materiasUnicas,
+            $programasEnDestinoIds,
             $hoy,
             $semestreDestino,
             $tieneEstado,
             $tieneAula,
+            $tienePrograma,
             &$gruposCreados
         ): void {
-            foreach ($materiaIds as $materiaId) {
+            foreach ($materiasUnicas as $materiaId => $programaOrigenId) {
                 $atributos = [
                     'materia_id' => $materiaId,
                     'docente_id' => (int) $docente->id,
@@ -1062,6 +1192,10 @@ class PeriodoService
                     'jornada' => null,
                     'dia_clase' => null,
                 ];
+
+                if ($tienePrograma && $programaOrigenId !== null && isset($programasEnDestinoIds[$programaOrigenId])) {
+                    $atributos['programa_id'] = $programaOrigenId;
+                }
 
                 if ($tieneAula) {
                     $atributos['aula'] = null;
@@ -1079,6 +1213,17 @@ class PeriodoService
             $this->marcarMateriasInicializadas($periodoDestino);
         });
 
+        if ($programasMigrados !== []) {
+            $programaService = app(ProgramaService::class);
+            foreach ($programasMigrados as $progSincronizar) {
+                if ($progSincronizar instanceof Programa && (int) $progSincronizar->valor_cop > 0) {
+                    $programaService->sincronizarTarifaDePrograma($docente, $progSincronizar);
+                }
+            }
+        }
+
+        ContextoPeriodoDocenteService::invalidarCacheNavegacionDocente((int) $docente->id);
+
         return [
             'grupos_creados' => $gruposCreados,
             'ya_inicializado' => true,
@@ -1093,6 +1238,8 @@ class PeriodoService
 
         $periodo->configuracion_reglas = $reglas;
         $periodo->save();
+
+        ContextoPeriodoDocenteService::limpiarCacheMemoria((int) $periodo->docente_id);
     }
 
     public function eliminarPeriodo(Docente $docente, int $periodoId): void
@@ -1634,6 +1781,8 @@ class PeriodoService
         Cache::forget('calendario_periodo_activo_label');
         Cache::forget("calendario_periodo_activo_label:docente:{$docenteId}");
         CalendarioNotificacionService::invalidarCacheSyncGlobal();
+        ContextoPeriodoDocenteService::limpiarCacheMemoria($docenteId);
+        ContextoPeriodoDocenteService::invalidarCacheNavegacionDocente($docenteId);
     }
 
     /**

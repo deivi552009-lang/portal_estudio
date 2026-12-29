@@ -153,30 +153,17 @@
                             }
                         }
                     } else {
-                        $grupoNavId = null;
+                        $grupoNavId = $docente
+                            ? \App\Services\ContextoPeriodoDocenteService::resolverGrupoNavIdDocente(
+                                $docente,
+                                $candidatoGrupoNavId,
+                                is_numeric($periodoFiltroNavId) ? (int) $periodoFiltroNavId : null,
+                                $filtrarPorPeriodoNav
+                            )
+                            : null;
 
-                        if ($docente && $candidatoGrupoNavId) {
-                            $queryCandidato = $docente->grupos()->whereKey($candidatoGrupoNavId);
-                            if ($filtrarPorPeriodoNav) {
-                                $queryCandidato->where('periodo_id', (int) $periodoFiltroNavId);
-                            }
-                            $grupoNavId = $queryCandidato->value('id');
-                        }
-
-                        if (!$grupoNavId && $docente) {
-                            $queryFallback = $docente->grupos();
-                            if ($filtrarPorPeriodoNav) {
-                                $queryFallback->where('periodo_id', (int) $periodoFiltroNavId);
-                            }
-                            $grupoNavId = $queryFallback
-                                ->orderByDesc('anio')
-                                ->orderBy('semestre')
-                                ->orderBy('id')
-                                ->value('id');
-
-                            if (!$grupoNavId && $filtrarPorPeriodoNav) {
-                                $grupoNavSinGruposEnPeriodo = true;
-                            }
+                        if (!$grupoNavId && $filtrarPorPeriodoNav) {
+                            $grupoNavSinGruposEnPeriodo = true;
                         }
                     }
 
@@ -213,6 +200,12 @@
 
                 <div class="sidebar-section-items space-y-1" x-show="secciones.principal" x-transition.opacity.duration.150ms>
 
+                @php
+                    $cobrosModuloActivoNav = $docente
+                        ? \App\Services\CobrosService::moduloActivoParaDocente((int) $docente->id)
+                        : false;
+                @endphp
+
                 {{-- Dashboard --}}
                 <a href="{{ route('docente.dashboard') }}"
                    title="Dashboard"
@@ -226,18 +219,37 @@
                     <span class="sidebar-label truncate">Dashboard</span>
                 </a>
 
-                {{-- Grupos --}}
+                {{-- Programas --}}
+                <a href="{{ route('docente.programas') }}"
+                   title="{{ $cobrosModuloActivoNav ? 'Programas' : 'Programas (inactivo: activa Cobros y Pagos)' }}"
+                   class="sidebar-item flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition
+                          {{ request()->routeIs('docente.programas*')
+                              ? 'bg-blue-50 text-blue-600'
+                              : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900' }}
+                          {{ ! $cobrosModuloActivoNav ? 'opacity-60' : '' }}">
+                    <svg class="h-5 w-5 shrink-0" fill="none" stroke="currentColor" stroke-width="1.75" viewBox="0 0 24 24">
+                        <rect x="3" y="7" width="18" height="13" rx="2" />
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M8 7V5a2 2 0 012-2h4a2 2 0 012 2v2M3 12h18" />
+                    </svg>
+                    <span class="sidebar-label truncate">Programas</span>
+                    @if (! $cobrosModuloActivoNav)
+                        <span class="sidebar-badge-pill ml-auto rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-500">
+                            Inactivo
+                        </span>
+                    @endif
+                </a>
+
+                {{-- Asignaturas (ruta docente.grupos) --}}
                 <a href="{{ route('docente.grupos') }}"
-                   title="Grupos"
+                   title="Asignaturas"
                    class="sidebar-item flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition
                           {{ request()->routeIs('docente.grupos')
                               ? 'bg-blue-50 text-blue-600'
                               : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900' }}">
                     <svg class="h-5 w-5 shrink-0" fill="none" stroke="currentColor" stroke-width="1.75" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z" />
-                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 12l8-4.5M12 12v9M12 12L4 7.5" />
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 6.5C10.4 5.3 8.2 4.8 5.5 5c-.8.06-1.5.72-1.5 1.52v10.96c0 .84.72 1.5 1.56 1.44 2.4-.17 4.46.34 6.44 1.58m0-14c1.6-1.2 3.8-1.7 6.5-1.5.8.06 1.5.72 1.5 1.52v10.96c0 .84-.72 1.5-1.56 1.44-2.4-.17-4.46.34-6.44 1.58m0-14v14" />
                     </svg>
-                    <span class="sidebar-label truncate">Grupos</span>
+                    <span class="sidebar-label truncate">Asignaturas</span>
                 </a>
 
                 {{-- Notas --}}
@@ -276,16 +288,6 @@
                         <path stroke-linecap="round" stroke-linejoin="round" d="M21 19v-1a3.5 3.5 0 00-2.6-3.38M15.5 4.4a3.25 3.25 0 010 6.2" />
                     </svg>
                     <span class="sidebar-label truncate">Estudiantes</span>
-                </a>
-
-                {{-- Asignaturas --}}
-                <a href="#"
-                   title="Asignaturas"
-                   class="sidebar-item flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-slate-600 transition hover:bg-slate-100 hover:text-slate-900">
-                    <svg class="h-5 w-5 shrink-0" fill="none" stroke="currentColor" stroke-width="1.75" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 6.5C10.4 5.3 8.2 4.8 5.5 5c-.8.06-1.5.72-1.5 1.52v10.96c0 .84.72 1.5 1.56 1.44 2.4-.17 4.46.34 6.44 1.58m0-14c1.6-1.2 3.8-1.7 6.5-1.5.8.06 1.5.72 1.5 1.52v10.96c0 .84-.72 1.5-1.56 1.44-2.4-.17-4.46.34-6.44 1.58m0-14v14" />
-                    </svg>
-                    <span class="sidebar-label truncate">Asignaturas</span>
                 </a>
 
                 {{-- Actividades --}}
@@ -440,9 +442,6 @@
                     $cobrosMoraDocente = $docente
                         ? \App\Services\CobrosService::contarMoraDocente((int) $docente->id)
                         : 0;
-                    $cobrosModuloActivoNav = ($docente && \App\Services\CobrosService::tablasDisponibles())
-                        ? (bool) \App\Models\ConfiguracionCobro::where('docente_id', (int) $docente->id)->value('modulo_activo')
-                        : false;
                 @endphp
 
                 {{-- Cobros y Pagos --}}

@@ -9,6 +9,7 @@ use App\Models\EvaluacionDigital;
 use App\Models\EvaluacionDigitalIntento;
 use App\Models\Grupo;
 use App\Services\MonitoreoDigitalService;
+use App\Services\PeriodoService;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
@@ -465,8 +466,7 @@ class MonitoreoQuizParciales extends Component
                     'inicial' => mb_strtoupper(mb_substr($nombreMostrar, 0, 1)),
                     'carrera' => $estudianteActual->carrera,
                     'materia' => $grupoSeleccionado->materia?->nombre ?? 'Sin materia',
-                    'curso' => 'Semestre '.($grupoSeleccionado->semestre ?? '—')
-                        .' · '.($grupoSeleccionado->anio ?? '—'),
+                    'curso' => $grupoSeleccionado->etiquetaCiclo(),
                     'evaluacion_titulo' => $evaluacionSeleccionada?->titulo,
                     'evaluacion_tipo' => $evaluacionSeleccionada
                         ? ($evaluacionSeleccionada->tipo === EvaluacionDigital::TIPO_PARCIAL
@@ -525,9 +525,14 @@ class MonitoreoQuizParciales extends Component
 
         $docente = $this->docente();
 
+        $relacionesGrupos = ['materia'];
+        if (Grupo::columnaPeriodoDisponible() && PeriodoService::tablaDisponible()) {
+            $relacionesGrupos[] = 'periodo';
+        }
+
         $query = Grupo::query()
             ->where('docente_id', $docente->id)
-            ->with('materia');
+            ->with($relacionesGrupos);
 
         $this->aplicarFiltroPeriodoAGruposQuery($query);
 

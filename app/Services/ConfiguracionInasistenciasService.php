@@ -198,17 +198,27 @@ class ConfiguracionInasistenciasService
      *     }>
      * }
      */
-    public function cargarResumenAsistenciasDocente(Docente $docente): array
+    public function cargarResumenAsistenciasDocente(Docente $docente, ?int $periodoId = null): array
     {
-        if ($docente->relationLoaded('grupos')) {
+        if ($periodoId === null && $docente->relationLoaded('grupos')) {
             /** @var Collection<int, Grupo> $grupos */
             $grupos = $docente->getRelation('grupos');
             $grupos->loadMissing(['materia', 'estudiantes.user']);
         } else {
-            $grupos = $docente->grupos()
-                ->with(['materia', 'estudiantes.user'])
-                ->get();
-            $docente->setRelation('grupos', $grupos);
+            $query = $docente->grupos()->with(['materia', 'estudiantes.user']);
+
+            if ($periodoId !== null && Grupo::columnaPeriodoDisponible()) {
+                $query->where('periodo_id', $periodoId);
+                if (PeriodoService::tablaDisponible()) {
+                    $query->with('periodo');
+                }
+            }
+
+            $grupos = $query->get();
+
+            if ($periodoId === null) {
+                $docente->setRelation('grupos', $grupos);
+            }
         }
 
         $grupos = $grupos
@@ -589,6 +599,6 @@ class ConfiguracionInasistenciasService
     {
         $materia = (string) ($grupo->materia?->nombre ?? 'Materia');
 
-        return "{$materia} — Semestre {$grupo->semestre} — {$grupo->anio}";
+        return "{$materia} — {$grupo->etiquetaCiclo()}";
     }
 }

@@ -3,7 +3,7 @@
     {{-- =========================================================
          BIENVENIDA
     ========================================================== --}}
-    <div class="mb-8">
+    <div class="mb-6">
 
         <h1 class="text-3xl font-bold text-slate-900">
             ¡Hola, {{ auth()->user()->name ?? 'Docente' }}!
@@ -12,6 +12,13 @@
         <p class="mt-1 text-slate-500">
             Bienvenido a tu panel docente.
         </p>
+
+        @if ($tienePeriodosConfigurados)
+            <div class="mt-4 space-y-2.5">
+                @include('components.docente.partials.filtro-periodo')
+                @include('components.docente.partials.banner-solo-lectura')
+            </div>
+        @endif
 
     </div>
 
@@ -192,8 +199,7 @@
 
                             <p class="text-sm text-slate-500 mt-1">
 
-                                {{ $grupo->semestre }} -
-                                {{ $grupo->anio }}
+                                {{ $grupo->etiquetaCiclo() }}
 
                                 <span class="mx-1">•</span>
 

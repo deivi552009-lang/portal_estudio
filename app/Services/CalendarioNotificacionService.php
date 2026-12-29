@@ -18,7 +18,9 @@ class CalendarioNotificacionService
 {
     private const CACHE_SYNC_VERSION_KEY = 'calendario_notif_sync_version';
 
-    private const SYNC_CACHE_TTL_SEGUNDOS = 60;
+    private const SYNC_CACHE_TTL_SEGUNDOS = 600;
+
+    private const RESUMEN_CACHE_TTL_SEGUNDOS = 60;
 
     /**
      * @var array<string, bool>
@@ -66,6 +68,24 @@ class CalendarioNotificacionService
             uniqid('v_', true),
             now()->addDays(7)
         );
+    }
+
+    public static function invalidarCacheResumenUsuario(int $userId): void
+    {
+        if ($userId <= 0) {
+            return;
+        }
+
+        Cache::put(
+            self::claveVersionResumenUsuario($userId),
+            uniqid('u_', true),
+            now()->addDays(7)
+        );
+    }
+
+    private static function claveVersionResumenUsuario(int $userId): string
+    {
+        return "calendario_notif_user_ver:{$userId}";
     }
 
     public function debeSincronizarUsuario(int $userId, string $fecha): bool
@@ -189,6 +209,10 @@ class CalendarioNotificacionService
                 ->update(['aviso_enviado_at' => $ahora]);
         }
 
+        if ($nuevas > 0) {
+            self::invalidarCacheResumenUsuario((int) $user->id);
+        }
+
         return $nuevas;
     }
 
@@ -280,6 +304,10 @@ class CalendarioNotificacionService
                 ->whereNull('aviso_enviado_at')
                 ->update(['aviso_enviado_at' => $ahora]);
             $evento->aviso_enviado_at = $ahora;
+        }
+
+        if ($insertadas > 0) {
+            self::invalidarCacheResumenUsuario((int) $user->id);
         }
 
         return $insertadas;
@@ -563,6 +591,12 @@ class CalendarioNotificacionService
             $evento->aviso_enviado_at = $ahoraUtc;
             $evento->save();
 
+            if ($creadas > 0) {
+                foreach ($userIds as $uid) {
+                    self::invalidarCacheResumenUsuario((int) $uid);
+                }
+            }
+
             return $creadas;
         });
     }
@@ -587,6 +621,31 @@ class CalendarioNotificacionService
         }
 
         $limiteReal = max(1, $limite);
+
+        if (app()->runningUnitTests()) {
+            return $this->construirResumenParaUsuario($user, $limiteReal);
+        }
+
+        $versionGlobal = (string) Cache::get(self::CACHE_SYNC_VERSION_KEY, 'v0');
+        $versionUsuario = (string) Cache::get(self::claveVersionResumenUsuario((int) $user->id), 'u0');
+        $claveCache = "calendario_notif_resumen:{$versionGlobal}:{$versionUsuario}:{$user->id}:{$limiteReal}";
+
+        return Cache::remember(
+            $claveCache,
+            now()->addSeconds(self::RESUMEN_CACHE_TTL_SEGUNDOS),
+            fn (): array => $this->construirResumenParaUsuario($user, $limiteReal)
+        );
+    }
+
+    /**
+     * @return array{
+     *     no_leidas: int,
+     *     notificaciones: array<int, array<string, mixed>>,
+     *     toasts_pendientes: array<int, array<string, mixed>>
+     * }
+     */
+    private function construirResumenParaUsuario(User $user, int $limiteReal): array
+    {
 
         $registros = CalendarioNotificacion::query()
             ->where('user_id', $user->id)
@@ -647,6 +706,8 @@ class CalendarioNotificacionService
             ->whereKey($notificacionId)
             ->whereNull('leida_at')
             ->update(['leida_at' => now()]);
+
+        self::invalidarCacheResumenUsuario((int) $user->id);
     }
 
     public function marcarTodasLeidas(User $user): void
@@ -659,6 +720,8 @@ class CalendarioNotificacionService
             ->where('user_id', $user->id)
             ->whereNull('leida_at')
             ->update(['leida_at' => now()]);
+
+        self::invalidarCacheResumenUsuario((int) $user->id);
     }
 
     /**
@@ -684,6 +747,8 @@ class CalendarioNotificacionService
             ->whereIn('id', $idsLimpios)
             ->whereNull('mostrada_toast_at')
             ->update(['mostrada_toast_at' => now()]);
+
+        self::invalidarCacheResumenUsuario((int) $user->id);
     }
 
     /**

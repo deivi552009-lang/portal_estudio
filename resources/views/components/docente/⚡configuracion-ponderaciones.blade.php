@@ -28,11 +28,7 @@
             </div>
         @enderror
 
-        @if (session('mensaje'))
-            <div class="mb-5 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-700">
-                {{ session('mensaje') }}
-            </div>
-        @endif
+        <x-toast-flash :mensaje="session('mensaje')" />
 
         @error('alcance')
             <div class="mb-5 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-700">
@@ -94,7 +90,7 @@
 
                                     @foreach ($grupos as $grupo)
                                         <option value="{{ $grupo->id }}">
-                                            {{ $grupo->materia->nombre }} — Semestre {{ $grupo->semestre }} — {{ $grupo->anio }}
+                                            {{ $grupo->materia->nombre }} — {{ $grupo->etiquetaCiclo() }}
                                         </option>
                                     @endforeach
                                 </select>
@@ -280,7 +276,7 @@
                                                     {{ $grupo->materia->nombre }}
                                                 </p>
                                                 <p class="text-xs text-slate-500">
-                                                    Semestre {{ $grupo->semestre }} · {{ $grupo->anio }}
+                                                    {{ $grupo->etiquetaCiclo() }}
                                                 </p>
                                             </div>
                                             <span class="rounded-md bg-white px-2 py-0.5 text-xs font-semibold text-slate-700 ring-1 ring-slate-200">

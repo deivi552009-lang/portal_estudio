@@ -1,5 +1,5 @@
 # Cobros y Pagos (y Análisis y Control)
-Última actualización: 2026-12-27
+Última actualización: 2026-12-29
 
 ## Qué hace
 Permite al docente gestionar de forma opcional la cartera académica (`/docente/cobros-pagos`): configurar tarifas y conceptos (incluidas cuotas y dependencia de concepto base), administrar descuentos y becas independientes y simultáneos, registrar pagos manuales con recibo PDF y correo opcional, consolidar deudores por estudiante y consultar el subapartado analítico **«Análisis y Control»** (`/docente/cobros-pagos/analisis`) con KPIs, gráficos interactivos, mora por antigüedad, comparativa de semestres y resumen ejecutivo con IA.
@@ -14,12 +14,13 @@ Permite al docente gestionar de forma opcional la cartera académica (`/docente/
   - `database/migrations/2026_12_22_000004_add_beca_breakdown_to_pagos_cobro_table.php`: `pagos_cobro.beca_cobro_id` y `beca_aplicada_monto`.
   - `database/migrations/2026_12_23_000001_create_informes_financieros_table.php`: tabla `informes_financieros`.
   - `database/migrations/2026_12_26_000002_add_periodo_y_alerta_mes_siguiente_to_tarifas_cobro_table.php`: `tarifas_cobro.periodo_id` (FK nullable a `periodos`, `nullOnDelete`) e `iniciar_alertas_mes_siguiente` (boolean default `true`).
-  - Todas reportadas como aplicadas en PostgreSQL/Supabase (`[Reportado por el usuario]`).
+  - `database/migrations/2026_12_27_000003_create_programas_table_and_links.php`: añade `tarifas_cobro.programa_id` (FK nullable a `programas`, `nullOnDelete`) junto con `programas` y `programa_estudiantes` (`[Comprobado en base remota]`).
+  - Las migraciones previas fueron reportadas como aplicadas en PostgreSQL/Supabase (`[Reportado por el usuario]`).
 - **Modelos:** `ConfiguracionCobro`, `TarifaCobro`, `DescuentoCobro`, `CobroEstudiante`, `PagoCobro`, `CobroNotificacion` e `InformeFinanciero`. Relaciones en `Docente`, `Estudiante` y `Periodo`.
 - **Servicios y soporte:**
   - `app/Services/CobrosService.php`: guardas de esquema cacheadas (`columnasDistribucionDisponibles()`, `columnaTarifaOrigenDisponible()`, `columnasBecasDisponibles()`, `columnasBecaEnPagosDisponibles()`, `columnasPeriodoYAlertaMesSiguienteDisponibles()`), lógica de tarifas, becas/descuentos, distribución de matrícula, `estudianteEstaMatriculado()` con filtro opcional por `periodo_id`, `resolverPeriodoIdDeTarifa()`, `resolverEstadoConsolidadoEstudiante()`, `registrarPagoManual()`, `cargarResumenEstudiante()` (con `$periodoId` opcional) y `eliminarPago()`.
-  - `app/Support/CobrosPresentacion.php`: formato COP (`formatearCop()`, `formatearCopCorto()`), etiquetas de tipos/alcances/frecuencias/métodos y badges de estado (`Al día`, `En mora`, `En espera`, `Abono`, `Pendiente`).
-  - `app/Services/ReciboCobroPdfService.php` y `resources/views/pdf/recibo-cobro.blade.php`: comprobantes PDF con desglose separado de **Beca** y **Descuento**.
+  - `app/Support/CobrosPresentacion.php`: formato COP (`formatearCop()`, `formatearCopCorto()`), conversión a texto (`montoEnLetras()`), etiquetas de tipos/alcances/frecuencias/métodos y badges de estado (`Al día`, `En mora`, `En espera`, `Abono`, `Pendiente`).
+  - `app/Services/ReciboCobroPdfService.php` y `resources/views/pdf/recibo-cobro.blade.php`: comprobantes PDF y datos de vista previa (`prepararDatosVista()`) con programa/curso, duración y nivel, tipo de pago, valor en cifra y letras, desglose explícito de **Beca** y **Descuento** (`No aplica` si no tiene) y asignaturas ocultas en pagos de matrícula (visibles en semestre/mensualidad).
   - `app/Services/AnalisisCobrosService.php`: `listarCiclosFinancierosDocente()` (claves `periodo:{id}` y aislamiento por ciclo), KPIs, evolución mensual↔semanal, dona SVG, ranking de grupos con filtros independientes (`grupos_filtros`), mora por antigüedad, comparativa de semestres y resumen IA anonimizado vía `EnrutadorProveedorIaService` con fallback determinista.
   - `app/Services/InformeFinancieroExportService.php` y `resources/views/pdf/informe-financiero.blade.php`: exportación PDF (DomPDF), XLSX OOXML nativo (`ZipArchive`), CSV UTF-8 BOM anti-inyección de fórmulas y CSV de comparativa.
 - **Controladores y correos:**
@@ -30,7 +31,7 @@ Permite al docente gestionar de forma opcional la cartera académica (`/docente/
   - `app/Livewire/Docente/CobrosPagos.php` + `resources/views/components/docente/⚡cobros-pagos.blade.php`.
   - `app/Livewire/Docente/AnalisisControl.php` + `resources/views/components/docente/⚡analisis-control.blade.php`.
   - `app/Livewire/Cobros/NotificacionesCobros.php` + `resources/views/components/cobros/⚡notificaciones-cobros.blade.php` (alertas en `layouts/estudiante.blade.php`).
-- **Pruebas:** `CobrosServiceTest`, `CobrosPagosTest`, `AnalisisCobrosServiceTest` y `AnalisisControlTest` (12 pruebas, incluye 4 nuevas de acoplamiento, ciclos y filtros).
+- **Pruebas:** `CobrosServiceTest`, `CobrosPagosTest`, `AnalisisCobrosServiceTest`, `AnalisisControlTest` (12 pruebas, incluye 4 nuevas de acoplamiento, ciclos y filtros) y `tests/Feature/Services/ReciboCobroPdfTest.php` (**4 passed**).
 
 ## Tablas/modelos que usa
 `configuracion_cobros`, `tarifas_cobro`, `descuentos_cobro`, `cobros_estudiantes`, `pagos_cobro`, `cobros_notificaciones`, `cobros_preferencias_estudiantes`, `informes_financieros`, además de `periodos`, `grupos`, `estudiantes`, `docentes` y `calendario_eventos`.
@@ -51,8 +52,13 @@ Permite al docente gestionar de forma opcional la cartera académica (`/docente/
   - **Selector superior agrupado:** lista ciclos agrupados en `Ciclos activos` por defecto y `Ciclos desactivados (histórico)`.
   - **Filtros independientes en «Recaudo y Cartera por Grupo»:** selectores de **Año** (`gruposFiltroAnio`), **Ciclo** (`gruposFiltroCiclo`) y **«Semestre estudiante (Próx.)»** visible pero deshabilitado hasta implementar semestre del estudiante (`[Diseño pendiente]`).
 
+## Actualización 2026-12-29 (Programas, recibo enriquecido, matrícula y caché)
+- **Integración con Programas y Cursos:** al crear o editar un programa con `valor_cop > 0`, `ProgramaService::sincronizarTarifaDePrograma()` sincroniza automáticamente su tarifa en `tarifas_cobro` aislada por `periodo_id` (`tarifas_cobro.programa_id`). En matrícula (`CobrosPagos` / `CobrosService`) se permite seleccionar programa/curso y nivel de ciclo (semestre/trimestre/cuatrimestre) asociado al estudiante (omitido en cursos cortos), guardado en `programa_estudiantes`.
+- **Recibo PDF y modal de vista previa enriquecidos:** `CobrosPresentacion::montoEnLetras()` + `ReciboCobroPdfService::prepararDatosVista()` (helpers `formatearEtiquetaBeneficio()`, `resolverDatosProgramaPago()`, `resolverPeriodoIdParaAsignaturas()`, `formatearAsignaturasEstudiante()`), `resources/views/pdf/recibo-cobro.blade.php`, `CobrosPagos` y `⚡cobros-pagos.blade.php`. Muestran programa/curso, duración y nivel, tipo de pago, valor pagado en cifra y en letras, desglose explícito de beca y descuento (`No aplica` si no tiene) y ocultan asignaturas en pagos de matrícula (las muestran en semestre/mensualidad).
+- **Rendimiento y toasts:** caché/memoización añadida en `CobrosService` y `AnalisisCobrosService`, y `<x-toast-flash />` integrado en `⚡cobros-pagos.blade.php` y `⚡analisis-control.blade.php`.
+
 ## Estado
-**Implementado, verificado e integrado en `main` (2026-12-27, incluido segundo bloque desde `1b85a5e`).** Migraciones reportadas como aplicadas en Supabase (`[Reportado por el usuario]`). Pendiente de confirmación visual en navegador del flujo completo, de la excepción de pagos en período cerrado y de los 4 ajustes de «Análisis y Control».
+**Implementado y verificado (incl. bloque `2026-12-29`).** `2026_12_27_000003` aplicada en Supabase (`[Comprobado en base remota]`); migraciones previas reportadas aplicadas (`[Reportado por el usuario]`). Pendiente confirmación visual en navegador del flujo completo, recibo PDF y los 4 ajustes de «Análisis y Control».
 
 ## Puntos delicados o reglas que no se deben romper
 - Mantener `modulo_activo = false` por defecto y las guardas de esquema cacheadas en `CobrosService` y `AnalisisCobrosService`.

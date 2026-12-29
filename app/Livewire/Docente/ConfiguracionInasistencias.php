@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Docente;
 
+use App\Livewire\Docente\Concerns\ConFiltroPeriodoDocente;
 use App\Models\ConfiguracionInasistencia;
 use App\Models\Docente;
 use App\Services\ConfiguracionInasistenciasService;
@@ -12,6 +13,8 @@ use Livewire\Component;
 
 class ConfiguracionInasistencias extends Component
 {
+    use ConFiltroPeriodoDocente;
+
     public int $limiteAlerta = ConfiguracionInasistencia::DEFAULT_LIMITE_ALERTA;
 
     public int $limiteCritico = ConfiguracionInasistencia::DEFAULT_LIMITE_CRITICO;
@@ -46,6 +49,7 @@ class ConfiguracionInasistencias extends Component
     public function mount(ConfiguracionInasistenciasService $service): void
     {
         $docente = $this->docente();
+        $this->inicializarFiltroPeriodo();
 
         $this->tablaDisponible = ConfiguracionInasistenciasService::tablaDisponible();
 
@@ -57,9 +61,21 @@ class ConfiguracionInasistencias extends Component
         $this->umbralNotificarEstudiante = (int) $config['umbral_notificar_estudiante'];
         $this->alertarCoordinacion = (bool) $config['alertar_coordinacion'];
 
-        $resumen = $service->cargarResumenAsistenciasDocente($docente);
+        $resumen = $service->cargarResumenAsistenciasDocente($docente, $this->periodoFiltroIdInt());
         $this->gruposOpciones = $resumen['grupos'];
         $this->resumenEstudiantes = $resumen['estudiantes'];
+    }
+
+    protected function alCambiarPeriodoFiltro(): void
+    {
+        $this->grupoFiltroId = null;
+        $resumen = app(ConfiguracionInasistenciasService::class)->cargarResumenAsistenciasDocente(
+            $this->docente(),
+            $this->periodoFiltroIdInt()
+        );
+        $this->gruposOpciones = $resumen['grupos'];
+        $this->resumenEstudiantes = $resumen['estudiantes'];
+        $this->resetValidation('grupoFiltro');
     }
 
     public function incrementarLimiteAlerta(): void
