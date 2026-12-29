@@ -4671,6 +4671,23 @@ class CobrosService
             ->orderBy('grupos.id')
             ->select(['grupo_estudiante.estudiante_id', 'grupo_estudiante.grupo_id']);
 
+        if (Grupo::columnaEstadoDisponible()) {
+            $query->where(static function ($q): void {
+                $q->whereNull('grupos.estado')
+                    ->orWhere('grupos.estado', '!=', Grupo::ESTADO_CERRADO);
+            });
+        }
+
+        $soportaPeriodoGrupo = Grupo::columnaPeriodoDisponible();
+        $periodoTarifaId = $this->resolverPeriodoIdDeTarifa($tarifa);
+
+        if ($soportaPeriodoGrupo && $periodoTarifaId !== null) {
+            $query->where(static function ($q) use ($periodoTarifaId): void {
+                $q->where('grupos.periodo_id', $periodoTarifaId)
+                    ->orWhereNull('grupos.periodo_id');
+            });
+        }
+
         if ($tarifa->alcance === TarifaCobro::ALCANCE_GRUPO_ESPECIFICO) {
             if ($tarifa->grupo_id === null) {
                 return [];
@@ -4709,6 +4726,43 @@ class CobrosService
                 $estId = (int) $estIdRaw;
                 if (! array_key_exists($estId, $destinatarios)) {
                     $destinatarios[$estId] = null;
+                }
+            }
+        }
+
+        // Evitar asignar Contado/Mensualidad genérica (sin programa) a estudiantes con Programa de pago en ese mismo ciclo
+        if (
+            $destinatarios !== []
+            && $tarifa->alcance === TarifaCobro::ALCANCE_TODOS_GRUPOS
+            && in_array($tarifa->tipo, [TarifaCobro::TIPO_PAGO_CONTADO, TarifaCobro::TIPO_MENSUALIDAD], true)
+            && ProgramaService::columnaProgramaEnTarifasDisponible()
+            && ProgramaService::tablaProgramaEstudiantesDisponible()
+        ) {
+            $progRaw = $tarifa->getAttribute('programa_id');
+            $esGenerica = $progRaw === null || (int) $progRaw <= 0;
+
+            if ($esGenerica && $tarifa->tipo === TarifaCobro::TIPO_MENSUALIDAD && self::columnaTarifaOrigenDisponible() && $tarifa->tarifa_origen_id !== null) {
+                $tarifa->loadMissing('tarifaOrigen');
+                $origProg = $tarifa->tarifaOrigen?->getAttribute('programa_id');
+                if ($origProg !== null && (int) $origProg > 0) {
+                    $esGenerica = false;
+                }
+            }
+
+            if ($esGenerica) {
+                $conProgramaQuery = ProgramaEstudiante::query()
+                    ->where('docente_id', $docenteId)
+                    ->whereIn('estudiante_id', array_keys($destinatarios))
+                    ->whereHas('programa', static fn ($q) => $q->where('valor_cop', '>', 0));
+
+                if ($periodoTarifaId !== null) {
+                    $conProgramaQuery->where(static function ($q) use ($periodoTarifaId): void {
+                        $q->whereNull('periodo_id')->orWhere('periodo_id', $periodoTarifaId);
+                    });
+                }
+
+                foreach ($conProgramaQuery->pluck('estudiante_id') as $estConProgId) {
+                    unset($destinatarios[(int) $estConProgId]);
                 }
             }
         }
@@ -5086,6 +5140,222 @@ class CobrosService
     public function obtenerIdsCobrosExcluidosPorPlanDependiente(Collection $cobros, array $financiarPorEstudiante = []): array
     {
         return $this->calcularIdsCobrosExcluidosPorPlanDependiente($cobros, $financiarPorEstudiante);
+    }
+
+    /**
+     * Filtra cobros contables evitando duplicar Contado + Mensualidades dependientes
+     * y evitando sumar tarifas genéricas cuando el estudiante tiene tarifa de Programa.
+     *
+     * @param  Collection<int, CobroEstudiante>  $cobros
+     * @param  array<int, bool>  $financiarPorEstudiante
+     * @param  array<int, int|null>  $programaPorEstudiante
+     * @return array{contables: Collection<int, CobroEstudiante>, excluidos_ids: array<int, true>}
+     */
+    public function filtrarCobrosContablesPorEstudiante(
+        Collection $cobros,
+        array $financiarPorEstudiante = [],
+        array $programaPorEstudiante = []
+    ): array {
+        if ($cobros->isEmpty()) {
+            return [
+                'contables' => $cobros,
+                'excluidos_ids' => [],
+            ];
+        }
+
+        $excluidos = $this->calcularIdsCobrosExcluidosPorPlanDependiente($cobros, $financiarPorEstudiante);
+        $soportaProgramaTarifa = ProgramaService::columnaProgramaEnTarifasDisponible();
+        $soportaOrigen = self::columnaTarifaOrigenDisponible();
+
+        if ($soportaProgramaTarifa) {
+            $porEstudiante = $cobros->groupBy(static fn (CobroEstudiante $c): int => (int) $c->estudiante_id);
+
+            foreach ($porEstudiante as $estId => $cobrosEst) {
+                $estIdInt = (int) $estId;
+                $programasActivosEst = [];
+
+                $progParam = $programaPorEstudiante[$estIdInt] ?? null;
+                if (is_numeric($progParam) && (int) $progParam > 0) {
+                    $programasActivosEst[(int) $progParam] = true;
+                }
+
+                $tieneTarifaPrograma = false;
+                foreach ($cobrosEst as $cobro) {
+                    $tarifa = $cobro->tarifa;
+                    if (! $tarifa instanceof TarifaCobro) {
+                        continue;
+                    }
+
+                    $tProgId = $tarifa->getAttribute('programa_id');
+                    if (
+                        $tarifa->alcance === TarifaCobro::ALCANCE_PROGRAMA
+                        && $tProgId !== null
+                        && (int) $tProgId > 0
+                    ) {
+                        $tieneTarifaPrograma = true;
+                        if ($programasActivosEst === [] || isset($programasActivosEst[(int) $tProgId])) {
+                            $programasActivosEst[(int) $tProgId] = true;
+                        }
+                    }
+                }
+
+                if (! $tieneTarifaPrograma || $programasActivosEst === []) {
+                    continue;
+                }
+
+                foreach ($cobrosEst as $cobro) {
+                    if ((int) $cobro->pagado > 0) {
+                        continue;
+                    }
+
+                    $tarifa = $cobro->tarifa;
+                    if (! $tarifa instanceof TarifaCobro) {
+                        continue;
+                    }
+
+                    $tipo = (string) $tarifa->tipo;
+                    $alcance = (string) $tarifa->alcance;
+                    $tProgRaw = $tarifa->getAttribute('programa_id');
+                    $tProgId = $tProgRaw !== null ? (int) $tProgRaw : null;
+
+                    if ($tProgId !== null && $tProgId > 0 && ! isset($programasActivosEst[$tProgId])) {
+                        if (in_array($tipo, [TarifaCobro::TIPO_PAGO_CONTADO, TarifaCobro::TIPO_MENSUALIDAD], true)) {
+                            $excluidos[(int) $cobro->id] = true;
+                        }
+
+                        continue;
+                    }
+
+                    $esGenerico = ($tProgId === null || $tProgId <= 0)
+                        && $alcance !== TarifaCobro::ALCANCE_PROGRAMA;
+
+                    if (! $esGenerico) {
+                        continue;
+                    }
+
+                    if ($tipo === TarifaCobro::TIPO_PAGO_CONTADO) {
+                        $excluidos[(int) $cobro->id] = true;
+
+                        continue;
+                    }
+
+                    if ($tipo === TarifaCobro::TIPO_MENSUALIDAD) {
+                        $origenProgId = null;
+                        if ($soportaOrigen && $tarifa->tarifa_origen_id !== null) {
+                            $tarifa->loadMissing('tarifaOrigen');
+                            $rawOrigenProg = $tarifa->tarifaOrigen?->getAttribute('programa_id');
+                            $origenProgId = $rawOrigenProg !== null ? (int) $rawOrigenProg : null;
+                        }
+
+                        if ($origenProgId === null || ! isset($programasActivosEst[$origenProgId])) {
+                            $excluidos[(int) $cobro->id] = true;
+                        }
+                    }
+                }
+            }
+        }
+
+        $contables = $cobros
+            ->reject(static fn (CobroEstudiante $c): bool => isset($excluidos[(int) $c->id]))
+            ->values();
+
+        return [
+            'contables' => $contables,
+            'excluidos_ids' => $excluidos,
+        ];
+    }
+
+    /**
+     * Asigna manualmente una tarifa/concepto activo directamente a un estudiante específico.
+     *
+     * @throws ValidationException
+     */
+    public function asignarCobroAEstudiante(Docente $docente, int $estudianteId, int $tarifaId): int
+    {
+        $config = $this->obtenerConfiguracion($docente);
+        $docenteId = (int) $docente->id;
+
+        if (! $config->modulo_activo) {
+            throw ValidationException::withMessages([
+                'cobroAsignar' => 'Activa el módulo Cobros y Pagos antes de asignar cobros.',
+            ]);
+        }
+
+        $tarifa = TarifaCobro::query()
+            ->where('docente_id', $docenteId)
+            ->where('activa', true)
+            ->find($tarifaId);
+
+        if (! $tarifa instanceof TarifaCobro) {
+            throw ValidationException::withMessages([
+                'cobroAsignar' => 'La tarifa o concepto seleccionado no existe o no está activo.',
+            ]);
+        }
+
+        if (! app(EstudiantesDirectorioService::class)->estudiantePerteneceADocente($docenteId, $estudianteId)) {
+            throw ValidationException::withMessages([
+                'cobroAsignar' => 'El estudiante seleccionado no pertenece a tu directorio.',
+            ]);
+        }
+
+        $hoy = Carbon::now(self::ZONA_HORARIA)->startOfDay();
+        $diasGracia = max(0, (int) $config->dias_gracia_mora);
+        $fechaInicioPagos = $this->resolverFechaInicioPagosTarifa($tarifa);
+        $cuotas = $this->construirPlanCuotas($tarifa, $config, $hoy);
+
+        $grupoId = DB::table('grupo_estudiante')
+            ->join('grupos', 'grupos.id', '=', 'grupo_estudiante.grupo_id')
+            ->where('grupos.docente_id', $docenteId)
+            ->where('grupo_estudiante.estudiante_id', $estudianteId)
+            ->orderByDesc('grupos.id')
+            ->value('grupo_estudiante.grupo_id');
+
+        $creados = 0;
+
+        foreach ($cuotas as $cuota) {
+            $fechaVencimiento = $cuota['fecha_vencimiento'] !== null
+                ? Carbon::parse($cuota['fecha_vencimiento'], self::ZONA_HORARIA)->startOfDay()
+                : null;
+
+            $estadoInicial = $this->resolverEstadoCobro(
+                $cuota['valor'],
+                0,
+                $fechaVencimiento,
+                $diasGracia,
+                $hoy,
+                $fechaInicioPagos
+            );
+
+            $cobro = CobroEstudiante::query()->firstOrCreate(
+                [
+                    'tarifa_cobro_id' => (int) $tarifa->id,
+                    'estudiante_id' => $estudianteId,
+                    'numero_cuota' => (int) $cuota['numero'],
+                ],
+                [
+                    'docente_id' => $docenteId,
+                    'grupo_id' => $grupoId !== null ? (int) $grupoId : null,
+                    'total_cuotas' => (int) $cuota['total'],
+                    'etiqueta_concepto' => (string) $cuota['etiqueta'],
+                    'valor_original' => (int) $cuota['valor'],
+                    'descuento_cobro_id' => null,
+                    'descuento_aplicado' => 0,
+                    'valor_neto' => (int) $cuota['valor'],
+                    'pagado' => 0,
+                    'saldo' => (int) $cuota['valor'],
+                    'fecha_vencimiento' => $cuota['fecha_vencimiento'],
+                    'estado' => $estadoInicial,
+                ]
+            );
+
+            if ($cobro->wasRecentlyCreated) {
+                $creados++;
+            }
+        }
+
+        self::invalidarCacheMoraDocente($docenteId);
+
+        return $creados;
     }
 
     /**

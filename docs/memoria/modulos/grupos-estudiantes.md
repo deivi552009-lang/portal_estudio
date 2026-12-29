@@ -81,6 +81,6 @@ Permite al docente crear, editar y eliminar sus grupos, definir materia, jornada
 - **[Verificado en código] [Comprobado localmente]** Ciclo académico (`grupos.periodo_id`), aula (`grupos.aula`), validación de matrícula estricta por ciclo (`$grupo->periodo_id`) cuando Cobros y Pagos está activo (`GrupoEstudiantesService`, `GrupoCicloAulaYMatriculaTest`), materias limpias conservadas al iniciar ciclo con badge «Pendiente de configurar fecha y horario», limpieza de campos al editar, no reaparición tras borrado, cruce horario aislado por ciclo excluyendo `cerrado`, compatibilidad `ilike`/`like`, importación de estructura sin alumnos ni horas y modo solo lectura en período cerrado implementados el 2026-12-27. Migraciones `2026_12_27_000001` y `2026_12_27_000002` reportadas como aplicadas (`[Reportado por el usuario]`); `2026_12_27_000003` aplicada y verificada en `portal_estudio` (`[Comprobado en base remota]`).
 
 ## Por confirmar
-- Si se implementará la gestión global de estudiantes y materias.
-- Cómo se diseñarán y administrarán los períodos académicos.
+- Cómo evolucionará la administración avanzada de períodos académicos y la acción masiva `Acciones en lote` en `[[modulos/estudiantes]]`.
+- Referencias cruzadas: `[[modulos/estudiantes]]` (directorio y perfil completo; semestre `ciclo_cursando` solo editable desde Matrícula) y `[[modos-cobros-y-pagos]]` (flujo libre sin programa ni matrícula cuando Cobros y Pagos está desactivado).
 - Cuál P1 es correcto y cuál podría ser duplicado; revisar antes de cualquier cambio y no modificar registros.

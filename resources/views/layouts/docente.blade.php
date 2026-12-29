@@ -279,9 +279,12 @@
                 </a>
 
                 {{-- Estudiantes --}}
-                <a href="#"
+                <a href="{{ route('docente.estudiantes') }}"
                    title="Estudiantes"
-                   class="sidebar-item flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-slate-600 transition hover:bg-slate-100 hover:text-slate-900">
+                   class="sidebar-item flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition
+                          {{ request()->routeIs('docente.estudiantes*')
+                              ? 'bg-blue-50 text-blue-600'
+                              : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900' }}">
                     <svg class="h-5 w-5 shrink-0" fill="none" stroke="currentColor" stroke-width="1.75" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" d="M16 19v-1a4 4 0 00-4-4H7a4 4 0 00-4 4v1" />
                         <circle cx="9.5" cy="7.5" r="3.25" />

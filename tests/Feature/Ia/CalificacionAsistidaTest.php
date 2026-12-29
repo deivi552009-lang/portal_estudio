@@ -1317,6 +1317,8 @@ class CalificacionAsistidaTest extends TestCase
                     '2026_12_27_000002_add_ciclo_vida_periodos_schema.php',
                     '2026_12_27_000003_create_programas_table_and_links.php',
                     '2026_12_28_000001_create_recurso_reutilizaciones_table.php',
+                    '2026_12_29_000001_add_estudiantes_directorio_schema.php',
+                    '2026_12_29_000002_create_estudiante_perfil_completo_tables.php',
                 ], true)
         ));
         $this->assertSame([], $migracionesPostFase8);

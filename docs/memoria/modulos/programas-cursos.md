@@ -33,4 +33,5 @@ Permite al docente gestionar **Programas y Cursos** en `/docente/programas` (`do
 - Mantener la sincronización automática de tarifas aislada por `periodo_id`.
 
 ## Por confirmar
-- Confirmación visual en navegador del flujo completo Programas → Asignaturas → Matrícula.
+- Confirmación visual en navegador del flujo completo Programas → Asignaturas → Matrícula → Estudiantes.
+- Ver `[[modulos/estudiantes]]` (semestre que cursa `ciclo_cursando` solo editable desde Matrícula) y `[[modos-cobros-y-pagos]]` (dependencia completa de `configuracion_cobros.modulo_activo`).

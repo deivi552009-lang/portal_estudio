@@ -3,6 +3,9 @@
 use App\Http\Controllers\ActividadArchivoController;
 use App\Http\Controllers\CobroReciboController;
 use App\Http\Controllers\EstudianteActividadArchivoController;
+use App\Http\Controllers\EstudianteDocumentoController;
+use App\Http\Controllers\EstudiantePerfilPdfController;
+use App\Http\Controllers\EstudiantePlantillaImportacionController;
 use App\Http\Controllers\EvaluacionDigitalPdfController;
 use App\Http\Controllers\GuiaEstudioArchivoController;
 use App\Http\Controllers\IaBorradorTallerArchivoController;
@@ -17,6 +20,8 @@ use App\Livewire\Docente\ConfiguracionInasistencias;
 use App\Livewire\Docente\ConfiguracionPeriodos;
 use App\Livewire\Docente\ConfiguracionPonderaciones;
 use App\Livewire\Docente\Dashboard;
+use App\Livewire\Docente\EstudiantePerfil;
+use App\Livewire\Docente\Estudiantes;
 use App\Livewire\Docente\GrupoActividades;
 use App\Livewire\Docente\GrupoAsistencia;
 use App\Livewire\Docente\GrupoEstudiantes;
@@ -89,6 +94,45 @@ Route::middleware(['auth', 'role:docente'])->group(function () {
     // Gestión de asignaturas (grupos) y estudiantes
     Route::get('/docente/grupos', GrupoEstudiantes::class)
         ->name('docente.grupos');
+
+    // Directorio de estudiantes
+    Route::get('/docente/estudiantes', Estudiantes::class)
+        ->name('docente.estudiantes');
+
+    Route::get('/docente/estudiantes/plantilla-importacion', EstudiantePlantillaImportacionController::class)
+        ->name('docente.estudiantes.plantilla');
+
+    Route::get('/docente/estudiantes/paz-y-salvos/{pazYSalvo}/ver', [EstudiantePerfilPdfController::class, 'verPazYSalvo'])
+        ->whereNumber('pazYSalvo')
+        ->name('docente.estudiantes.paz-salvo.ver');
+
+    Route::get('/docente/estudiantes/paz-y-salvos/{pazYSalvo}/descargar', [EstudiantePerfilPdfController::class, 'descargarPazYSalvo'])
+        ->whereNumber('pazYSalvo')
+        ->name('docente.estudiantes.paz-salvo.descargar');
+
+    Route::get('/docente/estudiantes/recibos-consolidados/{recibo}/ver', [EstudiantePerfilPdfController::class, 'verReciboConsolidado'])
+        ->whereNumber('recibo')
+        ->name('docente.estudiantes.recibo-consolidado.ver');
+
+    Route::get('/docente/estudiantes/recibos-consolidados/{recibo}/descargar', [EstudiantePerfilPdfController::class, 'descargarReciboConsolidado'])
+        ->whereNumber('recibo')
+        ->name('docente.estudiantes.recibo-consolidado.descargar');
+
+    Route::get('/docente/estudiantes/documentos/{documento}/ver', [EstudianteDocumentoController::class, 'ver'])
+        ->whereNumber('documento')
+        ->name('docente.estudiantes.documento.ver');
+
+    Route::get('/docente/estudiantes/documentos/{documento}/descargar', [EstudianteDocumentoController::class, 'descargar'])
+        ->whereNumber('documento')
+        ->name('docente.estudiantes.documento.descargar');
+
+    Route::get('/docente/estudiantes/{estudianteId}/pdf', [EstudiantePerfilPdfController::class, 'perfil'])
+        ->whereNumber('estudianteId')
+        ->name('docente.estudiantes.perfil.pdf');
+
+    Route::get('/docente/estudiantes/{estudianteId}', EstudiantePerfil::class)
+        ->whereNumber('estudianteId')
+        ->name('docente.estudiantes.perfil');
 
     // Notas (sin grupo para períodos vacíos y con grupo específico)
     Route::get('/docente/notas', GrupoNotas::class)

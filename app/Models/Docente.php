@@ -110,6 +110,31 @@ class Docente extends Model
         return $this->hasMany(Programa::class);
     }
 
+    public function docenteEstudiantes(): HasMany
+    {
+        return $this->hasMany(DocenteEstudiante::class);
+    }
+
+    public function observacionesEstudiantes(): HasMany
+    {
+        return $this->hasMany(EstudianteObservacion::class);
+    }
+
+    public function documentosEstudiantes(): HasMany
+    {
+        return $this->hasMany(EstudianteDocumento::class);
+    }
+
+    public function pazYSalvosEstudiantes(): HasMany
+    {
+        return $this->hasMany(EstudiantePazYSalvo::class);
+    }
+
+    public function recibosConsolidadosEstudiantes(): HasMany
+    {
+        return $this->hasMany(EstudianteReciboConsolidado::class);
+    }
+
     public function areaFormateada(): ?string
     {
         $area = trim((string) ($this->getAttribute('area') ?? ''));

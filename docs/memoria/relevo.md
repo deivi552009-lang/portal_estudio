@@ -1,10 +1,21 @@
-# Relevo — Sin tarea en curso
+# Relevo — Sin tarea en curso (bloque Estudiantes + Perfil Completo integrado en `main`)
 Última actualización: 2026-12-29
 
 ## Estado actual
-**Sin tarea en curso.** Bloque `2026-12-29` (desde el commit `9a94c73`) implementado, verificado, documentado e integrado en `main` (excluyendo `.env.example`). Detalle completo en `[[bitacora/2026-12-29]]`, `[[modulos/programas-cursos]]`, `[[modulos/cobros-y-pagos]]`, `[[modulos/periodos-academicos]]`, `[[modulos/grupos-estudiantes]]`, `[[modulos/guias-estudio]]`, `[[modulos/actividades-talleres]]`, `[[modulos/quiz-parciales]]` y `[[modulos/reportes]]`.
+**Sin tarea en curso.** El apartado docente **«Estudiantes»** (`/docente/estudiantes`), **«Perfil Completo del Estudiante»** (`/docente/estudiantes/{estudianteId}`), las correcciones contables/históricas/semestre solo desde Matrícula y la guía transversal **`[[modos-cobros-y-pagos]]`** quedaron documentados e **integrados en `main`** (excluyendo `.env.example`). Las migraciones `2026_12_29_000001_add_estudiantes_directorio_schema.php` y `2026_12_29_000002_create_estudiante_perfil_completo_tables.php` fueron reportadas como aplicadas en Supabase (`[Reportado por el usuario]`).
 
-## Resumen de cierre (2026-12-29)
+## Resumen del bloque actual (Estudiantes + Perfil Completo — 2026-12-29)
+- **Migraciones aplicadas en Supabase (`[Reportado por el usuario]`):**
+  - `database/migrations/2026_12_29_000001_add_estudiantes_directorio_schema.php` (columnas nullable `tipo_documento`, `documento_identidad`, `celular` en `estudiantes`, más `docente_estudiantes` y `estudiante_observaciones`).
+  - `database/migrations/2026_12_29_000002_create_estudiante_perfil_completo_tables.php` (columna `datos_perfil` JSON en `estudiantes`, más `estudiante_documentos`, `estudiante_paz_salvos` y `estudiante_recibos_consolidados`).
+- **Modelos y soporte:** `DocenteEstudiante`, `EstudianteObservacion`, `EstudianteDocumento`, `EstudiantePazYSalvo`, `EstudianteReciboConsolidado`, guardas cacheadas y helpers en `Estudiante`/`Docente` y `app/Support/EstudiantePresentacion.php`.
+- **Servicios y PDFs:** `EstudiantesDirectorioService`, `LectorHojaCalculoService`, `ImportadorEstudiantesIaService`, `EstudiantePerfilService` (5 apartados: Información Personal, Notas y Calificaciones agrupadas por semestre/trimestre/cuatrimestre vs cursos cortos planos, Estado de Cuenta solo con Cobros activo con Paz y Salvo y Recibo Consolidado, Documentos en disco privado `local` y Seguimiento bidireccional con observaciones y reportes), `EstudianteDocumentosPdfService` + vistas `pdf/paz-y-salvo`, `pdf/recibo-consolidado` y `pdf/perfil-estudiante`.
+- **UI y rutas:** `/docente/estudiantes`, `/docente/estudiantes/plantilla-importacion`, `/docente/estudiantes/{estudianteId}`, `/docente/estudiantes/{estudianteId}/pdf`, rutas de `paz-y-salvos`, `recibos-consolidados` y `documentos` con `nosniff`, `no-store, private` y aislamiento estricto por docente; enlace conectado en `layouts/docente.blade.php` y botón `Ver perfil completo ↗` en vista rápida.
+- **Verificaciones:** `EstudiantesDirectorioTest` + `EstudiantePerfilCompletoTest` **17 passed (173 assertions)**; regresión Cobros **64 passed (1087 assertions)**; regresión Programas/Recibos **31 passed (621 assertions)**; `CalificacionAsistidaTest` allowlist **1 passed (7 assertions)**; `vendor\bin\pint --test --cache-file=NUL` **passed**; `php -l` **0 errores**; `npm run build` **✓ built in 1.86s**.
+- **Correcciones adicionales cerradas (2026-12-29):** vista rápida con avatar circular superpuesto al banner (`relative z-10` sobre `-mt-10`) e iniciales, badges bajo el nombre y flecha SVG blanca; botones superiores en una sola fila; separación de ciclos activos vs históricos cerrados en Notas del Perfil Completo; precedencia contable del Programa (`CobrosService::filtrarCobrosContablesPorEstudiante()`), `resolverDestinatariosTarifa()` excluyendo grupos cerrados/no coincidentes/genéricos y `+ Asignar cobro` (`asignarCobroAEstudiante()`); y semestre que cursa (`ciclo_cursando`) protegido como solo lectura (*«Solo se cambia desde Matrícula»*).
+- **Documentación actualizada (2026-12-29):** creados `docs/memoria/modulos/estudiantes.md` y `docs/memoria/modos-cobros-y-pagos.md` (dependencias y operación Cobros ON vs OFF); actualizados `00-INDICE.md`, `arquitectura.md`, `estado-actual.md`, `decisiones.md`, `pendientes.md`, `bitacora/2026-12-29.md`, `modulos/{cobros-y-pagos,panel-docente,grupos-estudiantes,programas-cursos}.md`, `relevo.md` y `agentes-documentacion.md`.
+
+## Resumen de cierre previo (2026-12-29)
 - **Toasts globales y rendimiento docente:** nuevo `<x-toast-flash />` integrado en 15 vistas docentes y 2 estudiantiles; caché/memoización en `ContextoPeriodoDocenteService`, `CalendarioNotificacionService`, `CobrosService`, `AnalisisCobrosService`, `Grupo`, `Periodo` y `layouts/docente.blade.php`.
 - **Programas y Cursos + renombre «Asignaturas»:** migración `2026_12_27_000003` aplicada en Supabase (`[Comprobado en base remota]`), `/docente/programas`, `duracion_ciclos` oculto en `cursos_cortos`, Asignaturas exige programa solo si Cobros está activo, y sincronización de tarifa por `periodo_id`.
 - **Recibo PDF y modal enriquecidos:** `montoEnLetras()`, `prepararDatosVista()`, desglose explícito de beca/descuento (`No aplica`) y asignaturas ocultas en matrícula.
@@ -12,8 +23,9 @@
 - **Verificaciones:** `ProgramasCursosTest` **7**, `ReciboCobroPdfTest` **4**, `TransicionCicloYReutilizacionTest` **3**, `GuiasEstudioTest` **16** (**30/494** en conjunto), `QuizParcialesTest` **34**, `TalleresPonderacionTest` **5**, `CalificacionAsistidaTest` allowlist **1/7**, `npm run build` (**1.75s**) y Pint en verde.
 
 ## Próximos pendientes reales
-1. Validar en navegador los flujos de Programas, Recibo PDF y Reutilización.
-2. Confirmar en navegador Cobros y Pagos, Análisis y Control y el Ciclo de Vida de Períodos.
-3. Fase 10 del plan del Asistente de IA (`SeguridadPrivacidadIaTest` y medición WAN).
-4. Motor nativo de generación de imágenes sobre `GeneradorImagenIaInterface`.
-5. UI de configuración de perfil docente para `docentes.area` y filtro «Semestre estudiante» en «Recaudo y Cartera por Grupo» (`[Diseño pendiente]`).
+1. Confirmar en navegador Estudiantes, Perfil Completo y Estado de Cuenta.
+2. Validar en navegador los flujos de Programas, Recibo PDF y Reutilización.
+3. Confirmar en navegador Cobros y Pagos, Análisis y Control y el Ciclo de Vida de Períodos.
+4. Fase 10 del plan del Asistente de IA (`SeguridadPrivacidadIaTest` y medición WAN).
+5. Motor nativo de generación de imágenes sobre `GeneradorImagenIaInterface`.
+6. UI de configuración de perfil docente para `docentes.area`, `Acciones en lote` en Estudiantes, campos `documento_identidad`/`celular`/`datos_perfil` en perfil estudiantil y pre-registro, y filtro «Semestre estudiante» en «Recaudo y Cartera por Grupo» (`[Diseño pendiente]`).
